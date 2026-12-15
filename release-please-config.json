@@ -1,0 +1,16 @@
+{
+  "release-type": "python",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "package-name": "b3-selic-pre",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/b3_selic_pre/__init__.py"
+        }
+      ]
+    }
+  },
+  "pull-request-footer": "This PR was generated with Release Please. See documentation.\n\nAssisted-by: release-please"
+}

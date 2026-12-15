@@ -19,7 +19,10 @@ context: |
 # Per-artifact rules (optional).
 rules:
   tasks:
-    - Não incluir a execução da suíte completa/quality gate como task executada pelo agente sem autorização explícita do usuário.
-    - Verificações completas motivadas apenas por precaução DEVEM figurar como task manual do usuário.
+    - Não incluir a execução da suíte completa/quality gate como task executada
+      pelo agente sem autorização explícita do usuário.
+    - Verificações completas motivadas apenas por precaução DEVEM figurar como
+      task manual do usuário.
+skillsScope: project
 
 # Per-operation guidance (optional).
