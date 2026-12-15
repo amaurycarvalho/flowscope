@@ -1,0 +1,16 @@
+{
+  "release-type": "python",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "package-name": "flowscope",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "flowscope.spec"
+        }
+      ]
+    }
+  },
+  "pull-request-footer": "This PR was generated with Release Please. See documentation.\n\nAssisted-by: release-please"
+}
