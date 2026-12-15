@@ -159,6 +159,47 @@
 
 ---
 
+## Categoria: Performance
+
+### Retorno Acumulado
+- **ID:** `retorno_acumulado`
+- **Descrição:** Variação percentual do ativo entre a primeira e a última observação do período.
+- **Fórmula:** `(PreçoFinal / PreçoInicial − 1) × 100`
+- **Aplicabilidade:** Base da sub-aba Performance. Para IFIX e IDIV compara o retorno total, com proventos reinvestidos; para o IBOV compara o retorno de preço. O sistema não ajusta preços para split, grupamento, desdobramento ou bonificação e sinaliza possível distorção no hover.
+
+### Excesso de Retorno
+- **ID:** `excesso_retorno`
+- **Descrição:** Diferença, em pontos percentuais, entre o retorno do ativo e o retorno do índice de referência no mesmo período.
+- **Fórmula:** `RetornoAtivo − RetornoBenchmark`
+- **Aplicabilidade:** Valores positivos indicam desempenho acima do benchmark; negativos, abaixo. O benchmark pode ser IBOV, IDIV ou IFIX, conforme o tipo dos ativos selecionados.
+
+---
+
+## Categoria: Correlação e Cointegração
+
+### Correlação dos Retornos
+- **ID:** `correlacao_retornos`
+- **Descrição:** Correlação assinada entre os retornos alinhados de dois ativos, entre observações consecutivas.
+- **Fórmula:** Coeficiente de correlação de Pearson (−1 a +1).
+- **Aplicabilidade:** Na Rede de Correlação, define a cor da aresta em escala divergente. Exige ao menos 30 observações alinhadas.
+
+### Cointegração do Spread
+- **ID:** `cointegração_spread`
+- **Descrição:** Indício de relação de equilíbrio de longo prazo entre dois ativos pelo teste de Engle-Granger com ADF e defasagem escolhida por BIC.
+- **Aplicabilidade:** Na Rede de Correlação, define o estilo/espessura da aresta (sólida e grossa quando cointegrado). Exige ao menos 40 observações alinhadas; o resultado é direcional e exploratório sob amostragem irregular.
+
+### Meia-vida de Reversão do Spread
+- **ID:** `meia_vida_spread`
+- **Descrição:** Tempo estimado para o spread voltar à metade do desvio de equilíbrio.
+- **Aplicabilidade:** Exibida no detalhe dos pares cointegrados; indica a velocidade de reversão à média.
+
+### Comunidades, Centralidade e Modularidade
+- **ID:** `comunidades_rede`, `centralidade`, `modularidade`
+- **Descrição:** Agrupamentos de ativos com comportamento semelhante e importância relativa de cada nó na rede.
+- **Aplicabilidade:** Na Rede de Correlação, a cor do nó identifica a comunidade, o tamanho representa a centralidade (grau) e a modularidade avalia a separação dos grupos.
+
+---
+
 ## Categoria: Fundamentalista
 
 Métricas usadas na tabela de Fundamentos (aba "Análise Geral") e na Evolução dos Fundamentos (aba "Análise do Ticker"). Os valores são calculados com precisão decimal completa e arredondados somente na apresentação; `N/A` indica ausência do dado.

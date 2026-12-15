@@ -117,6 +117,7 @@ jobs:
 
   branch-tests:
     if: github.event_name == 'push' && github.event.deleted == false
+    needs: branch-quality
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

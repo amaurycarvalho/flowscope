@@ -300,35 +300,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 - **Persistência da configuração de I.A.:** "Salvar" no diálogo grava o bloco `llm.chat` em `~/.flowscope/config.json` e fecha o diálogo; a configuração sobrevive ao fechamento da aplicação e reaparece preenchida na próxima abertura.
 - **Estado vazio:** ticker sem documentos em cache exibe mensagem informativa; nenhum ticker selecionado exibe "Selecione um ticker".
 
-### Sub-aba: Participação Institucional 🔒
-
-- **Status:** Placeholder — sub-aba desabilitada (implementação futura).
-- **Objetivo:** Estimar o perfil dos participantes do pregão (institucional vs. varejo) com base no tamanho médio das negociações.
-- **Responde a pergunta:** _Quem parece estar negociando? Grandes participantes ou varejo?_
-- **Indicadores envolvidos:**
-  - `Average Trade Size` — Quantidade média de ações por negócio
-  - `Average Financial Ticket` — Valor financeiro médio por negócio
-
-### Sub-aba: Eficiência do Movimento 🔒
-
-- **Status:** Placeholder — sub-aba desabilitada (implementação futura).
-- **Objetivo:** Medir se o range do dia resultou em deslocamento efetivo do preço ou foi apenas ruído (oscilação sem direção).
-- **Responde a pergunta:** _O mercado caminhou com convicção ou apenas oscilou?_
-- **Indicadores envolvidos:**
-  - `Daily Efficiency` — `|Fechamento − Preço Médio| / Range`
-
-### Sub-aba: Resumo Geral 🔒
-
-- **Status:** Placeholder — sub-aba desabilitada (implementação futura).
-- **Objetivo:** Consolidar todos os indicadores disponíveis em uma única visualização para o ticker selecionado.
-- **Responde a pergunta:** _O que realmente aconteceu neste ativo? Quem parece estar negociando? Grandes participantes ou varejo?_
-- **Indicadores envolvidos:**
-  - **Preço:** Range, Range%, Typical Price, Median Price, Weighted Close
-  - **Fluxo:** CLV, Money Flow Multiplier, Money Flow Volume, Buying Pressure, Selling Pressure
-  - **Tamanho:** Average Trade Size, Average Financial Ticket
-  - **Eficiência:** Daily Efficiency, Dominance Score
-  - **Densidade:** Financial Density, Trade Density, Volume Density
-  - **Adicionais:** VWAP Distance, VWAP do período, Money Flow Volume acumulado
+> As sub-abas "Participação Institucional", "Eficiência do Movimento" e "Resumo Geral" não são exibidas na interface atual; os indicadores correspondentes permanecem calculados e documentados em [Indicadores](indicators.md) para uso futuro.
 
 ---
 
@@ -366,7 +338,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 
 - **Objetivo:** Apresentar o FlowScopeBR, a versão e a data de release em uso, a licença de software livre e os atalhos para o repositório e o log da aplicação.
 - **Posição:** aba de topo, após "Chat AI".
-- **Conteúdo:** apresentação do projeto, versão, data de release, licença (GNU GPLv3), endereço do repositório, botões "Repositório no GitHub" e "Abrir log da aplicação" e, quando houver, o aviso de nova versão disponível com atalho para a release.
+- **Conteúdo:** apresentação do projeto (análise de ativos da B3 com fluxo de ordens, fundamentos, documentos, notícias, feriados, IA opcional, CLI e MCP), versão, data de release, licença (GNU GPLv3), endereço do repositório, botões "Repositório no GitHub" e "Abrir log da aplicação" e, quando houver, o aviso de nova versão disponível com atalho para a release.
 - **Orientação:** com a aba ativa, o quadro de texto orientativo exibe a orientação da aba "Sobre" (objetivo, conteúdo e uso dos atalhos), proveniente de `TAB_CONTENT` — que também integra o ramo `/flowscope` enviado à LLM.
 
 ---
