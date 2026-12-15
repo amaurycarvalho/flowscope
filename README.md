@@ -14,22 +14,41 @@ Desenvolvido em Python, oferece interface gráfica (GUI) e linha de comando (CLI
 
 ## ✨ Funcionalidades
 
-- **Análise Geral** — visão comparativa de toda a carteira (watchlist):
-  - **VWAP:** distribuição de preços dos ativos frente ao preço médio ponderado pelo volume.
-  - **Quadrantes:** classificação por CLV × desvio do VWAP.
-  - **Dominância do Pregão:** quem venceu a disputa diária pelo preço.
-  - **Rede de Correlação:** grafo da carteira com a correlação assinada (cor da aresta), a cointegração (estilo/espessura) e as comunidades (cor do nó), a partir dos dados já carregados pelos combos de período e amostragem.
-  - **Tabela de Fundamentos:** consolida, por ticker, identidade e classificação, cotação, Preço Típico, P/L, P/VP, Dividend Yield, dividendos, _short interest_ (Shorts%, Volume de Shorts, Fechamento Shorts em dias e Risco Fechamento), nº de cotas/cotistas, patrimônio e métricas de FFO dos FIIs; com colunas congeladas, ordenável e exportável em CSV.
-  - **Notícias:** árvore com as categorias de topo **"Censuras Públicas"**, **"Condições Excepcionais"**, **"Programas de Aquisição de Ações"** e, por último, **"Geral"** (a carga mais pesada fica no fim). A "Geral" traz as notícias **excepcionais** do Plantão B3 do último ano (lidas **dia a dia** com carga incremental por marcadores persistidos, agrupadas em ano → mês → **tipo de notícia**: "Negociação", "Listagem e Registro", "Ofertas e OPA", "Participações", "Reorganização Societária", "Recuperação e Liquidação", "Eventos de Capital", "Governança e Auditoria" e "Esclarecimentos e Oscilações", com "Outros" para títulos não classificados), filtrando apenas eventos fora da curva (suspensões, M&A, recuperações, ofertas/OPA, participações relevantes, entre outros) e descartando rotina (informes, atas, comunicados, boletins diários, distribuições e liberações/subscrições); as demais vêm da RFC-004 com o histórico completo da fonte. A sub-aba abre lendo **somente o cache local** (índice de metadados, HTML, textos e resumos), sem consultar a B3, com a árvore expandida só até o primeiro nível; é o botão "Atualizar" que lista e baixa novos itens em segundo plano, anunciando na barra de status cada categoria, carregando a "Geral" dia a dia (incremental, pulando os dias já baixados) e preservando na árvore o que já foi carregado se a carga for interrompida. Artigos com URL têm o corpo baixado; itens sem URL (censuras, condições e programas) têm o próprio registro como conteúdo. Há pré-visualização textual (para a "Geral", extraída do corpo do artigo, sem a moldura da página), resumo por I.A. e abertura no navegador padrão quando há URL. Quando o corpo da "Geral" é apenas um apontador para um documento — no visualizador da CVM RAD (`rad.cvm.gov.br`, ex.: "Esclarecimentos de questionamentos CVM/B3") ou do FNET (`fnet.bmfbovespa.com.br`, ex.: esclarecimentos e avisos de oferta de FIIs) —, o conteúdo vinculado é baixado sob demanda (na seleção e em "Resumir pendentes"), extraído (PDF via `pypdf`) e substitui o apontador no corpo, sendo cacheado.
-- **Análise do Ticker** — aprofundamento do ativo selecionado:
-  - **Evolução dos Fundamentos:** small multiples (oito mini-gráficos) com a série histórica do cache do ticker — Cotação, VP/Cota, P/VP, Dividend Yield, Último dividendo, Nº de cotistas, Nº de cotas e Shorts% — com datas em dia/mês/ano (`DD/MM/AA`) e tooltip de data e valor ao passar o mouse sobre cada ponto.
-  - **Evolução da Dominância**, **Amplitude de Preço** e **Fluxo Financeiro**.
-  - **Lista de Documentos:** árvore do ticker com os ramos **Guidance** (entradas de distribuição dos Relatórios Gerenciais), **Documentos** (avisos aos acionistas, informes mensais e documentos relevantes) e **Direitos e obrigações** (títulos de renda fixa emitidos e mantidos, com agregados e ausência explícita de fonte), com pré-visualização textual e abertura no aplicativo padrão. O botão "Atualizar" adquire documentos e títulos no mesmo job, com etapas distinguíveis.
-- **Feriados:** aba de topo com árvore ano → mês → dia dos feriados nacionais obtidos da ANBIMA, texto somente leitura e atualização em segundo plano a partir do cache local.
-- **Resumo de documentos com I.A. (opcional):** ao selecionar um documento, o FlowScopeBR usa uma LLM para gerar um resumo curto (até 280 caracteres) e um longo (até 1.500 caracteres); os resumos são persistidos em cache e reaproveitados, e a lista de documentos exibe o resumo curto de cada item.
-- **Resumo de notícias com I.A. (opcional):** na sub-aba "Notícias", o mesmo serviço de resumo gera resumos curto e longo para cada item, persistidos; "Resumir pendentes" processa o lote em segundo plano tolerando falhas por item.
-- **Chat com I.A. (opcional):** a aba de topo **Chat AI**, única e sempre visível, responde perguntas em linguagem natural navegando uma **árvore de conhecimento** montada a partir do estado local — conhecimento do próprio FlowScopeBR, fundamentos da watchlist, documentos, guidance, direitos/obrigações (títulos individuais, agregados e `sem-fonte`) e notícias/informações regulatórias em cache. A LLM identifica o ticker referido na pergunta e percorre a árvore por um protocolo JSON determinístico (`listar`, `obter`, `contar`, `existe`, `buscar`, `buscar_semantico` e `resetar_navegacao`), com manifesto estável cacheável (teto de 4.000 tokens), histórico de no máximo 10 mensagens/8.000 caracteres e até 10 ciclos de navegação. A leitura é estritamente do cache local (nunca resume, extrai ou baixa durante a conversa), há confirmação do custo de turnos pesados, seletor de modelo no cabeçalho, contador de tokens na barra de status, botão "Copiar chat" e cancelamento do envio em andamento. O "Enviar" só habilita com a LLM configurada e fundamentos carregados. Sem RAG vetorial (a busca semântica responde `indice_indisponivel`; a indexação vetorial é a evolução separada `llm-chat-rag`).
-- **Painel de orientação:** ao lado direito da janela, o quadro de texto orientativo descreve a aba/sub-aba ativa, incluindo as abas **"Chat AI"** e **"Sobre"**; esse mesmo texto compõe o conhecimento do próprio FlowScopeBR usado pela I.A.
+O FlowScopeBR foi feito para quem quer entender o mercado sem decorar indicadores. Cada tela responde a uma pergunta simples, com gráficos, uma classificação em palavras e uma explicação do que os números significam.
+
+### Visão geral da carteira
+
+Na aba **Análise Geral**, você acompanha a sua lista de ativos (watchlist) em conjunto:
+
+- **VWAP:** mostra se cada ativo está negociando acima ou abaixo do preço médio do período.
+- **Quadrantes:** separa os ativos em quatro grupos para ver quem comprou ou vendeu com mais força e quem fechou acima ou abaixo do valor médio.
+- **Dominância do Pregão:** aponta quem venceu a disputa diária entre compradores e vendedores.
+- **Performance:** compara o retorno de cada ativo com o IBOV, IDIV ou IFIX no período escolhido.
+- **Rede de Correlação:** mostra quais ativos costumam se mover juntos e quais mantêm relação de equilíbrio ao longo do tempo.
+- **Fundamentos:** reúne, em uma tabela, identidade, cotação, P/L, P/VP, Dividend Yield, dividendos, short interest, número de cotistas, patrimônio, métricas de FFO de FIIs e dados fiscais.
+- **Notícias:** organiza Plantão B3, censuras públicas, condições excepcionais e programas de aquisição de ações, com leitura do cache local, pré-visualização, abertura no navegador e resumo por IA.
+
+### Análise de um ativo
+
+Na aba **Análise do Ticker**, você aprofunda um ativo específico:
+
+- **Evolução dos Fundamentos:** gráficos da evolução de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
+- **Evolução da Dominância:** histórico de quem dominou cada pregão.
+- **Amplitude de Preço:** mostra se o preço só oscilou ou se houve um movimento direcional convincente.
+- **Fluxo Financeiro:** indica se o movimento foi sustentado por volume financeiro.
+- **Documentos:** árvore com **Guidance** (distribuição de proventos), **Documentos** (avisos, informes mensais e documentos relevantes) e **Direitos e obrigações** (títulos de renda fixa), com pré-visualização e resumos por IA.
+
+### Outros recursos
+
+- **Feriados:** calendário anual de feriados que não são dias úteis na B3, obtido da ANBIMA e consultável sem internet a partir do cache local.
+- **Chat AI (opcional):** conversa em linguagem natural sobre os dados já carregados (fundamentos, documentos, notícias e orientações), mostrando as fontes consultadas e sem baixar ou processar documentos durante a conversa.
+- **Resumos com IA (opcional):** gera resumos curtos e longos de documentos e notícias, com cache para reaproveitamento.
+- **Atualização em segundo plano:** carregamentos longos mostram progresso e podem ser cancelados; o que já foi baixado é preservado no cache.
+- **Uso offline:** os painéis leem primeiro o cache local; a rede só é acessada nas ações de atualização.
+- **Automação e integração:** exportação de dados em CSV/JSON pela interface ou CLI, comandos headless para agendar atualizações e servidor MCP local (stdio) para chats e modelos externos.
+- **Painel de orientação:** ao lado direito da janela, um texto explica a aba ou sub-aba ativa e ajuda a interpretar o que está na tela.
+
+Para detalhes de cada tela, veja [Painéis](docs/misc/panels.md) e [Indicadores](docs/misc/indicators.md).
 
 ---
 
@@ -148,96 +167,9 @@ Nas sub-abas "Documentos" e "Notícias", o seletor de modelo na barra de control
 
 ---
 
-## 👨‍🔧 Para Desenvolvedores
+## 👨‍💻 Para Desenvolvedores
 
-### Como Instalar
-
-#### Baixando o codigo fonte
-
-```bash
-git clone https://github.com/amaurycarvalho/flowscope.git
-```
-
-#### Como Compilar
-
-```bash
-make install   # cria .venv/ e instala dependências
-make build     # gera executável em dist/
-```
-
-O executável será gerado em `dist/flowscope` (Linux), `dist/flowscope.exe` (Windows) ou `dist/flowscope` (macOS).
-
-Requisitos:
-
-- Python 3.10+
-- matplotlib, Pillow, pyxclip e tkcalendar (veja `pyproject.toml`)
-
-#### Linting e Testes Unitários
-
-```bash
-make lint test
-```
-
-#### Quality Gate
-
-O _quality gate_ impõe limites para complexidade, duplicação, cobertura, mutação e segurança (RFC-005).
-
-Execute-o localmente com:
-
-```bash
-make quality-gate
-```
-
-Verificações individuais: `make complexity`, `make duplication`, `make mutation-check`,
-`make security`. Saiba mais em [Quality Gate](docs/adrs/ADR-003.md).
-
-### Mutation testing
-
-Garanta que tudo esteja instalado:
-
-```bash
-make install-quality-tools
-```
-
-Execute-o localmente (isso pode levar muito tempo e exigir processamento significativo):
-
-```bash
-make mutation-run
-```
-
-Em seguida, gere o relatório de resultados e utilize-o com seu agente de IA para corrigir seus testes unitários:
-
-```bash
-make mutation-results
-```
-
-Por fim, execute novamente os testes de mutação e verifique se eles passam pelo _quality gate_.
-
-### Como Usar
-
-#### A partir do código fonte
-
-```bash
-python3 -m flowscope                     # interface gráfica
-python3 -m flowscope --gui               # interface gráfica
-python3 -m flowscope --create-shortcut   # criar atalho no desktop (Linux)
-python3 -m flowscope mcp                 # servidor MCP (stdio)
-python3 -m flowscope nav listar /noticias/grupos   # navegar a árvore de conhecimento
-python3 -m flowscope --help              # exibir ajuda com todos os parâmetros
-python3 -m flowscope --version           # exibir versão
-```
-
-#### A partir do executável gerado pelo Makefile
-
-```bash
-dist/flowscope                           # interface gráfica
-dist/flowscope --gui                     # interface gráfica
-dist/flowscope --create-shortcut         # criar atalho no desktop (Linux)
-dist/flowscope mcp                       # servidor MCP (stdio)
-dist/flowscope nav listar /noticias/grupos   # navegar a árvore de conhecimento
-dist/flowscope --help                    # exibir ajuda com todos os parâmetros
-dist/flowscope --version                 # exibir versão
-```
+Quer contribuir com código, documentação ou reportar problemas? Veja o guia [CONTRIBUTING.md](CONTRIBUTING.md), com instruções de ambiente, compilação, testes, quality gate, Conventional Commits, branches, pull requests e processo de release com release-please.
 
 ---
 
@@ -249,6 +181,9 @@ O FlowScopeBR consome dados públicos da B3, da CVM e do Fundamentus, além de A
 
 ## Saiba Mais
 
+- [Guia de contribuição](CONTRIBUTING.md)
+- [Painéis da interface](docs/misc/panels.md)
+- [Indicadores calculados](docs/misc/indicators.md)
 - [Fontes de dados: URLs, payloads e formatos](docs/misc/datasources.md)
 - [Repositório do projeto](https://github.com/amaurycarvalho/flowscope)
 - [Releases com binários pré-compilados](https://github.com/amaurycarvalho/flowscope/releases)

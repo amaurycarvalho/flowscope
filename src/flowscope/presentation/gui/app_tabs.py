@@ -52,7 +52,7 @@ TAB_CONTENT = {
             ("Responde a pergunta: ", "bold"),
             ("\"O que é o FlowScopeBR, qual a versão que estou usando e onde encontro o código e o log?\"\n\n", "italic"),
             ("Conteúdo: ", "bold"),
-            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos e notícias regulatórias, com recursos opcionais de IA;\n"
+            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos, notícias regulatórias, feriados e recursos opcionais de IA para resumir conteúdo e conversar sobre os dados, além de CLI e servidor MCP;\n"
               "• Versão e data de release, licença (GNU GPLv3) e endereço do repositório oficial;\n"
               "• Aviso de nova versão disponível, quando houver, com atalho para a página da release.\n\n"), ""),
             ("Como interpretar: ", "bold"),
@@ -77,7 +77,7 @@ TAB_CONTENT = {
               "• Conhecimento do próprio FlowScopeBR (orientações das sub-abas e informações da aba \"Sobre\") em `/flowscope`;\n"
               "• Fundamentos da watchlist carregada em `/fundamentos`;\n"
               "• Documentos em cache do ticker em `/documentos`, com as folhas de resumo (curto e longo) e o texto integral lido sob demanda; documentos pendentes de resumo ou de extração são omitidos;\n"
-              "• Guidance dos Relatórios Gerenciais em `/guidance` e o ramo placeholder `/direitos-obrigacoes`;\n"
+              "• Guidance dos Relatórios Gerenciais em `/guidance` e Direitos e obrigações (títulos de renda fixa, agregados e `sem-fonte`) em `/direitos-obrigacoes`;\n"
               "• Notícias e informações regulatórias em `/noticias`, com um índice compacto por grupo e o resumo/texto de cada item.\n\n"), ""),
             ("Como interpretar: ", "bold"),
             (("Pressione Enter para enviar (Shift+Enter quebra a linha). Enquanto a I.A. responde, o botão ao lado de \"Enviar\" cancela o envio "
