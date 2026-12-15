@@ -3,11 +3,11 @@
   "include-component-in-tag": false,
   "packages": {
     ".": {
-      "package-name": "b3-selic-pre",
+      "package-name": "flowscope",
       "extra-files": [
         {
           "type": "generic",
-          "path": "src/b3_selic_pre/__init__.py"
+          "path": "flowscope.spec"
         }
       ]
     }

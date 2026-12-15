@@ -26,6 +26,10 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Mask GitHub App token
+        env:
+          RELEASE_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: printf '::add-mask::%s\n' "$RELEASE_APP_TOKEN"
       - name: Create or update release pull request
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:

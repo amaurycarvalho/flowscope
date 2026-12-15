@@ -138,14 +138,14 @@ Versioning and release are automated by release-please. Do not bump versions,
 edit `CHANGELOG.md`, create tags, or create `release/vX.Y.Z` branches by hand.
 
 - After a merge to `main`, `.github/workflows/release-please.yml` opens or
-  updates the release pull request using the `b3-selic-pre-release` GitHub App.
+  updates the release pull request using the `flowscope-release` GitHub App.
   Do not use a PAT.
-- The release pull request title is `chore(main): release b3-selic-pre vX.Y.Z`,
+- The release pull request title is `chore(main): release flowscope vX.Y.Z`,
   with `Assisted-by: release-please` in the footer.
 - The release pull request is merged manually by the human maintainer with
   Squash and Merge; auto-merge is disabled. Because this repository has a single
-  human maintainer, the `main` ruleset does not require human approval or code
-  owner review (decision recorded in ADR-003).
+  human maintainer, the `main` ruleset requires 0 approvals, has no bypass
+  actors and does not require code owner review (decision recorded in ADR-004).
 - No `chore/release` or `release/vX.Y.Z` branch is created; release-please owns
   the tag `vX.Y.Z` and the GitHub Release. Treat the release-please branch as
   automation-owned and do not force-push or edit it manually.
