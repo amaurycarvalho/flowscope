@@ -44,7 +44,9 @@ def _extrair_dados_tabela(table: Tag) -> list[dict]:
             if th.get_text(" ", strip=True)
         ]
 
-    tbody = table.find("tbody") or table
+    tbody = table.find("tbody")
+    if tbody is None:
+        tbody = table
     linhas = tbody.find_all("tr")
     if not linhas:
         return []

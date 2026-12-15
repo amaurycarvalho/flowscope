@@ -94,8 +94,12 @@ def _extrair_censura_do_bloco(bloco: Tag) -> CensuraPublica | None:
 
 def _titulo_e_ticker_do_bloco(bloco: Tag) -> tuple[str, str | None]:
     """Extrai o título e o ticker do bloco de censura."""
-    titulo_tag = bloco.find("h3") or bloco.find(["h2", "h4"]) or bloco.find("strong")
-    titulo = titulo_tag.get_text(" ", strip=True) if titulo_tag else ""
+    titulo_tag = bloco.find("h3")
+    if titulo_tag is None:
+        titulo_tag = bloco.find(["h2", "h4"])
+    if titulo_tag is None:
+        titulo_tag = bloco.find("strong")
+    titulo = titulo_tag.get_text(" ", strip=True) if titulo_tag is not None else ""
     return titulo, _ticker_do_titulo(titulo)
 
 
