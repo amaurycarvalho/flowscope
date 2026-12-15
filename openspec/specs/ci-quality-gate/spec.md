@@ -4,84 +4,88 @@ Define the continuous integration quality gate pipeline: a reusable CI workflow 
 
 ## Requirements
 
-### Requirement: CI workflow reutilizavel via workflow_call
+### Requirement: CI executado em push de branches
 
-O workflow `ci.yml` DEVE ser invocavel como workflow reutilizavel por outros workflows do repositorio atraves do trigger `workflow_call`, alem dos triggers existentes `push` e `pull_request` para a branch `main`.
+O workflow `ci.yml` DEVE executar lint e complexidade em Python 3.12 e testes em Python 3.12 e 3.13 para cada push em branch, exceto `main` e branches `release-please--*`, ignorando pushes de tags e eventos de deleção de branch.
 
-#### Scenario: CI executado por push na main
-- **WHEN** um commit e pushed para a branch `main`
-- **THEN** o workflow DEVE executar os jobs lint, test e quality-gate
+#### Scenario: Push em branch comum
+- **WHEN** um commit é enviado para uma branch diferente de `main` e de `release-please--*`
+- **THEN** o CI DEVE executar lint em Python 3.12, complexidade em Python 3.12 e testes em Python 3.12 e 3.13
 
-#### Scenario: CI executado por pull request para main
-- **WHEN** um pull request e aberto ou atualizado contra a branch `main`
-- **THEN** o workflow DEVE executar os jobs lint, test e quality-gate
+#### Scenario: Push na main ignorado pelo CI de branch
+- **WHEN** um commit é integrado na branch `main`
+- **THEN** o CI de push de branch NÃO DEVE executar lint, complexidade ou testes
 
-#### Scenario: CI invocado como workflow reutilizavel
-- **WHEN** outro workflow (ex: `release.yml`) referencia `uses: ./.github/workflows/ci.yml`
-- **THEN** o workflow DEVE executar os jobs lint, test e quality-gate e reportar falha se qualquer job falhar
+#### Scenario: Push em branch do release-please ignorado pelo CI de branch
+- **WHEN** o release-please atualiza uma branch `release-please--*`
+- **THEN** o CI de push de branch NÃO DEVE executar lint, complexidade ou testes
 
-### Requirement: Job de lint dedicado
+#### Scenario: Tag ou deleção ignoradas
+- **WHEN** uma tag é enviada ou uma branch é deletada
+- **THEN** o CI de push de branch NÃO DEVE executar checks de lint, complexidade ou testes
 
-O workflow DEVE conter um job `lint` que executa analise estatica de codigo usando ruff e flake8 em Python 3.12.
+### Requirement: CI executado em pull request para main
 
-#### Scenario: Lint passa sem erros
-- **WHEN** o job `lint` executa `make lint`
-- **AND** nao ha violacoes de ruff nem flake8
-- **THEN** o job DEVE completar com sucesso (exit 0)
+O workflow `ci.yml` DEVE executar, em pull requests para `main`, o check `commit-lint` e o job `quality-gate` com matrix Python 3.12 e 3.13. Em Python 3.12 o quality gate completo DEVE executar lint, complexidade, duplicação, testes e segurança; em Python 3.13 DEVE executar somente `make test`.
 
-#### Scenario: Lint falha com erros
-- **WHEN** o job `lint` executa `make lint`
-- **AND** ha violacoes de lint
-- **THEN** o job DEVE falhar (exit 1)
-- **AND** os jobs `test` e `quality-gate` NAO DEVEM executar
+#### Scenario: Pull request aberto ou atualizado
+- **WHEN** um pull request é aberto ou atualizado contra `main`
+- **THEN** o CI DEVE executar `commit-lint` e `quality-gate` em Python 3.12 e 3.13
 
-### Requirement: Job de teste com matrix Python 3.12 e 3.13
+#### Scenario: Quality gate completo em Python 3.12
+- **WHEN** o job `quality-gate` executa em Python 3.12
+- **THEN** ele DEVE instalar as ferramentas de qualidade e executar `make quality-gate`
 
-O workflow DEVE conter um job `test` que depende do job `lint` e executa `make test` em Python 3.12 e Python 3.13 via matrix strategy.
+#### Scenario: Testes em Python 3.13
+- **WHEN** o job `quality-gate` executa em Python 3.13
+- **THEN** ele DEVE executar somente `make test`, sem instalar ferramentas de qualidade desnecessárias
 
-#### Scenario: Testes passam em todas as versoes
-- **WHEN** o job `lint` completou com sucesso
-- **AND** `make test` e executado em Python 3.12 e 3.13
-- **THEN** ambos os jobs da matrix DEVEM completar com sucesso
+#### Scenario: Upload de artefatos
+- **WHEN** os testes executam no quality gate
+- **THEN** o relatório de cobertura DEVE ser enviado como artefato `coverage-{python-version}`
+- **AND** o relatório de mutação DEVE ser enviado apenas quando existir
 
-#### Scenario: Testes falham em qualquer versao
-- **WHEN** `make test` falha em Python 3.12 ou 3.13
-- **THEN** o job `test` DEVE falhar
-- **AND** o job `quality-gate` NAO DEVE executar
+### Requirement: Validação de Conventional Commits e trailers de autoria
 
-### Requirement: Job de quality gate com verificacoes completas
+O check `commit-lint` DEVE validar o título e o corpo do PR e todos os commits do PR contra Conventional Commits e a política de trailers: `Co-authored-by` apenas para humanos e `Assisted-by` para ferramentas ou agentes. Commits de release gerados pelo release-please DEVEM ser aceitos com o trailer de bot permitido.
 
-O workflow DEVE conter um job `quality-gate` que depende do job `test` e executa `make quality-gate` em Python 3.12 e 3.13 via matrix strategy, com cache de `.venv` baseado no hash do `pyproject.toml`.
+#### Scenario: Título de PR inválido
+- **WHEN** o título do pull request não segue Conventional Commits
+- **THEN** o check `commit-lint` DEVE falhar
 
-#### Scenario: Quality gate completo passa
-- **WHEN** o job `test` completou com sucesso
-- **AND** `make quality-gate` e executado e todas as verificacoes passam (lint, complexidade, duplicacao, cobertura >= 85%, mutacao >= 80%, seguranca sem ERROR findings)
-- **THEN** o job DEVE completar com sucesso
+#### Scenario: Commit de PR inválido
+- **WHEN** algum commit do pull request não segue Conventional Commits ou viola a política de trailers
+- **THEN** o check `commit-lint` DEVE falhar
 
-#### Scenario: Quality gate falha em verificacao de complexidade
-- **WHEN** qualquer metrica de complexidade excede o threshold (ex: CC > 10, MI < 30)
-- **THEN** `make quality-gate` DEVE retornar exit code nao-zero
-- **AND** o job `quality-gate` DEVE falhar
+#### Scenario: Ferramenta ou agente em Co-authored-by
+- **WHEN** um commit ou corpo de PR usa `Co-authored-by` para uma ferramenta ou agente
+- **THEN** o check `commit-lint` DEVE falhar e orientar o uso de `Assisted-by`
 
-#### Scenario: Quality gate falha em cobertura
-- **WHEN** cobertura de testes e inferior a 85%
-- **THEN** `make quality-gate` DEVE retornar exit code nao-zero
-- **AND** o job `quality-gate` DEVE falhar
+#### Scenario: Commit de release do release-please
+- **WHEN** o pull request é o release PR do release-please
+- **THEN** o check DEVE aceitar o título e o trailer `Assisted-by: release-please`
+- **AND** o trailer de bot permitido em commit de release NÃO DEVE causar falha
 
-#### Scenario: Quality gate falha em seguranca
-- **WHEN** semgrep encontra findings de severidade ERROR
-- **THEN** `make quality-gate` DEVE retornar exit code nao-zero
-- **AND** o job `quality-gate` DEVE falhar
+### Requirement: Evitar duplicidade desnecessária no CI
 
-#### Scenario: Quality gate com warnings nao bloqueia
-- **WHEN** ha warnings (ex: duplicacao entre 7% e 10%, MI entre 30 e 70, WARNING findings do semgrep)
-- **AND** nenhum threshold blocking e violado
-- **THEN** `make quality-gate` DEVE retornar exit code zero
+O CI DEVE evitar execuções redundantes de lint, complexidade, testes e quality gate no mesmo evento, compartilhando instalação de ferramentas quando possível e limitando uploads e instalações ao que cada versão realmente executa.
 
-#### Scenario: Upload de artefatos no quality gate
-- **WHEN** o job `quality-gate` executa (passando ou falhando)
-- **THEN** o relatorio de cobertura (`coverage.xml`) DEVE ser uploaded como artifact nomeado `coverage-{python-version}`
-- **AND** o relatorio de mutacao (`mutation_report.html`) DEVE ser uploaded como artifact nomeado `mutation-report-{python-version}`
+#### Scenario: Quality gate 3.13 sem ferramentas de qualidade
+- **WHEN** o job `quality-gate` executa em Python 3.13
+- **THEN** ele NÃO DEVE instalar ferramentas de qualidade nem jscpd
+
+#### Scenario: Lint e complexidade de branch consolidados
+- **WHEN** o CI executa no push de branch
+- **THEN** lint e complexidade em Python 3.12 DEVEM ser executados sem instalar dependências duplicadas em jobs independentes
+- **AND** os testes DEVEM ser executados em Python 3.12 e 3.13
+
+#### Scenario: Sem quality gate no build de release
+- **WHEN** a GitHub Release é publicada e o `release-build.yml` executa
+- **THEN** ele NÃO DEVE repetir lint, complexidade, testes ou quality gate já exigidos no PR de origem
+
+#### Scenario: Workflow manual de release ausente
+- **WHEN** uma tag `v*` é criada
+- **THEN** NÃO DEVE existir um segundo workflow manual de build/release executando em paralelo ao `release-build.yml`
 
 ### Requirement: Makefile com targets de qualidade
 
