@@ -47,7 +47,7 @@ O workflow de release DEVE autenticar-se com um GitHub App instalado apenas nest
 
 ### Requirement: Proteção da branch main
 
-A branch `main` DEVE exigir PR para integração, com Squash and Merge exclusivo, histórico linear, deleção bloqueada, non-fast-forward bloqueado, auto-merge desligado e ausência de bypass actors. O número de aprovações obrigatórias DEVE ser zero, conforme decisão de mantenedor único.
+A branch `main` DEVE exigir PR para integração, com Squash and Merge exclusivo, histórico linear, deleção bloqueada, non-fast-forward bloqueado, auto-merge desligado e ausência de bypass actors. O número de aprovações obrigatórias DEVE ser zero, conforme decisão de mantenedor único. Os checks obrigatórios permanecem exigidos inclusive no release PR automático, que dispensa apenas a execução do quality gate.
 
 #### Scenario: Push direto na main bloqueado
 - **WHEN** alguém tenta fazer push direto na branch `main`
@@ -70,6 +70,11 @@ A branch `main` DEVE exigir PR para integração, com Squash and Merge exclusivo
 #### Scenario: Checks obrigatórios
 - **WHEN** um PR para `main` é avaliado
 - **THEN** os checks `commit-lint`, `quality-gate (3.12)` e `quality-gate (3.13)` DEVEM ser obrigatórios
+
+#### Scenario: Release PR automático dispensa apenas o quality gate
+- **WHEN** o PR é um release PR automático legítimo do release-please
+- **THEN** o check `commit-lint` DEVE executar e ser obrigatório
+- **AND** os checks `quality-gate (3.12)` e `quality-gate (3.13)` DEVEM permanecer obrigatórios e reportar sucesso sem executar as verificações de qualidade
 
 ### Requirement: Proteção de tags de release
 
