@@ -3,10 +3,12 @@
 Implementa um servidor JSON-RPC 2.0 próprio sobre stdio (sem dependência nova),
 alvo da revisão moderna ``2026-07-28`` do MCP: cada requisição declara a versão
 em ``_meta`` e a RPC obrigatória ``server/discover`` devolve as versões
-suportadas, as capacidades e a identidade. As operações de navegação são
-expostas como tools independentes ``nav_*`` (ordem alfabética determinística),
-todas reusando o :class:`NavegacaoCore`. O ``stdout`` só recebe JSON-RPC válido;
-logs e diagnósticos vão para ``stderr``.
+suportadas, as capacidades e a identidade. Em modo dual-era, um ``initialize``
+legado numa conexão nova ativa um bridge de compatibilidade para as revisões
+legadas suportadas. As operações de navegação são expostas como tools
+independentes ``nav_*`` (ordem alfabética determinística), todas reusando o
+:class:`NavegacaoCore`. O ``stdout`` só recebe JSON-RPC válido; logs e
+diagnósticos vão para ``stderr``.
 
 Este módulo é estritamente de apresentação: recebe o núcleo pronto do ponto de
 composição (``cli.py``/``main.py``) e não importa infraestrutura.
@@ -32,11 +34,20 @@ from flowscope.presentation.mcp_validation import validar_schema
 
 logger = logging.getLogger("flowscope")
 
-#: Revisão do MCP implementada por esta mudança.
+#: Revisão moderna do MCP implementada por esta mudança.
 REVISAO_PROTOCOLO = "2026-07-28"
 
-#: Versões de protocolo suportadas.
-REVISOES_SUPORTADAS = (REVISAO_PROTOCOLO,)
+#: Versões modernas de protocolo suportadas.
+REVISOES_MODERNAS = (REVISAO_PROTOCOLO,)
+
+#: Alias de compatibilidade com o contrato anterior.
+REVISOES_SUPORTADAS = REVISOES_MODERNAS
+
+#: Revisões legadas suportadas pelo bridge de compatibilidade.
+REVISOES_LEGADAS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+
+#: Versão legada devolvida quando a solicitada não é suportada.
+REVISAO_LEGADA_MAIS_RECENTE = "2025-11-25"
 
 #: Identidade do servidor anunciada em ``server/discover``.
 IDENTIDADE = {"name": "flowscope", "version": __version__}
@@ -55,6 +66,7 @@ ERRO_REQUISICAO = -32600
 ERRO_METODO = -32601
 ERRO_PARAMS = -32602
 ERRO_INTERNO = -32603
+ERRO_VERSAO_PROTOCOLO = -32022
 
 
 _CAMINHO = {"type": "string", "description": "Caminho canônico do nó."}
@@ -221,11 +233,15 @@ class ServidorMCP:
         saida: TextIO | None = None,
         calendar: CalendarService | None = None,
     ) -> None:
-        """Guarda o núcleo de navegação, o calendário e os canais."""
+        """Guarda o núcleo de navegação, o calendário, os canais e o modo."""
         self._core = core
         self._calendario = FerramentasCalendario(calendar)
         self._entrada = entrada if entrada is not None else sys.stdin
         self._saida = saida if saida is not None else sys.stdout
+        self._modo: str | None = None
+        self._protocolo_legado: str | None = None
+        self._capacidades_cliente: dict = {}
+        self._client_info: dict = {}
 
     def servir(self: ServidorMCP) -> None:
         """Lê requisições até o EOF e encerra sem erro."""
@@ -257,11 +273,80 @@ class ServidorMCP:
             self._tratar_notificacao(metodo)
             return None
         id_ = requisicao.get("id")
+        if metodo == "initialize":
+            if self._modo == "moderno":
+                return _erro_jsonrpc(
+                    id_,
+                    ERRO_METODO,
+                    "initialize não é suportado no protocolo moderno; versões "
+                    "suportadas: " + ", ".join(REVISOES_MODERNAS),
+                )
+            return self._initialize_legado(id_, params)
+        if self._modo == "legado":
+            return self._tratar_legado(id_, metodo, params)
         erro_versao = self._checar_versao(params)
         if erro_versao is not None:
             erro_versao["id"] = id_
             return erro_versao
+        self._modo = "moderno"
         return self._despachar(id_, metodo, params)
+
+    def _initialize_legado(
+        self: ServidorMCP, id_: object, params: object
+    ) -> dict:
+        """Negocia uma versão legada e ativa o bridge nesta conexão."""
+        if not isinstance(params, dict):
+            return _erro_jsonrpc(id_, ERRO_PARAMS, "parâmetros inválidos")
+        versao = params.get("protocolVersion")
+        if not isinstance(versao, str) or not versao:
+            return _erro_jsonrpc(
+                id_, ERRO_PARAMS, "protocolVersion deve ser um texto não vazio"
+            )
+        negociada = (
+            versao if versao in REVISOES_LEGADAS else REVISAO_LEGADA_MAIS_RECENTE
+        )
+        self._modo = "legado"
+        self._protocolo_legado = negociada
+        capacidades = params.get("capabilities")
+        self._capacidades_cliente = (
+            dict(capacidades) if isinstance(capacidades, dict) else {}
+        )
+        info = params.get("clientInfo")
+        self._client_info = dict(info) if isinstance(info, dict) else {}
+        return _sucesso(id_, self._resultado_initialize(negociada))
+
+    def _resultado_initialize(self: ServidorMCP, versao: str) -> dict:
+        """Monta o resultado do handshake legado para a versão negociada."""
+        return {
+            "protocolVersion": versao,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": dict(IDENTIDADE),
+        }
+
+    def _tratar_legado(
+        self: ServidorMCP, id_: object, metodo: object, params: object
+    ) -> dict:
+        """Traduz métodos legados para o despacho compartilhado."""
+        if metodo not in ("ping", "tools/list", "tools/call"):
+            return _erro_jsonrpc(id_, ERRO_METODO, f"Método não encontrado: {metodo}")
+        resposta = self._despachar(id_, metodo, self._params_legados(params))
+        resultado = resposta.get("result")
+        if isinstance(resultado, dict):
+            for chave in ("resultType", "_meta"):
+                resultado.pop(chave, None)
+        return resposta
+
+    def _params_legados(self: ServidorMCP, params: object) -> object:
+        """Supre ``_meta`` interno com versão e capacidades da conexão legada."""
+        if not isinstance(params, dict):
+            return params
+        internos = dict(params)
+        internos["_meta"] = {
+            "protocolVersion": self._protocolo_legado,
+            "clientCapabilities": dict(self._capacidades_cliente),
+            "clientInfo": dict(self._client_info),
+        }
+        return internos
 
     def _despachar(self: ServidorMCP, id_: object, metodo: object, params: dict) -> dict:
         """Executa o método JSON-RPC solicitado."""
@@ -273,34 +358,31 @@ class ServidorMCP:
             return _sucesso(id_, {"tools": [self._tool_dict(t) for t in CATALOGO]})
         if metodo == "tools/call":
             return self._tools_call(id_, params)
-        if metodo == "initialize":
-            return _erro_jsonrpc(
-                id_,
-                ERRO_METODO,
-                "initialize não é suportado; versões suportadas: "
-                + ", ".join(REVISOES_SUPORTADAS),
-                {"error": "UnsupportedProtocolVersionError",
-                 "supported": list(REVISOES_SUPORTADAS)},
-            )
         return _erro_jsonrpc(id_, ERRO_METODO, f"Método não encontrado: {metodo}")
 
     def _checar_versao(self: ServidorMCP, params: object) -> dict | None:
-        """Recusa a requisição quando a versão declarada em ``_meta`` é inválida."""
+        """Valida ``_meta.protocolVersion`` numa requisição moderna."""
         if not isinstance(params, dict):
-            return None
+            return _erro_jsonrpc(None, ERRO_PARAMS, "parâmetros inválidos")
         meta = params.get("_meta")
         if not isinstance(meta, dict):
-            return None
+            return _erro_jsonrpc(
+                None, ERRO_PARAMS, "metadados de protocolo ausentes em _meta"
+            )
         versao = meta.get("protocolVersion")
-        if versao is None or versao in REVISOES_SUPORTADAS:
+        if not isinstance(versao, str) or not versao:
+            return _erro_jsonrpc(
+                None, ERRO_PARAMS, "protocolVersion obrigatória em _meta"
+            )
+        if versao in REVISOES_MODERNAS:
             return None
         return _erro_jsonrpc(
             None,
-            ERRO_PARAMS,
+            ERRO_VERSAO_PROTOCOLO,
             "UnsupportedProtocolVersionError",
             {
                 "error": "UnsupportedProtocolVersionError",
-                "supported": list(REVISOES_SUPORTADAS),
+                "supported": list(REVISOES_MODERNAS),
                 "requested": versao,
             },
         )
@@ -309,13 +391,15 @@ class ServidorMCP:
         """Trata notificações; o cancelamento é registrado sem resposta."""
         if metodo == "notifications/cancelled":
             logger.info("Requisição MCP cancelada pelo cliente")
+        elif metodo == "notifications/initialized":
+            logger.debug("Cliente MCP legado inicializado")
         else:
             logger.debug("Notificação MCP ignorada: %s", metodo)
 
     def _descobrir(self: ServidorMCP) -> dict:
         """Monta o resultado de ``server/discover``."""
         return {
-            "protocolVersions": list(REVISOES_SUPORTADAS),
+            "protocolVersions": list(REVISOES_MODERNAS),
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": dict(IDENTIDADE),
         }
