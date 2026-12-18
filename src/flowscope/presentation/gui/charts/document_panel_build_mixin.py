@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from flowscope.domain.documents import DocumentoArquivo
 from flowscope.presentation.gui.charts.document_tree_view import DocumentTreeView
 from flowscope.presentation.gui.llm.model_selector import SeletorModelo
 from flowscope.presentation.gui.widgets.mousewheel import vincular_roda
@@ -43,6 +44,9 @@ class DocumentPanelBuildMixin:
         ToolTip(self._refresh_btn, "Atualizar a lista de documentos em cache")
         ToolTip(self._open_btn, "Abrir o documento selecionado no aplicativo padrão")
         ToolTip(self._resumir_btn, "Resumir os documentos pendentes com a I.A.")
+        self._montar_busca_toolbar(
+            barra, icon_loader=getattr(self, "_icon_loader", None)
+        )
 
     def _build_container(self: DocumentPanelBuildMixin) -> None:
         """Constrói a área de conteúdo com a árvore e a pré-visualização."""
@@ -82,3 +86,30 @@ class DocumentPanelBuildMixin:
         self._preview.bind("<Double-1>", self._on_preview_double_click)
         vincular_roda(self._preview, self._preview)
         return quadro
+
+    def refresh_open_button(self: DocumentPanelBuildMixin) -> None:
+        """Reavalia o estado do botão "Abrir documento" conforme a seleção."""
+        self._atualizar_botao_abrir()
+
+    def abrir_habilitado(self: DocumentPanelBuildMixin) -> bool:
+        """Indica se o botão "Abrir documento" deve estar habilitado.
+
+        Decisão pura, sem tocar em widgets: verificável sem ``DISPLAY``.
+        """
+        return self._arquivo_selecionado() is not None
+
+    def _atualizar_botao_abrir(self: DocumentPanelBuildMixin) -> None:
+        """Habilita o botão "Abrir documento" somente com arquivo selecionado."""
+        self._open_btn.config(
+            state=tk.NORMAL if self.abrir_habilitado() else tk.DISABLED
+        )
+
+    def _no_selecionado(self: DocumentPanelBuildMixin) -> str | None:
+        """Retorna o iid do nó selecionado, ou ``None``."""
+        return self._view.selecionado()
+
+    def _arquivo_selecionado(
+        self: DocumentPanelBuildMixin,
+    ) -> DocumentoArquivo | None:
+        """Retorna o arquivo do nó selecionado, ou ``None`` para pastas."""
+        return self._view.arquivo_selecionado()

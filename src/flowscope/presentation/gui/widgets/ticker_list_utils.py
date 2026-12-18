@@ -26,3 +26,8 @@ def load_tickers(path: Path) -> list[str]:
 def save_tickers(path: Path, tickers: list[str]) -> None:
     """Grava a lista de tickers em um arquivo de texto, um por linha."""
     path.write_text("\n".join(tickers), encoding="utf-8")
+
+
+def listas_diferentes(atuais: list[str], snapshot: list[str]) -> bool:
+    """Indica se a lista atual difere do snapshot salvo na edição."""
+    return atuais != snapshot

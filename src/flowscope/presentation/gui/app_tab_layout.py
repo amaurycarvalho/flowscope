@@ -8,32 +8,31 @@ from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
     CHAT_AI_TAB,
     ENABLED_TABS,
+    EVOLUTION_SUBTABS,
+    EVOLUTION_TAB,
     FERIADOS_TAB,
-    TAB_CONFIGS,
+    LEGACY_EVOLUTION_SUBTAB_NAMES,
+    TICKER_TABS,
 )
+from flowscope.presentation.gui.app_ticker_panel_builder import build_ticker_panel
 from flowscope.presentation.gui.app_wiring import (
     AdaptadoresDocumentos,
+    AdaptadoresMapaMental,
     AdaptadoresNoticias,
     AdaptadoresRendaFixa,
     montar_adaptadores_documentos,
+    montar_adaptadores_mapa_mental,
     montar_adaptadores_noticias,
     montar_adaptadores_renda_fixa,
 )
 from flowscope.presentation.gui.charts.correlation_network_panel import (
     CorrelationNetworkPanel,
 )
-from flowscope.presentation.gui.charts.document_tree_panel import DocumentTreePanel
 from flowscope.presentation.gui.charts.dominance_ranking import DominanceRankingChart
-from flowscope.presentation.gui.charts.dominance_timeline import DominanceTimelineChart
 from flowscope.presentation.gui.charts.feriados_panel import FeriadosPanel
-from flowscope.presentation.gui.charts.financial_flow_panel import FinancialFlowPanel
-from flowscope.presentation.gui.charts.fundamental_evolution_panel import (
-    FundamentalEvolutionPanel,
-)
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
 from flowscope.presentation.gui.charts.noticias_panel import NoticiasPanel
 from flowscope.presentation.gui.charts.performance_panel import PerformancePanel
-from flowscope.presentation.gui.charts.price_range_panel import PriceRangePanel
 from flowscope.presentation.gui.charts.quadrant_chart import QuadrantChart
 from flowscope.presentation.gui.charts.vwap_hist import VWAPHistChart
 from flowscope.presentation.gui.chat.chat_panel import ChatPanel
@@ -123,6 +122,7 @@ class TabsLayoutMixin:
                 self, "_noticias_resumos_em_andamento", None
             ),
             reference_date_provider=getattr(self, "_data_referencia", None),
+            icon_loader=getattr(self, "_load_icon", None),
         )
         self._noticias_panel.frame.pack(fill=tk.BOTH, expand=True)
 
@@ -138,61 +138,25 @@ class TabsLayoutMixin:
         self._ticker_notebook = ttk.Notebook(ticker_main_frame)
         self._ticker_notebook.pack(fill=tk.BOTH, expand=True)
 
-        for name, *_ in TAB_CONFIGS:
-            if name not in ENABLED_TABS:
+        for name in TICKER_TABS:
+            if name != EVOLUTION_TAB and name not in ENABLED_TABS:
                 continue
             frame = ttk.Frame(self._ticker_notebook)
             self._ticker_notebook.add(frame, text=name)
-            if name == "Evolução da Dominância":
-                self._dominance_timeline = DominanceTimelineChart(
-                    frame, copy_chart_callback=self._copy_chart,
-                )
-                self._dominance_timeline.frame.pack(fill=tk.BOTH, expand=True)
-            elif name == "Amplitude de Preço":
-                self._price_range_panel = PriceRangePanel(
-                    frame, copy_chart_callback=self._copy_chart,
-                )
-                self._price_range_panel.frame.pack(fill=tk.BOTH, expand=True)
-            elif name == "Fluxo Financeiro":
-                self._financial_flow_panel = FinancialFlowPanel(
-                    frame, copy_chart_callback=self._copy_chart,
-                    summary_callback=self._on_flow_summary,
-                )
-                self._financial_flow_panel.frame.pack(fill=tk.BOTH, expand=True)
-            elif name == "Evolução dos Fundamentos":
-                self._fundamental_evolution_panel = FundamentalEvolutionPanel(
-                    frame, copy_chart_callback=self._copy_chart,
-                )
-                self._fundamental_evolution_panel.frame.pack(fill=tk.BOTH, expand=True)
-            elif name == "Documentos":
-                documentos = self._adaptadores_documentos()
-                renda_fixa = self._adaptadores_renda_fixa()
-                self._documents_panel = DocumentTreePanel(
-                    frame,
-                    catalogo_use_case=documentos.catalogo_use_case,
-                    summary_service=documentos.summary_service,
-                    text_store=documentos.text_store,
-                    guidance_service=documentos.guidance_service,
-                    titulos_use_case=renda_fixa.consulta,
-                    inferencias=renda_fixa.inferencias,
-                    inferencia_pendente_callback=(
-                        renda_fixa.inferencia.precisa_inferencia
-                    ),
-                    status_callback=getattr(self, "_set_status", None),
-                    acquire_callback=getattr(self, "_adquirir_documentos", None),
-                    config_callback=getattr(self, "_abrir_config_llm", None),
-                    config_port=getattr(self, "_llm_config", None),
-                    model_changed_callback=getattr(
-                        self, "_on_provider_changed", None
-                    ),
-                    resumir_callback=getattr(
-                        self, "_resumir_documentos_pendentes", None
-                    ),
-                    resumir_ativo_callback=getattr(
-                        self, "_resumos_em_andamento", None
-                    ),
-                )
-                self._documents_panel.frame.pack(fill=tk.BOTH, expand=True)
+            if name == EVOLUTION_TAB:
+                self._evolution_notebook = ttk.Notebook(frame)
+                self._evolution_notebook.pack(fill=tk.BOTH, expand=True)
+                self._build_evolution_tabs()
+            else:
+                build_ticker_panel(self, name, frame)
+
+    def _build_evolution_tabs(self: "TabsLayoutMixin") -> None:
+        for name in EVOLUTION_SUBTABS:
+            if name not in ENABLED_TABS:
+                continue
+            frame = ttk.Frame(self._evolution_notebook)
+            self._evolution_notebook.add(frame, text=name)
+            build_ticker_panel(self, name, frame)
 
     def _build_feriados_tab(self: "TabsLayoutMixin") -> None:
         """Registra a aba de topo ``Feriados``, sem sub-notebook."""
@@ -230,6 +194,19 @@ class TabsLayoutMixin:
             self._documentos_adapters = adaptadores
         return adaptadores
 
+    def _adaptadores_mapa_mental(
+        self: "TabsLayoutMixin",
+    ) -> AdaptadoresMapaMental:
+        """Retorna os adaptadores do mapa mental, montando-os se necessário."""
+        adaptadores = getattr(self, "_mapa_mental_adapters", None)
+        if adaptadores is None:
+            adaptadores = montar_adaptadores_mapa_mental(
+                documentos=self._adaptadores_documentos(),
+                noticias=self._adaptadores_noticias(),
+            )
+            self._mapa_mental_adapters = adaptadores
+        return adaptadores
+
     def _adaptadores_renda_fixa(
         self: "TabsLayoutMixin",
     ) -> AdaptadoresRendaFixa:
@@ -256,6 +233,7 @@ class TabsLayoutMixin:
         """Constrói o painel de chat ligado ao estado da janela principal."""
         documentos = self._adaptadores_documentos()
         renda_fixa = self._adaptadores_renda_fixa()
+        mapa = self._adaptadores_mapa_mental()
         painel = ChatPanel(
             parent,
             fundamental_data_provider=lambda: getattr(self, "_fundamental_data", {}),
@@ -269,6 +247,7 @@ class TabsLayoutMixin:
             titulos=renda_fixa.consulta,
             inferencias=renda_fixa.inferencias,
             titulos_paths=renda_fixa.paths,
+            mapa_mental=mapa,
             config_callback=getattr(self, "_abrir_config_llm", None),
             config_port=getattr(self, "_llm_config", None),
             model_changed_callback=getattr(self, "_on_provider_changed", None),
@@ -303,6 +282,28 @@ class TabsLayoutMixin:
         )
         self._about_panel.frame.pack(fill=tk.BOTH, expand=True)
 
+    @staticmethod
+    def _select_notebook_tab(notebook: object, texto: str) -> bool:
+        """Seleciona a aba com o texto informado, se existir."""
+        try:
+            for i in range(notebook.index("end")):
+                if notebook.tab(i, "text") == texto:
+                    notebook.select(i)
+                    return True
+        except tk.TclError:
+            return False
+        return False
+
+    def _restore_ticker_subtab(self: "TabsLayoutMixin", last_subtab: str) -> None:
+        target = LEGACY_EVOLUTION_SUBTAB_NAMES.get(last_subtab, last_subtab)
+        if self._select_notebook_tab(self._ticker_notebook, target):
+            return
+        evolution = getattr(self, "_evolution_notebook", None)
+        if evolution is None:
+            return
+        if self._select_notebook_tab(evolution, target):
+            self._select_notebook_tab(self._ticker_notebook, EVOLUTION_TAB)
+
     def _restore_tabs(self: "TabsLayoutMixin", last_tab: str, last_subtab: str) -> None:
         try:
             try:
@@ -310,16 +311,12 @@ class TabsLayoutMixin:
                     if self._main_notebook.tab(i, "text") == last_tab:
                         self._main_notebook.select(i)
                         break
-                if last_tab in ("Análise Geral", "Análise do Ticker"):
-                    notebook = (
-                        self._general_notebook
-                        if last_tab == "Análise Geral"
-                        else self._ticker_notebook
+                if last_tab == "Análise Geral":
+                    self._select_notebook_tab(
+                        self._general_notebook, last_subtab
                     )
-                    for i in range(notebook.index("end")):
-                        if notebook.tab(i, "text") == last_subtab:
-                            notebook.select(i)
-                            break
+                elif last_tab == "Análise do Ticker":
+                    self._restore_ticker_subtab(last_subtab)
             except tk.TclError:
                 pass
             self._on_tab_changed()

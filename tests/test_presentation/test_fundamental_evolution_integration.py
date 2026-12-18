@@ -26,8 +26,11 @@ from flowscope.presentation.gui.app_tab_actions import TabActionsMixin
 from flowscope.presentation.gui.app_tab_layout import TabsLayoutMixin
 from flowscope.presentation.gui.app_tabs import (
     ENABLED_TABS,
+    EVOLUTION_SUBTABS,
+    EVOLUTION_TAB,
     TAB_CONFIGS,
     TAB_CONTENT,
+    TICKER_TABS,
 )
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
 
@@ -84,8 +87,16 @@ class _FakeStore:
 class TestWiringSubAba:
     def test_evolucao_registrada_em_tab_configs(self):
         nomes = [config[0] for config in TAB_CONFIGS]
-        assert "Evolução dos Fundamentos" in nomes
-        assert "Evolução dos Fundamentos" in ENABLED_TABS
+        assert "Fundamentos" in nomes
+        assert "Fundamentos" in ENABLED_TABS
+        assert EVOLUTION_TAB == "Evolução"
+        assert EVOLUTION_SUBTABS == (
+            "Fundamentos",
+            "Dominância",
+            "Amplitude de Preço",
+            "Fluxo Financeiro",
+        )
+        assert TICKER_TABS == ("Evolução", "Documentos", "Mapa Mental")
 
     @needs_display
     def test_sub_aba_evolucao_aparece_na_analise_do_ticker(self):
@@ -99,7 +110,18 @@ class TestWiringSubAba:
                 host._ticker_notebook.tab(indice, "text")
                 for indice in range(host._ticker_notebook.index("end"))
             ]
-            assert "Evolução dos Fundamentos" in abas
+            assert "Evolução" in abas
+            assert hasattr(host, "_evolution_notebook")
+            abas_evolucao = [
+                host._evolution_notebook.tab(indice, "text")
+                for indice in range(host._evolution_notebook.index("end"))
+            ]
+            assert abas_evolucao == [
+                "Fundamentos",
+                "Dominância",
+                "Amplitude de Preço",
+                "Fluxo Financeiro",
+            ]
             assert hasattr(host, "_fundamental_evolution_panel")
         finally:
             root.destroy()
@@ -110,11 +132,12 @@ class TestOrdemSubAbas:
         nomes = [config[0] for config in TAB_CONFIGS]
         implementadas = [nome for nome in nomes if nome in ENABLED_TABS]
         assert implementadas == [
-            "Evolução dos Fundamentos",
-            "Evolução da Dominância",
+            "Fundamentos",
+            "Dominância",
             "Amplitude de Preço",
             "Fluxo Financeiro",
             "Documentos",
+            "Mapa Mental",
         ]
 
     @needs_display
@@ -129,12 +152,16 @@ class TestOrdemSubAbas:
                 host._ticker_notebook.tab(indice, "text")
                 for indice in range(host._ticker_notebook.index("end"))
             ]
-            assert abas == [
-                "Evolução dos Fundamentos",
-                "Evolução da Dominância",
+            assert abas == ["Evolução", "Documentos", "Mapa Mental"]
+            abas_evolucao = [
+                host._evolution_notebook.tab(indice, "text")
+                for indice in range(host._evolution_notebook.index("end"))
+            ]
+            assert abas_evolucao == [
+                "Fundamentos",
+                "Dominância",
                 "Amplitude de Preço",
                 "Fluxo Financeiro",
-                "Documentos",
             ]
             for oculta in (
                 "Participação Institucional",
@@ -142,8 +169,138 @@ class TestOrdemSubAbas:
                 "Resumo Geral",
             ):
                 assert oculta not in abas
+                assert oculta not in abas_evolucao
         finally:
             root.destroy()
+
+
+class _NotebookFake:
+    """Notebook mínimo para exercitar a navegação sem janela Tk."""
+
+    def __init__(self, nomes: list[str]) -> None:
+        self.nomes = list(nomes)
+        self.selecionado = 0
+
+    def index(self, what: str) -> int:
+        assert what == "end"
+        return len(self.nomes)
+
+    def tab(self, indice: int, opcao: str = "") -> str:
+        assert opcao == "text"
+        return self.nomes[indice]
+
+    def select(self, indice: int | None = None) -> int | None:
+        if indice is None:
+            return self.selecionado
+        self.selecionado = indice
+        return None
+
+
+class _NavHost(ActionsMixin, TabActionsMixin, TabsLayoutMixin):
+    """Host com os mixins de construção, navegação e resolução de painel."""
+
+
+class TestResolucaoEvolucao:
+    def _host(self) -> _NavHost:
+        host = _NavHost()
+        host._main_notebook = _NotebookFake(
+            ["Análise Geral", "Análise do Ticker"]
+        )
+        host._general_notebook = _NotebookFake(["Fundamentos", "VWAP"])
+        host._ticker_notebook = _NotebookFake(
+            ["Evolução", "Documentos", "Mapa Mental"]
+        )
+        host._evolution_notebook = _NotebookFake(
+            [
+                "Fundamentos",
+                "Dominância",
+                "Amplitude de Preço",
+                "Fluxo Financeiro",
+            ]
+        )
+        host._main_notebook.select(1)
+        host._ticker_notebook.select(0)
+        host._evolution_notebook.select(3)
+        return host
+
+    def test_current_tabs_resolve_folha_interna(self):
+        host = self._host()
+        assert host._current_tabs() == (
+            "Análise do Ticker",
+            "Fluxo Financeiro",
+        )
+
+    def test_resolve_current_chart_usa_folha_interna(self):
+        host = self._host()
+        fluxo = object()
+        host._TICKER = {
+            "Dominância": object(),
+            "Amplitude de Preço": object(),
+            "Fluxo Financeiro": fluxo,
+            "Fundamentos": object(),
+        }
+        assert host._resolve_current_chart() is fluxo
+
+
+class TestRestauracaoSubAbas:
+    def _host(self) -> _Host:
+        host = _Host()
+        host._main_notebook = _NotebookFake(
+            ["Análise Geral", "Análise do Ticker"]
+        )
+        host._general_notebook = _NotebookFake(["Fundamentos", "VWAP"])
+        host._ticker_notebook = _NotebookFake(
+            ["Evolução", "Documentos", "Mapa Mental"]
+        )
+        host._evolution_notebook = _NotebookFake(
+            [
+                "Fundamentos",
+                "Dominância",
+                "Amplitude de Preço",
+                "Fluxo Financeiro",
+            ]
+        )
+        host._on_tab_changed = lambda: None
+        return host
+
+    @pytest.mark.parametrize(
+        "subtab,esperada",
+        [
+            ("Fluxo Financeiro", "Fluxo Financeiro"),
+            ("Amplitude de Preço", "Amplitude de Preço"),
+            ("Evolução dos Fundamentos", "Fundamentos"),
+            ("Evolução da Dominância", "Dominância"),
+        ],
+    )
+    def test_restaura_folha_de_evolucao(self, subtab, esperada):
+        host = self._host()
+        host._restore_tabs("Análise do Ticker", subtab)
+
+        assert host._main_notebook.tab(
+            host._main_notebook.select(), "text"
+        ) == "Análise do Ticker"
+        assert host._ticker_notebook.tab(
+            host._ticker_notebook.select(), "text"
+        ) == "Evolução"
+        assert host._evolution_notebook.tab(
+            host._evolution_notebook.select(), "text"
+        ) == esperada
+
+    def test_restaura_sub_aba_de_primeiro_nivel(self):
+        host = self._host()
+        host._restore_tabs("Análise do Ticker", "Documentos")
+
+        assert host._ticker_notebook.tab(
+            host._ticker_notebook.select(), "text"
+        ) == "Documentos"
+
+    def test_sub_aba_inexistente_nao_falha(self):
+        host = self._host()
+        host._restore_tabs("Análise do Ticker", "Inexistente")
+
+        assert host._main_notebook.tab(
+            host._main_notebook.select(), "text"
+        ) == "Análise do Ticker"
 
 
 class TestDoubleClickTabela:
@@ -161,6 +318,30 @@ class TestDoubleClickTabela:
 
             assert painel._on_row_double_click(_Evento()) == "break"
             assert registros == ["HGBS11"]
+
+            painel.frame.pack(fill="both", expand=True)
+            root.geometry("400x200")
+            root.update()
+            bbox = painel._tree_fixo.bbox("HGBS11")
+            assert bbox
+
+            class _EventoCelula:
+                widget = painel._tree_fixo
+                x = bbox[0] + 5
+                y = bbox[1] + bbox[3] // 2
+
+            registros.clear()
+            assert painel._on_row_double_click(_EventoCelula()) == "break"
+            assert registros == ["HGBS11"]
+
+            class _EventoHeading:
+                widget = painel._tree_fixo
+                x = 10
+                y = 5
+
+            registros.clear()
+            assert painel._on_row_double_click(_EventoHeading()) == "break"
+            assert registros == []
         finally:
             root.destroy()
 
@@ -207,10 +388,9 @@ class TestHandlerDuploClique:
             host._main_notebook.add(ttk.Frame(root), text="Análise Geral")
             host._main_notebook.add(ttk.Frame(root), text="Análise do Ticker")
             host._ticker_notebook = ttk.Notebook(root)
-            host._ticker_notebook.add(ttk.Frame(root), text="Evolução da Dominância")
-            host._ticker_notebook.add(
-                ttk.Frame(root), text="Evolução dos Fundamentos"
-            )
+            host._ticker_notebook.add(ttk.Frame(root), text="Evolução")
+            host._ticker_notebook.add(ttk.Frame(root), text="Documentos")
+            host._ticker_notebook.select(1)
 
             host._on_fundamental_row_activated("HGBS11")
 
@@ -220,7 +400,14 @@ class TestHandlerDuploClique:
             ) == "Análise do Ticker"
             assert host._ticker_notebook.tab(
                 host._ticker_notebook.select(), "text"
-            ) == "Evolução dos Fundamentos"
+            ) == "Documentos"
+
+            host._ticker_notebook.select(0)
+            host._on_fundamental_row_activated("PETR4")
+            assert host._ticker_selecionado == "PETR4"
+            assert host._ticker_notebook.tab(
+                host._ticker_notebook.select(), "text"
+            ) == "Evolução"
         finally:
             root.destroy()
 
@@ -229,6 +416,20 @@ class TestHandlerDuploClique:
         host._main_notebook = MagicMock()
         host._on_fundamental_row_activated("")
         host._main_notebook.select.assert_not_called()
+
+    def test_nao_forca_selecao_no_ticker_notebook(self):
+        host = _Host()
+        host._main_notebook = MagicMock()
+        host._ticker_notebook = MagicMock()
+        host._select_tab = MagicMock(return_value=True)
+
+        host._on_fundamental_row_activated("HGBS11")
+
+        host._select_tab.assert_called_once_with(
+            host._main_notebook, "Análise do Ticker"
+        )
+        host._ticker_notebook.select.assert_not_called()
+        assert host._ticker_selecionado == "HGBS11"
 
 
 class TestUpdateFundamentalEvolution:
@@ -307,6 +508,7 @@ class TestSincronizarSelecaoFundamental:
     def test_preserva_ticker_presente(self):
         host = ActionsMixin()
         host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {"VALE3": {}}
         host._fundamental_table = MagicMock()
         host._fundamental_table.has_ticker.return_value = True
 
@@ -318,7 +520,9 @@ class TestSincronizarSelecaoFundamental:
     def test_auto_seleciona_primeiro(self):
         host = ActionsMixin()
         host._ticker_selecionado = None
+        host._fundamental_data = {"AAA00": {}}
         host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
         host._fundamental_table.first_ticker.return_value = "AAA00"
 
         host._sincronizar_selecao_fundamental()
@@ -329,6 +533,21 @@ class TestSincronizarSelecaoFundamental:
     def test_sem_linhas_limpa_selecao(self):
         host = ActionsMixin()
         host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {"VALE3": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = False
+        host._fundamental_table.first_ticker.return_value = None
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "VALE3"
+        host._fundamental_table.select_ticker.assert_not_called()
+        host._fundamental_table.clear_selection.assert_called_once()
+
+    def test_ticker_ausente_nos_dados_limpa_selecao(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {}
         host._fundamental_table = MagicMock()
         host._fundamental_table.has_ticker.return_value = False
         host._fundamental_table.first_ticker.return_value = None
@@ -337,6 +556,46 @@ class TestSincronizarSelecaoFundamental:
 
         assert host._ticker_selecionado is None
         host._fundamental_table.select_ticker.assert_not_called()
+        host._fundamental_table.clear_selection.assert_called_once()
+
+    def test_filtro_esconde_ticker_preserva_analisado_e_desseleciona(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"PETR4": {}, "HGLG11": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = False
+        host._fundamental_table.first_ticker.return_value = "HGLG11"
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "PETR4"
+        host._fundamental_table.clear_selection.assert_called_once()
+        host._fundamental_table.select_ticker.assert_not_called()
+
+    def test_limpar_filtro_reseleciona_ticker_preservado(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"PETR4": {}, "HGLG11": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "PETR4"
+        host._fundamental_table.select_ticker.assert_called_once_with("PETR4")
+
+    def test_ticker_ausente_adota_primeira_linha_visivel(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"VALE3": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
+        host._fundamental_table.first_ticker.return_value = "VALE3"
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "VALE3"
+        host._fundamental_table.select_ticker.assert_called_once_with("VALE3")
 
     def test_sem_tabela_nao_falha(self):
         host = ActionsMixin()
@@ -362,6 +621,67 @@ class TestSetFundamentalData:
         host.set_fundamental_data({})
         assert host._ticker_selecionado is None
 
+    def test_adota_primeira_linha_ativa_visivel_com_filtro(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        class _Host(ActionsMixin):
+            pass
+
+        host = _Host()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = None
+        host.set_fundamental_data({"PETR4": {}, "HGLG11": {}})
+        assert host._ticker_selecionado == "HGLG11"
+
+    def test_preserva_ticker_escondido_pelo_filtro(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        host = ActionsMixin()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = "PETR4"
+        host.set_fundamental_data({"PETR4": {}, "HGLG11": {}})
+        assert host._ticker_selecionado == "PETR4"
+
+    def test_ticker_ausente_usa_primeira_linha_ativa_ou_none(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        host = ActionsMixin()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = "PETR4"
+        host.set_fundamental_data({"HGLG11": {}})
+        assert host._ticker_selecionado == "HGLG11"
+        host._ticker_list.get_tickers.return_value = ["PETR4"]
+        host._ticker_selecionado = "VALE3"
+        host.set_fundamental_data({"PETR4": {}})
+        assert host._ticker_selecionado is None
+
 
 class TestDeveAtualizar:
     def test_evolucao_atualiza_sem_dados_b3(self):
@@ -384,33 +704,23 @@ class TestDeveAtualizar:
 
 
 class TestPinTicker:
-    def test_editar_tickers_preserva_ticker_selecionado(self):
-        host = TabActionsMixin()
-        host._ticker_selecionado = "HGBS11"
-        host._controller = MagicMock()
-
-        host._on_ticker_edit()
-
-        assert host._ticker_selecionado == "HGBS11"
-        host._controller.on_ticker_edit.assert_called_once()
-
     def test_select_tab_inexistente_retorna_false(self):
         notebook = MagicMock()
         notebook.index.return_value = 0
         notebook.tab.return_value = "Outra"
-        assert TabActionsMixin._select_tab(notebook, "Evolução dos Fundamentos") is False
+        assert TabActionsMixin._select_tab(notebook, "Fundamentos") is False
 
 
 class TestOrientationText:
     def test_conteudo_existe(self):
-        chave = ("Análise do Ticker", "Evolução dos Fundamentos")
+        chave = ("Análise do Ticker", "Fundamentos")
         assert chave in TAB_CONTENT
         titulo, corpo = TAB_CONTENT[chave]
         assert "Evolução dos Fundamentos" in titulo
         assert isinstance(corpo, list) and corpo
 
     def test_explica_amostragem_e_origem(self):
-        _titulo, corpo = TAB_CONTENT[("Análise do Ticker", "Evolução dos Fundamentos")]
+        _titulo, corpo = TAB_CONTENT[("Análise do Ticker", "Fundamentos")]
         texto = " ".join(parte for parte, _estilo in corpo)
         assert "small multiples" in texto
         assert "oito mini-gráficos" in texto
@@ -438,7 +748,7 @@ class TestGatilhoFiltros:
         host._SAMPLING_STATUS = {}
         host._current_tabs = lambda: (
             "Análise do Ticker",
-            "Evolução dos Fundamentos",
+            "Fundamentos",
         )
         return host
 

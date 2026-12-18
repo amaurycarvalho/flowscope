@@ -52,6 +52,10 @@ class TestOrientacao:
         assert "split" in texto and "bonificação" in texto
         assert "não ajusta" in texto.lower() or "NÃO ajusta" in texto
         assert "ponto" in texto.lower() or "p.p." in texto
+        assert "Todos" in texto
+        assert "Acima da linha" in texto
+        assert "Abaixo da linha" in texto
+        assert "excesso zero" in texto.lower()
 
 
 class TestIntegracaoCargaJobPainel:
@@ -62,6 +66,12 @@ class TestIntegracaoCargaJobPainel:
 
         from flowscope.application.performance import AnalyzePerformanceUseCase
         from flowscope.domain.index_history import IndexClose
+        from flowscope.presentation.gui.charts.line_filter import (
+            FILTRO_ABAIXO,
+            FILTRO_ACIMA,
+            FILTRO_TODOS,
+            MENSAGEM_VAZIO_ACIMA,
+        )
         from flowscope.presentation.gui.charts.performance_panel import (
             AVISO_EVENTO,
             PerformanceFigure,
@@ -130,6 +140,12 @@ class TestIntegracaoCargaJobPainel:
         assert figura.benchmark_atual() == "IBOV"
         assert len(figura._bars) == 1
         assert AVISO_EVENTO in figura.hover_text(0)
+        figura.set_filtro(FILTRO_ABAIXO)
+        assert len(figura._bars) == 1
+        figura.set_filtro(FILTRO_ACIMA)
+        assert figura._empty_label.get_text() == MENSAGEM_VAZIO_ACIMA
+        figura.set_filtro(FILTRO_TODOS)
+        assert len(figura._bars) == 1
 
         painel = PerformancePanel.__new__(PerformancePanel)
         painel._combo = MagicMock()
@@ -140,3 +156,10 @@ class TestIntegracaoCargaJobPainel:
         assert ("values", ["IFIX", "IBOV", "IDIV"]) in [
             call.args for call in painel._combo.__setitem__.call_args_list
         ]
+        painel._filtro_combo = MagicMock()
+        painel._filtro_var = MagicMock()
+        painel._filtro_var.get.return_value = FILTRO_ACIMA
+        painel._filtro = FILTRO_TODOS
+        painel._aplicar_combobox_filtro(ctx.valor)
+        assert painel._filtro == FILTRO_ACIMA
+        painel._filtro_var.set.assert_called_once_with(FILTRO_ACIMA)

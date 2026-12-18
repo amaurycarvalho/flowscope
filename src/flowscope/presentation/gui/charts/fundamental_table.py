@@ -43,6 +43,9 @@ from flowscope.application.fundamental.linhas import (
     montar_csv,
     montar_linhas,
 )
+from flowscope.presentation.gui.charts.fundamental_table_sorting import (
+    OrdenadorTabelaFundamental,
+)
 from flowscope.presentation.gui.widgets.mousewheel import (
     passo_da_roda,
     vincular_roda,
@@ -74,6 +77,9 @@ __all__ = [
 
 #: Largura mínima reservada ao painel rolável, limitando o painel congelado.
 _LARGURA_MINIMA_ROLANTE = 200
+
+#: Mensagem exibida quando o filtro global não deixa tickers ativos.
+MENSAGEM_VAZIO_FILTRO = "Nenhum ticker corresponde ao filtro."
 
 
 class FundamentalTablePanel:
@@ -127,6 +133,11 @@ class FundamentalTablePanel:
                 self._tree_rolavel, coluna_id, cabecalho, widths
             )
         self._tree_rolavel.grid(row=0, column=0, sticky="nsew")
+        self._ordenador = OrdenadorTabelaFundamental(
+            self._tree_fixo,
+            self._tree_rolavel,
+            frozenset(self._columns_fixas),
+        )
 
         self._scrollbar_v = ttk.Scrollbar(
             self.frame, orient="vertical", command=self._on_vscroll
@@ -172,18 +183,25 @@ class FundamentalTablePanel:
         self._tree_rolavel.bind("<Double-1>", self._on_row_double_click)
         self.frame.bind("<Configure>", self._on_frame_configure, add="+")
 
+        self._empty_label = tk.Label(
+            self.frame, text=MENSAGEM_VAZIO_FILTRO, fg="gray"
+        )
         self._last_widths = self.get_column_widths()
         self._ajustar_largura_fixo(self._last_widths)
 
-    @staticmethod
     def _configurar_coluna(
+        self: "FundamentalTablePanel",
         tree: ttk.Treeview,
         coluna_id: str,
         cabecalho: str,
         widths: Mapping[str, object] | None,
     ) -> None:
-        """Configura cabeçalho, largura e alinhamento de uma coluna."""
-        tree.heading(coluna_id, text=cabecalho)
+        """Configura cabeçalho, largura, alinhamento e ordenação da coluna."""
+        tree.heading(
+            coluna_id,
+            text=cabecalho,
+            command=lambda coluna_id=coluna_id: self._ordenar_por(coluna_id),
+        )
         tree.column(
             coluna_id,
             width=_largura_coluna(widths, coluna_id),
@@ -191,6 +209,12 @@ class FundamentalTablePanel:
             stretch=False,
             anchor="e" if coluna_id in _COLUNAS_DIREITA else "w",
         )
+
+    def _ordenar_por(
+        self: "FundamentalTablePanel", coluna_id: str
+    ) -> None:
+        """Encaminha o clique no título para o ordenador da tabela."""
+        self._ordenador.ordenar_por(coluna_id)
 
     def _on_vscroll(self: "FundamentalTablePanel", *args: object) -> None:
         """Move os dois ``Treeview`` conforme o comando da barra vertical."""
@@ -262,10 +286,18 @@ class FundamentalTablePanel:
     def _on_row_double_click(
         self: "FundamentalTablePanel", event: object = None
     ) -> str:
-        """Aciona o callback com o ticker da linha clicada."""
+        """Aciona o callback com o ticker da linha clicada em uma célula."""
         tree = getattr(event, "widget", None)
         if tree is None:
             return "break"
+        x = getattr(event, "x", None)
+        y = getattr(event, "y", None)
+        if x is not None and y is not None:
+            try:
+                if tree.identify_region(x, y) == "heading":
+                    return "break"
+            except tk.TclError:
+                return "break"
         selecionados = tree.selection()
         if selecionados and callable(self._on_row_activated):
             self._on_row_activated(selecionados[0])
@@ -293,6 +325,13 @@ class FundamentalTablePanel:
         self._tree_fixo.focus(ticker)
         self._tree_fixo.see(ticker)
         self._tree_rolavel.see(ticker)
+
+    def clear_selection(self: "FundamentalTablePanel") -> None:
+        """Remove a seleção visual dos dois painéis da tabela."""
+        for tree in (self._tree_fixo, self._tree_rolavel):
+            selecionados = tree.selection()
+            if selecionados:
+                tree.selection_remove(*selecionados)
 
     def get_column_widths(self: "FundamentalTablePanel") -> dict[str, int]:
         """Retorna a largura atual de cada coluna, indexada pelo id."""
@@ -339,16 +378,26 @@ class FundamentalTablePanel:
             self._frame_fixo.configure(width=soma)
             self._largura_fixo_atual = soma
 
-    def update(self: "FundamentalTablePanel", data: Mapping[str, object]) -> None:
+    def update(
+        self: "FundamentalTablePanel",
+        data: Mapping[str, object],
+        *,
+        filtro_ativo: bool = False,
+    ) -> None:
         """Substitui as linhas exibidas pelos dados informados por ticker."""
         for tree in (self._tree_fixo, self._tree_rolavel):
             for item in tree.get_children():
                 tree.delete(item)
-        for linha in montar_linhas(data):
+        linhas = self._ordenador.preparar(montar_linhas(data))
+        for linha in linhas:
             iid = linha[0]
             self._tree_fixo.insert("", "end", iid=iid, values=linha[:2])
             self._tree_rolavel.insert("", "end", iid=iid, values=linha[2:])
         self._ultimo_ticker_notificado = None
+        if not linhas and filtro_ativo:
+            self._empty_label.place(relx=0.5, rely=0.5, anchor="center")
+        else:
+            self._empty_label.place_forget()
 
     def reset(self: "FundamentalTablePanel") -> None:
         """Limpa o painel exibindo nenhuma linha."""

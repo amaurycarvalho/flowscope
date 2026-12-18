@@ -42,6 +42,7 @@ from flowscope.domain.noticias import (
     CatalogoNoticias,
     apontador_pendente,
 )
+from flowscope.presentation.gui.charts.busca_arvore_mixin import BuscaArvoreMixin
 from flowscope.presentation.gui.charts.document_flow_mixin import (
     CARREGANDO,
     GERANDO_RESUMO,
@@ -69,7 +70,7 @@ def _hoje() -> date:
     return date.today()
 
 
-class NoticiasPanel(DocumentFlowMixin):
+class NoticiasPanel(BuscaArvoreMixin, DocumentFlowMixin):
     """Árvore de notícias em cache com pré-visualização e resumo sob demanda."""
 
     def __init__(
@@ -93,6 +94,7 @@ class NoticiasPanel(DocumentFlowMixin):
         resumir_callback: Callable[[], None] | None = None,
         resumir_ativo_callback: Callable[[], bool] | None = None,
         reference_date_provider: Callable[[], date] | None = None,
+        icon_loader: Callable[[str], object] | None = None,
         debounce_ms: int = 150,
         senha_max_tentativas: int = MAX_TENTATIVAS_SENHA,
     ) -> None:
@@ -120,6 +122,7 @@ class NoticiasPanel(DocumentFlowMixin):
         self._resumir_callback = resumir_callback
         self._resumir_ativo_callback = resumir_ativo_callback
         self._reference_date_provider = reference_date_provider or _hoje
+        self._icon_loader = icon_loader
         self._debounce_ms = debounce_ms
         self._itens: dict[str, DocumentoArquivo] = {}
         self._grupos: dict[str, object] = {}
@@ -216,6 +219,7 @@ class NoticiasPanel(DocumentFlowMixin):
         ToolTip(self._refresh_btn, "Atualizar a lista de notícias em cache")
         ToolTip(self._open_btn, "Abrir a notícia selecionada no navegador")
         ToolTip(self._resumir_btn, "Resumir as notícias pendentes com a I.A.")
+        self._montar_busca_toolbar(barra, icon_loader=self._icon_loader)
 
     def _build_container(self: "NoticiasPanel") -> None:
         """Constrói a área de conteúdo com a árvore e a pré-visualização."""
@@ -492,6 +496,7 @@ class NoticiasPanel(DocumentFlowMixin):
 
     def _limpar(self: "NoticiasPanel") -> None:
         """Esvazia a árvore, os mapas de nós e a caixa de texto."""
+        self.reiniciar_busca_arvore()
         self._req_id += 1
         self._view.limpar()
         self._catalogo_noticias = None

@@ -16,6 +16,7 @@ from flowscope.presentation.gui.documentos_job import (
     executar_atualizacao,
     executar_documentos,
 )
+from flowscope.presentation.gui.documentos_watchlist_job import lote_ativo
 
 #: Grupo e política da leitura do catálogo de documentos (fora da aquisição).
 GRUPO_LEITURA_DOCUMENTOS = "documentos-leitura"
@@ -101,7 +102,7 @@ class DocumentosAquisicaoMixin:
             self._submeter_leitura_documentos(ticker)
             return
         background = getattr(self, "_background", None)
-        if background is None or background.tem_ativo(GRUPO):
+        if background is None or background.tem_ativo(GRUPO) or lote_ativo(background):
             return
         painel.mostrar_carregando(ticker)
         deduplicar = getattr(self, "_deduplicar_documentos", None)

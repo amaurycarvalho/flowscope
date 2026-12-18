@@ -27,22 +27,99 @@ O sistema DEVE oferecer um servidor MCP iniciado explicitamente pelo subcomando 
 
 ### Requirement: Revisão de protocolo e negociação por requisição
 
-O servidor DEVE implementar a revisão moderna **`2026-07-28`** do MCP, na qual cada requisição declara sua versão e capacidades em `_meta`, sem handshake `initialize`. O servidor DEVE implementar a RPC obrigatória `server/discover`, devolvendo as versões de protocolo suportadas, as capacidades e a identidade do servidor. Quando a versão solicitada não for suportada, o servidor DEVE responder com `UnsupportedProtocolVersionError` listando as versões suportadas. Ao receber um `initialize` legado, o servidor DEVE responder com erro que nomeie as versões suportadas.
+O servidor DEVE implementar a revisão moderna `2026-07-28` como padrão, com versão e capacidades declaradas em `_meta` por requisição, sem handshake `initialize`. DEVE implementar `server/discover` retornando as versões modernas suportadas, as capacidades e a identidade. Requisições modernas exigem `_meta.protocolVersion`: ausente gera `-32602`; versão não suportada gera `-32022` com `data.supported` e `data.requested`.
 
 #### Scenario: `server/discover` responde
 
 - **WHEN** o cliente envia `server/discover`
-- **THEN** o servidor DEVE devolver as versões de protocolo suportadas, as capacidades e a identidade, incluindo `2026-07-28` entre as versões
+- **THEN** o servidor DEVE devolver as versões modernas de protocolo suportadas, incluindo `2026-07-28`, as capacidades e a identidade
+
+#### Scenario: Requisição moderna sem metadados
+
+- **WHEN** o cliente envia uma requisição no modo moderno sem `_meta.protocolVersion`
+- **THEN** o servidor DEVE responder com erro JSON-RPC `-32602`, sem executar a operação
 
 #### Scenario: Versão não suportada
 
-- **WHEN** o cliente requisita uma versão de protocolo que o servidor não implementa
-- **THEN** o servidor DEVE responder com `UnsupportedProtocolVersionError` listando as versões suportadas
+- **WHEN** o cliente requisita uma versão de protocolo não suportada em `_meta.protocolVersion`
+- **THEN** o servidor DEVE responder com erro JSON-RPC `-32022` (`UnsupportedProtocolVersionError`), com `data.supported` e `data.requested`
 
 #### Scenario: Cliente legado recebe diagnóstico
 
 - **WHEN** o cliente envia um `initialize` legado
-- **THEN** o servidor DEVE responder com erro que nomeie `2026-07-28` como versão suportada
+- **THEN** o servidor DEVE responder com `result` contendo a `protocolVersion` negociada suportada, sem erro JSON-RPC
+
+### Requirement: Bridge legado selecionado por conexão
+
+O servidor DEVE selecionar o modo dual-era pelo início da conexão: requisições modernas com `_meta` continuam no protocolo moderno sem handshake, enquanto um `initialize` legado em conexão nova ativa o bridge legado restrito ao processo stdio, sem estado global. Após a conexão ter usado protocolo moderno, `initialize` DEVE retornar JSON-RPC `-32601` nomeando `2026-07-28`. `notifications/initialized` DEVE ser aceito sem resposta.
+
+#### Scenario: `initialize` legado ativa o bridge
+
+- **WHEN** uma conexão nova envia `initialize` legado suportado
+- **THEN** o servidor DEVE ativar o modo legado nessa conexão e responder conforme a negociação de versão legada
+
+#### Scenario: Notificação `initialized`
+
+- **WHEN** o cliente envia `notifications/initialized` no modo legado
+- **THEN** o servidor NÃO DEVE responder e DEVE continuar atendendo
+
+#### Scenario: `initialize` após requisição moderna
+
+- **WHEN** a conexão já usou uma requisição moderna e recebe `initialize`
+- **THEN** o servidor DEVE responder com erro JSON-RPC `-32601` cuja mensagem nomeia `2026-07-28`
+
+#### Scenario: Conexão moderna sem handshake
+
+- **WHEN** o cliente inicia com `server/discover` ou outra requisição moderna
+- **THEN** o servidor DEVE permanecer no modo moderno, sem exigir `initialize`
+
+### Requirement: Negociação de versões no `initialize` legado
+
+As versões legadas suportadas DEVEM ser `2024-11-05`, `2025-03-26`, `2025-06-18` e `2025-11-25`. Quando a versão solicitada for suportada, o servidor DEVE responder `result` válido com a mesma `protocolVersion`, `serverInfo` e `capabilities.tools`. Quando não suportada, DEVE responder `result` válido com `2025-11-25`, sem `-32022` nem `-32601`, sem encerrar o processo; o cliente decide se desconecta.
+
+#### Scenario: Versão legada suportada
+
+- **WHEN** o `initialize` solicita uma das versões legadas suportadas
+- **THEN** o servidor DEVE devolver a mesma `protocolVersion`, com `serverInfo` e `capabilities.tools`
+
+#### Scenario: Versão legada não suportada
+
+- **WHEN** o `initialize` solicita uma versão fora da allowlist legada
+- **THEN** o servidor DEVE devolver `result` válido com `protocolVersion` `2025-11-25`, sem erro JSON-RPC
+
+#### Scenario: Servidor sobrevive à versão não suportada
+
+- **WHEN** o cliente envia `initialize` com versão não suportada e depois uma requisição válida
+- **THEN** o servidor DEVE continuar atendendo a requisição seguinte sem encerrar
+
+### Requirement: Shim de métodos legados
+
+No modo legado, o servidor DEVE traduzir `ping`, `tools/list` e `tools/call` para o mesmo núcleo e catálogo do modo moderno, suprindo internamente `_meta` com a versão negociada e as capacidades capturadas do cliente. As respostas DEVEM preservar `content`, `structuredContent` e erros recuperáveis sem `isError`, omitindo campos exclusivos de `2026-07-28`. Métodos desconhecidos DEVEM retornar `-32601` sem encerrar.
+
+#### Scenario: `tools/list` legado
+
+- **WHEN** o cliente legado envia `tools/list`
+- **THEN** o servidor DEVE devolver o mesmo catálogo de tools do modo moderno em ordem alfabética
+
+#### Scenario: `tools/call` legado
+
+- **WHEN** o cliente legado envia `tools/call` com argumentos válidos
+- **THEN** o servidor DEVE executar a tool no núcleo e devolver `content` e `structuredContent`, sem campos exclusivos de `2026-07-28`
+
+#### Scenario: Erro recuperável no modo legado
+
+- **WHEN** uma tool legada devolve erro de domínio ou de validação
+- **THEN** a resposta DEVE conter o erro estruturado sem `isError`
+
+#### Scenario: Falha interna no modo legado
+
+- **WHEN** ocorre falha interna não tratada em uma tool legada
+- **THEN** a resposta DEVE marcar `isError` e o servidor DEVE continuar atendendo
+
+#### Scenario: Método legado desconhecido
+
+- **WHEN** o cliente legado envia um método não suportado
+- **THEN** o servidor DEVE responder com erro JSON-RPC `-32601`, sem encerrar
 
 ### Requirement: Catálogo de tools `nav_*`
 
@@ -85,7 +162,7 @@ As tools DEVEM declarar schemas de entrada estritos e validados. `nav_listar`, `
 
 ### Requirement: Execução de `tools/call` e envelopes de resultado
 
-`tools/call` DEVE executar a operação no núcleo de navegação e devolver o resultado em JSON estruturado. As tools de listagem DEVEM devolver os itens junto de `nextCursor` quando houver continuação. Erros de domínio recuperáveis DEVEM ser devolvidos como conteúdo estruturado com `motivo`, `detalhe` e `dica`, sem `isError`. Falhas internas não tratadas DEVEM ser devolvidas com `isError`, mantendo o servidor apto a atender novas chamadas.
+`tools/call` DEVE executar a operação no núcleo e devolver JSON estruturado; tools de listagem DEVEM incluir `nextCursor` quando houver continuação. Erros recuperáveis — inclusive validação de schema e semântica — DEVEM ser devolvidos com `motivo`, `detalhe` e `dica`, sem `isError`. Falhas internas não tratadas DEVEM usar `isError`, mantendo o servidor atendendo novas chamadas.
 
 #### Scenario: Resultado determinístico
 
@@ -96,6 +173,11 @@ As tools DEVEM declarar schemas de entrada estritos e validados. `nav_listar`, `
 
 - **WHEN** a operação devolve um erro de domínio recuperável (ex.: `caminho_invalido`)
 - **THEN** a resposta DEVE conter o erro estruturado sem `isError`, e o servidor DEVE continuar atendendo
+
+#### Scenario: Validação de argumentos é recuperável
+
+- **WHEN** os argumentos violam o schema ou a validação semântica de uma tool
+- **THEN** a resposta DEVE conter `motivo`, `detalhe` e `dica` sem `isError`, e o servidor DEVE continuar atendendo
 
 #### Scenario: Falha interna preserva o servidor
 
@@ -259,3 +341,39 @@ As tools do grupo `calendario_*` DEVEM declarar schemas de entrada estritos. `ca
 - **WHEN** o cliente invoca `calendario_exportar` com `formato` diferente de `csv` ou `json`
 - **THEN** o servidor recusa a chamada com erro de validação
 - **THEN** nenhum conteúdo é exportado
+
+### Requirement: Ramo `/mapa-mental` acessível pelas tools `nav_*`
+
+O servidor MCP DEVE montar a mesma árvore de conhecimento do Chat AI, incluindo o ramo `/mapa-mental` quando houver mapas mentais em cache. O ramo DEVE ser acessível pelas tools de navegação existentes (`nav_manifesto`, `nav_listar`, `nav_obter`, `nav_contar`, `nav_existe`, `nav_buscar` e `nav_buscar_semantico`), sem criar novas tools.
+
+#### Scenario: Listagem de mapas em cache
+- **WHEN** o cliente MCP chama `nav_listar` em `/mapa-mental`
+- **THEN** o servidor DEVE retornar os tickers com mapa mental em cache
+
+#### Scenario: Obtenção de conteúdo do mapa
+- **WHEN** o cliente MCP chama `nav_obter` em um nó folha de `/mapa-mental/<ticker>/...`
+- **THEN** o servidor DEVE retornar o conteúdo estruturado do elemento com classificação e evidências
+
+#### Scenario: Manifesto anuncia o ramo
+- **WHEN** há mapa mental em cache
+- **THEN** `nav_manifesto` DEVE anunciar `/mapa-mental` e seus formatos de caminho
+
+#### Scenario: Sem mapas em cache
+- **WHEN** nenhum mapa mental está em cache
+- **THEN** o ramo `/mapa-mental` NÃO DEVE existir na árvore e `nav_existe` DEVE retornar falso
+
+#### Scenario: Somente leitura e sem geração
+- **WHEN** o cliente MCP navega ou busca no ramo `/mapa-mental`
+- **THEN** o servidor NÃO DEVE gerar, atualizar ou solicitar geração de mapa mental
+
+### Requirement: Atualização do cache do mapa refletida na inicialização do MCP
+
+O servidor MCP DEVE ler o cache de mapas mentais ao montar a árvore na inicialização. Mapas criados ou atualizados depois da inicialização serão visíveis em uma nova execução do servidor, preservando o comportamento cache-only das demais fontes.
+
+#### Scenario: Mapa existente na inicialização
+- **WHEN** o servidor MCP é iniciado com um mapa mental já gravado em cache
+- **THEN** o ramo `/mapa-mental/<ticker>` DEVE estar disponível nas tools `nav_*`
+
+#### Scenario: Mapa criado após iniciar o servidor
+- **WHEN** um mapa mental é criado pela GUI após o servidor MCP já estar em execução
+- **THEN** o servidor em execução NÃO DEVE gerar nem recarregar o mapa; uma nova instância DEVE enxergá-lo

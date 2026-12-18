@@ -19,7 +19,9 @@ from flowscope.domain.calendar import Holiday
 from flowscope.infrastructure.calendar.cache import HolidayCache
 from flowscope.presentation.navegacao import (
     CATALOGO,
+    REVISAO_LEGADA_MAIS_RECENTE,
     REVISAO_PROTOCOLO,
+    REVISOES_LEGADAS,
     ServidorMCP,
 )
 
@@ -55,8 +57,17 @@ def _executar(
     return [json.loads(linha) for linha in saida.getvalue().splitlines() if linha]
 
 
-def _requisicao(metodo: str, params: dict | None = None, id_: object = 1) -> dict:
-    return {"jsonrpc": "2.0", "id": id_, "method": metodo, "params": params or {}}
+def _requisicao(
+    metodo: str,
+    params: dict | None = None,
+    id_: object = 1,
+    *,
+    moderno: bool = True,
+) -> dict:
+    params = dict(params or {})
+    if moderno and metodo != "initialize" and "_meta" not in params:
+        params["_meta"] = {"protocolVersion": REVISAO_PROTOCOLO}
+    return {"jsonrpc": "2.0", "id": id_, "method": metodo, "params": params}
 
 
 class TestCanalStdio:
@@ -88,7 +99,7 @@ class TestDiscover:
     def test_versao_suportada(self) -> None:
         respostas = _executar(_core(), _requisicao("server/discover"))
         resultado = respostas[0]["result"]
-        assert REVISAO_PROTOCOLO in resultado["protocolVersions"]
+        assert resultado["protocolVersions"] == [REVISAO_PROTOCOLO]
         assert "tools" in resultado["capabilities"]
         assert resultado["serverInfo"]["name"] == "flowscope"
 
@@ -105,12 +116,45 @@ class TestDiscover:
         )
         respostas = _executar(_core(), requisicao)
         erro = respostas[0]["error"]
+        assert erro["code"] == -32022
         assert erro["message"] == "UnsupportedProtocolVersionError"
-        assert REVISAO_PROTOCOLO in erro["data"]["supported"]
+        assert erro["data"]["supported"] == [REVISAO_PROTOCOLO]
+        assert erro["data"]["requested"] == "1900-01-01"
 
-    def test_initialize_legado_recebe_erro(self) -> None:
-        respostas = _executar(_core(), _requisicao("initialize", {"protocolVersion": "x"}))
-        erro = respostas[0]["error"]
+    @pytest.mark.parametrize(
+        ("metodo", "params"),
+        [
+            ("server/discover", {}),
+            ("ping", {}),
+            ("tools/list", {}),
+            (
+                "tools/call",
+                {"name": "nav_existe", "arguments": {"caminho": "/fundamentos"}},
+            ),
+        ],
+    )
+    def test_requisicao_moderna_sem_meta_recebe_invalid_params(
+        self, metodo: str, params: dict
+    ) -> None:
+        respostas = _executar(
+            _core(), _requisicao(metodo, params, moderno=False)
+        )
+        assert respostas[0]["error"]["code"] == -32602
+
+    def test_initialize_apos_requisicao_moderna(self) -> None:
+        respostas = _executar(
+            _core(),
+            _requisicao("ping", id_=1),
+            _requisicao(
+                "initialize",
+                {"protocolVersion": "2025-11-25"},
+                id_=2,
+                moderno=False,
+            ),
+        )
+        assert respostas[0]["result"] == {}
+        erro = respostas[1]["error"]
+        assert erro["code"] == -32601
         assert REVISAO_PROTOCOLO in erro["message"]
 
 
@@ -295,6 +339,173 @@ class TestNotificacoes:
         )
         assert len(respostas) == 1
         assert respostas[0]["id"] == 2
+
+
+class TestBridgeLegado:
+    def _handshake(self, versao: str = REVISAO_LEGADA_MAIS_RECENTE) -> dict:
+        return _requisicao(
+            "initialize",
+            {
+                "protocolVersion": versao,
+                "capabilities": {"roots": {}},
+                "clientInfo": {"name": "cliente", "version": "1.0"},
+            },
+            id_=1,
+        )
+
+    @pytest.mark.parametrize("versao", REVISOES_LEGADAS)
+    def test_initialize_legado_versao_suportada(self, versao: str) -> None:
+        respostas = _executar(_core(), self._handshake(versao))
+        resultado = respostas[0]["result"]
+        assert resultado["protocolVersion"] == versao
+        assert resultado["serverInfo"]["name"] == "flowscope"
+        assert "tools" in resultado["capabilities"]
+
+    def test_initialize_legado_versao_nao_suportada(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake("1900-01-01"),
+            _requisicao("ping", id_=2, moderno=False),
+        )
+        resultado = respostas[0]["result"]
+        assert resultado["protocolVersion"] == REVISAO_LEGADA_MAIS_RECENTE
+        assert "error" not in respostas[0]
+        assert respostas[1]["result"] == {}
+
+    @pytest.mark.parametrize("params", [{}, {"protocolVersion": 123}])
+    def test_initialize_legado_protocol_version_invalida(
+        self, params: dict
+    ) -> None:
+        respostas = _executar(
+            _core(), _requisicao("initialize", params, moderno=False)
+        )
+        assert respostas[0]["error"]["code"] == -32602
+
+    def test_notifications_initialized_sem_resposta(self) -> None:
+        notificacao = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            notificacao,
+            _requisicao("ping", id_=2, moderno=False),
+        )
+        assert len(respostas) == 2
+        assert respostas[1]["id"] == 2
+        assert respostas[1]["result"] == {}
+
+    def test_tools_list_legado(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            _requisicao("tools/list", id_=2, moderno=False),
+        )
+        resultado = respostas[1]["result"]
+        assert [tool["name"] for tool in resultado["tools"]] == [
+            tool.nome for tool in CATALOGO
+        ]
+        assert "resultType" not in resultado
+        assert "_meta" not in resultado
+
+    def test_tools_call_legado(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            _requisicao(
+                "tools/call",
+                {"name": "nav_existe", "arguments": {"caminho": "/fundamentos"}},
+                id_=2,
+                moderno=False,
+            ),
+        )
+        resultado = respostas[1]["result"]
+        assert resultado["structuredContent"] == {"result": True}
+        assert resultado["content"][0]["type"] == "text"
+        assert "isError" not in resultado
+        assert "resultType" not in resultado
+        assert "_meta" not in resultado
+
+    def test_erro_recuperavel_legado_sem_iserror(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            _requisicao(
+                "tools/call",
+                {"name": "nav_obter", "arguments": {"caminho": "/nao/existe"}},
+                id_=2,
+                moderno=False,
+            ),
+        )
+        resultado = respostas[1]["result"]
+        assert "isError" not in resultado
+        assert resultado["structuredContent"]["erro"]["motivo"] == "caminho_invalido"
+
+    def test_schema_invalido_legado_sem_iserror(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            _requisicao(
+                "tools/call",
+                {
+                    "name": "nav_buscar",
+                    "arguments": {
+                        "caminho": "/fundamentos",
+                        "regex": "PL",
+                        "max": 99,
+                    },
+                },
+                id_=2,
+                moderno=False,
+            ),
+        )
+        resultado = respostas[1]["result"]
+        assert "isError" not in resultado
+        assert resultado["structuredContent"]["erro"]["motivo"] == "schema_invalido"
+
+    def test_falha_interna_legada_com_iserror(self, monkeypatch) -> None:
+        core = _core()
+
+        def explodir(_caminho):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(core.arvore, "listar", explodir)
+        respostas = _executar(
+            core,
+            _requisicao("initialize", {"protocolVersion": "2025-11-25"}),
+            _requisicao(
+                "tools/call",
+                {"name": "nav_listar", "arguments": {"caminho": "/fundamentos"}},
+                id_=2,
+                moderno=False,
+            ),
+            _requisicao("ping", id_=3, moderno=False),
+        )
+        resultado = respostas[1]["result"]
+        assert resultado["isError"] is True
+        assert resultado["structuredContent"]["erro"]["motivo"] == "erro_interno"
+        assert respostas[2]["result"] == {}
+
+    def test_metodo_legado_desconhecido(self) -> None:
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            _requisicao("resources/list", id_=2, moderno=False),
+        )
+        assert respostas[1]["error"]["code"] == -32601
+
+    def test_cancelamento_legado_sem_resposta(self) -> None:
+        notificacao = {
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 1},
+        }
+        respostas = _executar(
+            _core(),
+            self._handshake(),
+            notificacao,
+            _requisicao("ping", id_=2, moderno=False),
+        )
+        assert len(respostas) == 2
+        assert respostas[1]["id"] == 2
 
 
 class _CalendarSource:

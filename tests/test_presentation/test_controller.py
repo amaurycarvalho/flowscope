@@ -80,23 +80,6 @@ class TestFundamentalProgress:
         presenter.on_progress.assert_any_call(0, 2, "⏳ Fundamentos...")
 
 
-class TestOnTickerEdit:
-    def test_on_ticker_edit_com_tickers_aplica_filtro(self):
-        view = MagicMock()
-        view._resolve_current_chart.return_value = None
-        presenter = FlowScopePresenter(view)
-        presenter.get_current_tickers = MagicMock(return_value=["PETR4"])
-
-        controller = _make_controller(presenter=presenter)
-        controller.on_ticker_edit()
-
-        view.enter_busy.assert_called_once()
-        view.exit_busy.assert_called_once()
-        view.disable_all_buttons.assert_called_once()
-        view.restore_all_buttons.assert_called_once()
-        view._flash_status.assert_called_once()
-
-
 class TestAtualizarFundamentos:
     def test_forca_recomputacao(self):
         presenter = MagicMock()

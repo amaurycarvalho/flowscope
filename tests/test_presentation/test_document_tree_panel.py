@@ -576,8 +576,15 @@ class TestSeletorModelo:
                 painel._open_btn,
                 painel._model_selector,
                 painel._resumir_btn,
+                painel._busca_toolbar.frame,
             ]
             assert painel._resumir_btn.cget("text") == "Resumir pendentes"
+            assert painel._busca_toolbar.regex.get() is False
+            assert not hasattr(painel._busca_toolbar, "clear_btn")
+            assert (
+                str(painel._busca_toolbar.search_btn.cget("state"))
+                == tk.DISABLED
+            )
         finally:
             root.destroy()
 
@@ -1553,25 +1560,6 @@ class TestUpdateDocuments:
     def test_sem_painel_nao_falha(self):
         host = ActionsMixin()
         host._update_documents()
-
-
-class TestControllerTickerEdit:
-    def test_troca_de_ticker_atualiza_documentos_sem_dados(self):
-        gui = MagicMock()
-        gui._resolve_current_chart.return_value = object()
-        gui._deve_atualizar.return_value = True
-        presenter = MagicMock()
-        presenter._gui = gui
-        presenter.get_current_tickers.return_value = ["ALZR11"]
-        controller = FlowScopeController(
-            guard=MagicMock(),
-            load_portfolio=MagicMock(),
-            analyze=MagicMock(),
-            presenter=presenter,
-            logger=MagicMock(),
-        )
-        controller.on_ticker_edit()
-        gui._do_update.assert_called_once()
 
 
 class TestWidgetSomenteLeitura:

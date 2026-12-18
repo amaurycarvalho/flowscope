@@ -5,17 +5,19 @@ Define the graphical user interface for FlowScope, including the Tkinter main wi
 ## Requirements
 
 ### Requirement: Navegação por notebook de abas
-O sistema DEVE substituir o seletor de visualização por RadioButtons por um ttk.Notebook principal com duas abas: "Análise Geral" e "Análise do Ticker". A aba "Análise Geral" DEVE conter um sub-notebook com as abas "VWAP" (exibe o gráfico de distribuição de preços) e "Quadrantes" (placeholder). A aba "Análise do Ticker" DEVE conter um combobox para seleção de ticker e um sub-notebook com 5 abas placeholder: "Dominância do Pregão", "Fluxo Financeiro", "Participação Institucional", "Eficiência do Movimento" e "Resumo Geral".
+
+O sistema DEVE substituir o seletor de visualização por RadioButtons por um ttk.Notebook principal com duas abas: "Análise Geral" e "Análise do Ticker". A aba "Análise Geral" DEVE conter um sub-notebook com as abas implementadas, iniciando por "Fundamentos" e "VWAP". A aba "Análise do Ticker" DEVE conter um sub-notebook com a sub-aba "Evolução" como primeira opção, seguida de "Documentos" e "Mapa Mental"; "Evolução" DEVE conter um sub-notebook próprio com "Fundamentos", "Dominância", "Amplitude de Preço" e "Fluxo Financeiro".
 
 #### Scenario: Navegação entre abas principais
 - **WHEN** o usuário clica na aba "Análise Geral"
-- **THEN** o sistema DEVE exibir o sub-notebook com as abas "VWAP" e "Quadrantes"
+- **THEN** o sistema DEVE exibir o sub-notebook com a sub-aba "Fundamentos" como primeira opção
 
 #### Scenario: Navegação para análise de ticker
 - **WHEN** o usuário clica na aba "Análise do Ticker"
-- **THEN** o sistema DEVE exibir o combobox de seleção de ticker e o sub-notebook com as 5 sub-abas placeholder
+- **THEN** o sistema DEVE exibir o sub-notebook com "Evolução" como primeira sub-aba, seguida de "Documentos" e "Mapa Mental"
 
 ### Requirement: OrientationPanel para conteúdo explicativo
+
 O sistema DEVE exibir um OrientationPanel na barra lateral direita contendo título e texto explicativo fixo associado à sub-aba ativa. Cada sub-aba DEVE ter seu próprio conteúdo explicativo composto por (objetivo, pergunta respondida, indicadores envolvidos, como interpretá-lo), nesta ordem. O texto explicativo DEVE suportar formatação rica nativa: cabeçalhos de seção (Objetivo, Responde a pergunta, Indicadores envolvidos, Como interpretar) em **negrito** e perguntas em itálico. O método `set_content(title, body)` DEVE aceitar `body` como uma lista de tuplas `(str, str)` onde o segundo elemento é o nome da tag de formatação.
 
 #### Scenario: OrientationPanel atualizado ao trocar sub-aba
@@ -35,19 +37,19 @@ O sistema DEVE exibir um OrientationPanel na barra lateral direita contendo tít
 - **THEN** o texto do OrientationPanel DEVE conter "Responde a pergunta: _Quem venceu a disputa diária pelo preço?_"
 
 #### Scenario: OrientationPanel da sub-aba Evolução da Dominância contém a pergunta
-- **WHEN** o usuário seleciona a sub-aba "Evolução da Dominância"
+- **WHEN** o usuário seleciona a sub-aba "Dominância" dentro de "Evolução"
 - **THEN** o texto do OrientationPanel DEVE conter "Responde a pergunta: _Quem venceu a disputa diária pelo preço?_"
 
 #### Scenario: OrientationPanel da sub-aba Amplitude de Preço contém a pergunta
-- **WHEN** o usuário seleciona a sub-aba "Amplitude de Preço"
+- **WHEN** o usuário seleciona a sub-aba "Amplitude de Preço" dentro de "Evolução"
 - **THEN** o texto do OrientationPanel DEVE conter "Responde a pergunta" seguido da pergunta sobre movimento direcional e evolução do fechamento
 
 #### Scenario: OrientationPanel da sub-aba Fluxo Financeiro contém a pergunta atualizada
-- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro"
+- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro" dentro de "Evolução"
 - **THEN** o texto do OrientationPanel DEVE conter "Responde a pergunta: _O movimento de hoje foi sustentado por fluxo financeiro?_"
 
 #### Scenario: OrientationPanel da sub-aba Fluxo Financeiro contém indicadores atualizados
-- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro"
+- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro" dentro de "Evolução"
 - **THEN** o texto do OrientationPanel DEVE conter "Daily Money Flow (DMF)" e "Money Flow Volume acumulado"
 
 #### Scenario: OrientationPanel da sub-aba Participação Institucional contém a pergunta
@@ -102,21 +104,61 @@ O eixo Y DEVE exibir o rótulo "Diferença do VWAP (%)" e os limites DEVEM ser s
 - **THEN** o violin plot DEVE exibir uma forma estreita centrada em 0% (TradAvrgPric = VWAP), com barra vertical mostrando MinPric = MaxPric normalizados e VWAP = TradAvrgPric em 0%
 
 #### Scenario: Sem dados para exibir
-- **WHEN** não há dados carregados ou o filtro resulta em lista vazia
-- **THEN** o sistema DEVE exibir uma mensagem "Nenhum ticker corresponde ao filtro."
+- **WHEN** não há dados carregados
+- **THEN** o sistema DEVE exibir o estado vazio com a mensagem "Sem dados"
+
+### Requirement: Filtro de exibição acima/abaixo da linha no VWAP
+
+A sub-aba VWAP DEVE exibir um combobox read-only de exibição com `Todos`, `Acima da linha` e `Abaixo da linha` (default `Todos`). O filtro DEVE ser aplicado sobre os tickers ativos da watchlist (após o filtro global de Fundamentos), classificando pelo sinal do desvio percentual do último preço em relação ao VWAP do período: acima quando > 0, abaixo quando < 0; em 0 aparece apenas em `Todos`. NÃO DEVE alterar o filtro global, a seleção do Listbox nem outras sub-abas.
+
+#### Scenario: Filtro Acima da linha exibe apenas tickers acima do VWAP
+- **WHEN** há um ticker com último preço acima do VWAP (> 0%) e outro abaixo (< 0%) e o usuário seleciona `Acima da linha`
+- **THEN** o gráfico DEVE exibir apenas o ticker com desvio positivo
+
+#### Scenario: Filtro Abaixo da linha exibe apenas tickers abaixo do VWAP
+- **WHEN** há um ticker com último preço acima do VWAP (> 0%) e outro abaixo (< 0%) e o usuário seleciona `Abaixo da linha`
+- **THEN** o gráfico DEVE exibir apenas o ticker com desvio negativo
+
+#### Scenario: Ticker exatamente na linha aparece apenas em Todos
+- **WHEN** o último preço de um ticker coincide com o VWAP do período (desvio 0%)
+- **THEN** esse ticker DEVE aparecer apenas com o filtro `Todos`, e NÃO DEVE aparecer em `Acima da linha` nem em `Abaixo da linha`
+
+#### Scenario: Filtro é apenas de exibição
+- **WHEN** o usuário altera o filtro de exibição da sub-aba VWAP
+- **THEN** o filtro global da watchlist, a seleção de tickers no Listbox, o filtro da sub-aba Performance e as demais sub-abas NÃO DEVEM ser alterados
+
+#### Scenario: Seleção do filtro preservada em atualizações
+- **WHEN** os dados são recarregados ou a sub-aba é atualizada com um filtro selecionado
+- **THEN** o filtro selecionado DEVE ser mantido e reaplicado aos novos dados, com default `Todos` na primeira exibição
+
+#### Scenario: Resultado vazio pelo filtro mantém o combobox ativo
+- **WHEN** o filtro selecionado não deixa nenhum ticker para exibir
+- **THEN** o combobox DEVE permanecer ativo e o gráfico DEVE exibir `Nenhum ticker acima da linha.` ou `Nenhum ticker abaixo da linha.`, conforme a direção selecionada
+
+### Requirement: Orientação da sub-aba VWAP menciona o filtro de exibição
+
+O texto de orientação da sub-aba VWAP DEVE mencionar o combobox de exibição `Todos`/`Acima da linha`/`Abaixo da linha` e explicar que o critério é o último preço em relação ao VWAP do período. Também DEVE mencionar que o filtro global da watchlist restringe os tickers ativos sobre os quais o filtro local é aplicado.
+
+#### Scenario: Orientação descreve o filtro
+- **WHEN** o usuário seleciona a sub-aba VWAP
+- **THEN** o OrientationPanel DEVE mencionar o filtro de exibição acima/abaixo da linha e o critério baseado no último preço frente ao VWAP
+
+#### Scenario: Orientação descreve o filtro global
+- **WHEN** o usuário seleciona a sub-aba VWAP
+- **THEN** o OrientationPanel DEVE mencionar que o filtro global da watchlist restringe os tickers ativos exibidos
 
 ### Requirement: Contagem de tickers
-O sistema DEVE exibir um label ao lado do campo de tickers indicando a quantidade total ou selecionada, dependendo do modo atual:
-- Modo visualização: "Tickers (N)" com N = total de tickers no Listbox; "Exibindo M de N ativos" quando M < N selecionados
+O sistema DEVE exibir um label ao lado do campo de tickers indicando a quantidade total ou ativa, dependendo do modo atual e do filtro global:
+- Modo visualização: "Tickers (N)" com N = total de tickers no Listbox; "Exibindo M de N ativos" quando houver filtro global ativo, com M = tickers ativos
 - Modo edição: "Tickers (N)" com N = total de tickers no Text widget
 
 #### Scenario: Label no modo visualização com todos marcados
-- **WHEN** dados de 37 tickers são carregados e todos estão marcados no Listbox
+- **WHEN** dados de 37 tickers são carregados e não há filtro global ativo
 - **THEN** o label DEVE mostrar "Tickers (37)"
 
 #### Scenario: Label no modo visualização com seleção parcial
-- **WHEN** o usuário desmarca 10 dos 37 tickers no Listbox
-- **THEN** o label DEVE mostrar "Exibindo 27 de 37 ativos"
+- **WHEN** o filtro global deixa 15 dos 37 tickers ativos
+- **THEN** o label DEVE mostrar "Exibindo 15 de 37 ativos"
 
 #### Scenario: Label no modo edição
 - **WHEN** o usuário alterna para modo edição com 37 tickers carregados
@@ -171,7 +213,7 @@ O sistema DEVE expor os resultados completos do `IndicatorEngine.execute()` para
 
 ### Requirement: Botões de índice IBOV, IDIV e IFIX
 
-O sistema DEVE exibir três botões — "IBOV", "IDIV" e "IFIX" — na barra superior do TickerList, após um separador vertical do grupo de seleção (Editar, Selecionar Todos, Desmarcar Todos). Cada botão, quando pressionado, DEVE baixar a carteira teórica diária do respectivo índice via API B3 e **substituir** o conteúdo do Listbox pelos tickers obtidos. Durante todo o processo de download e análise, todos os botões da aplicação DEVEM ser desabilitados e restaurados ao estado anterior ao finalizar (conforme especificado em `loading-state-management`).
+O sistema DEVE exibir três botões — "IBOV", "IDIV" e "IFIX" — na barra superior do TickerList, após um separador vertical do grupo de ações da watchlist (Editar e Filtrar Fundamentos). Cada botão, quando pressionado, DEVE baixar a carteira teórica diária do respectivo índice via API B3 e **substituir** o conteúdo do Listbox pelos tickers obtidos. Durante todo o processo de download e análise, todos os botões da aplicação DEVEM ser desabilitados e restaurados ao estado anterior ao finalizar (conforme especificado em `loading-state-management`).
 
 #### Scenario: Botão IBOV carrega carteira do IBOV com loading state
 - **WHEN** o usuário clica no botão "IBOV"
@@ -185,13 +227,161 @@ O sistema DEVE exibir três botões — "IBOV", "IDIV" e "IFIX" — na barra sup
 - **WHEN** o usuário clica em um botão de índice, o download falha, e a lista de tickers NÃO é alterada
 - **THEN** o sistema DEVE exibir uma mensagem de erro na barra de status e restaurar os botões ao estado anterior
 
+### Requirement: Botão Novo na barra da watchlist
+
+O sistema DEVE exibir um botão "Novo" com o ícone `document-new.png` na toolbox da watchlist, posicionado imediatamente antes do botão "Abrir", com tooltip descrevendo a ação de criar uma nova lista de tickers. O botão DEVE fazer parte do conjunto de botões da watchlist desabilitados e restaurados durante operações de carga.
+
+#### Scenario: Posição e aparência do botão Novo
+
+- **WHEN** o usuário observa a toolbox da watchlist
+- **THEN** o botão "Novo" DEVE aparecer antes de "Abrir", usando o ícone `document-new.png` e exibindo tooltip ao passar o mouse
+
+#### Scenario: Botão Novo acompanha o loading state
+
+- **WHEN** uma operação de carga desabilita os botões da watchlist
+- **THEN** o botão "Novo" DEVE ser desabilitado junto com os demais e restaurado ao estado anterior ao final
+
+### Requirement: Criação de nova lista na watchlist
+
+Ao acionar o botão "Novo", o sistema DEVE verificar se a lista atual possui alterações não salvas. Quando não houver alterações pendentes, o sistema DEVE limpar a lista e o editor, ativar o modo de edição, posicionar o foco e o cursor no campo de texto, zerar o snapshot da lista e registrar `Nova lista.txt` como nome da lista atual, sem criar arquivo em disco. Quando houver alterações não salvas, o sistema DEVE solicitar confirmação antes de descartá-las.
+
+#### Scenario: Nova lista sem alterações pendentes
+
+- **WHEN** o usuário clica em "Novo" com a lista atual sem alterações não salvas
+- **THEN** a lista e o editor DEVEM ficar vazios, o modo de edição DEVE ser ativado com o foco no campo de texto e o nome atual DEVE passar a ser `Nova lista.txt`
+
+#### Scenario: Nova lista com alterações não salvas confirmada
+
+- **WHEN** o usuário clica em "Novo" com alterações não salvas e confirma o diálogo
+- **THEN** as alterações DEVEM ser descartadas e a nova lista vazia DEVE ser iniciada em modo de edição, com foco no campo de texto e nome `Nova lista.txt`
+
+#### Scenario: Nova lista com alterações não salvas cancelada
+
+- **WHEN** o usuário clica em "Novo" com alterações não salvas e recusa o diálogo
+- **THEN** a lista, o editor, o modo atual, o foco e o nome da lista NÃO DEVEM ser alterados
+
+#### Scenario: Edição em andamento conta como alteração não salva
+
+- **WHEN** o usuário está no modo de edição com texto diferente do snapshot atual e clica em "Novo"
+- **THEN** o sistema DEVE apresentar o diálogo de confirmação antes de descartar o texto editado
+
+#### Scenario: Novo não cria arquivo em disco
+
+- **WHEN** o usuário confirma a criação de uma nova lista
+- **THEN** nenhum arquivo DEVE ser criado até que o usuário use a ação de salvar
+
+### Requirement: Sugestão do nome atual ao salvar watchlist
+
+Ao abrir o diálogo de salvamento da watchlist, o sistema DEVE sugerir como nome do arquivo o nome da lista atual, derivado da mesma regra exibida no título da janela: nome-base do arquivo carregado ou salvo, `<ÍNDICE>.txt` após preenchimento por botão de índice ou `Nova lista.txt` quando não houver arquivo associado. O diálogo DEVE preservar o diretório inicial e a extensão padrão `.txt`.
+
+#### Scenario: Sugestão para arquivo carregado ou salvo
+
+- **WHEN** a lista atual está associada ao arquivo `/home/user/dados/petr4.txt` e o usuário clica em "Salvar"
+- **THEN** o diálogo DEVE sugerir `petr4.txt`, mantendo `initialdir` configurado e extensão `.txt`
+
+#### Scenario: Sugestão após botão de índice
+
+- **WHEN** a lista atual foi preenchida pelo botão "IBOV" e o usuário clica em "Salvar"
+- **THEN** o diálogo DEVE sugerir `IBOV.txt`
+
+#### Scenario: Sugestão para lista nova ou sem arquivo
+
+- **WHEN** a lista atual é nova ou não possui arquivo associado e o usuário clica em "Salvar"
+- **THEN** o diálogo DEVE sugerir `Nova lista.txt`
+
+### Requirement: Bloqueio de controles no modo de edição da watchlist
+
+Ao entrar no modo de edição da watchlist — pelo botão "Editar" ou pelo botão "Novo" —, o sistema DEVE desabilitar todos os demais botões da toolbox da watchlist e os botões "Hoje" e "Carregar", mantendo apenas o controle de edição habilitado para permitir a saída do modo. Ao sair do modo de edição, o sistema DEVE restaurar os estados anteriores dos controles, preservando controles que já estavam desabilitados ou ocultos e sem reabilitar controles sob bloqueio de carregamento.
+
+#### Scenario: Editar desabilita os demais controles
+
+- **WHEN** o usuário aciona o botão "Editar" para entrar no modo de edição
+- **THEN** Novo, Abrir, Salvar, Filtrar Fundamentos, botões de índice, botões de ação da watchlist, "Hoje" e "Carregar" DEVEM ficar desabilitados, enquanto o próprio botão de edição DEVE permanecer habilitado
+
+#### Scenario: Novo aplica o mesmo bloqueio do modo de edição
+
+- **WHEN** o botão "Novo" ativa o modo de edição
+- **THEN** os demais botões da watchlist, "Hoje" e "Carregar" DEVEM ser desabilitados e o botão de edição DEVE permanecer habilitado
+
+#### Scenario: Sair do modo de edição restaura os estados anteriores
+
+- **WHEN** o usuário sai do modo de edição
+- **THEN** cada controle DEVE voltar ao estado que tinha antes da entrada no modo, sem reabilitar um controle que já estava desabilitado ou oculto
+
+#### Scenario: Bloqueio de edição preservado durante loading state
+
+- **WHEN** a restauração de controles de uma operação de carga ocorre enquanto a trava do modo de edição está ativa
+- **THEN** os controles bloqueados pela edição NÃO DEVEM ser reabilitados
+
+### Requirement: Caminhos de carga bloqueados durante edição
+
+Enquanto o modo de edição da watchlist estiver ativo, o sistema NÃO DEVE iniciar carga de dados por `F5`, por `Enter` no campo DateEntry nem por mudança nos combos de período ou amostragem. Ao sair do modo de edição, esses caminhos DEVEM voltar a funcionar conforme o comportamento normal.
+
+#### Scenario: F5 não carrega durante edição
+
+- **WHEN** o usuário pressiona `F5` com o modo de edição da watchlist ativo
+- **THEN** nenhuma carga de dados DEVE ser iniciada
+
+#### Scenario: Enter no DateEntry não carrega durante edição
+
+- **WHEN** o usuário pressiona `Enter` no campo DateEntry com o modo de edição ativo
+- **THEN** nenhuma carga de dados DEVE ser iniciada
+
+#### Scenario: Mudança de período ou amostragem não recarrega durante edição
+
+- **WHEN** o período ou a amostragem é alterado com o modo de edição ativo
+- **THEN** nenhuma recarga automática DEVE ser iniciada
+
+### Requirement: Separador e ícone de Atualizar fundamentos na watchlist
+
+A barra da watchlist DEVE exibir um separador vertical antes do grupo de ações de atualização. O botão "Atualizar fundamentos" DEVE usar o ícone `view-refresh-plus.png`, manter o tooltip "Atualizar fundamentos" e continuar visível apenas na sub-aba Fundamentos.
+
+#### Scenario: Separador e novo ícone em Fundamentos
+
+- **WHEN** o usuário observa a barra da watchlist na sub-aba Fundamentos
+- **THEN** o botão "Atualizar fundamentos" DEVE exibir o ícone `view-refresh-plus.png` e o tooltip "Atualizar fundamentos", precedido por um separador vertical do grupo de ações
+
+#### Scenario: Atualizar fundamentos fora de Fundamentos
+
+- **WHEN** o usuário está em outra sub-aba que não Fundamentos
+- **THEN** o botão "Atualizar fundamentos" NÃO DEVE ser exibido
+
+### Requirement: Botão Atualizar tudo na watchlist
+
+O sistema DEVE exibir o botão "Atualizar tudo" com o ícone `insert-object.png` e tooltip "Atualizar tudo". O botão DEVE ficar ao lado de "Atualizar fundamentos" quando este estiver visível, ocupar a primeira posição do grupo de ações quando ele estiver oculto e permanecer visível em todas as abas. Ao ser acionado em condições válidas, DEVE abrir o diálogo de seleção de etapas. O botão DEVE ser desabilitado no modo de edição e durante operações de carga, sendo restaurado ao estado anterior.
+
+#### Scenario: Posição ao lado de Atualizar fundamentos
+
+- **WHEN** o usuário observa a barra da watchlist na sub-aba Fundamentos
+- **THEN** o botão "Atualizar tudo" DEVE aparecer imediatamente à direita de "Atualizar fundamentos", após o separador do grupo de ações
+
+#### Scenario: Visível nas demais abas
+
+- **WHEN** o usuário está em outra sub-aba que não Fundamentos
+- **THEN** o botão "Atualizar tudo" DEVE continuar visível e ocupar a primeira posição do grupo de ações, após o separador
+
+#### Scenario: Aparência e tooltip
+
+- **WHEN** o usuário passa o mouse sobre o botão "Atualizar tudo"
+- **THEN** o botão DEVE usar o ícone `insert-object.png` e exibir o tooltip "Atualizar tudo"
+
+#### Scenario: Bloqueio no modo de edição e em operações
+
+- **WHEN** o modo de edição da watchlist é ativado ou uma operação de carga bloqueia os controles
+- **THEN** o botão "Atualizar tudo" DEVE ser desabilitado junto com os demais botões da watchlist e restaurado ao estado anterior ao término
+
+#### Scenario: Acionamento abre o diálogo de etapas
+
+- **WHEN** o usuário aciona o botão "Atualizar tudo" com watchlist não vazia e sem lote ativo
+- **THEN** o sistema DEVE abrir o diálogo de seleção de etapas antes de iniciar o processamento
+
 ### Requirement: Preenchimento automático com IDIV quando lista vazia
 
 O sistema DEVE, quando a lista de tickers estiver vazia e o usuário pressionar "Carregar", buscar automaticamente a carteira do **IDIV** e preencher o Listbox com os tickers do índice. Durante esta operação, todos os botões DEVEM ser desabilitados.
 
 #### Scenario: Carregar com lista vazia desabilita botões
 - **WHEN** a lista de tickers está vazia e o usuário clica em "Carregar"
-- **THEN** o sistema DEVE desabilitar todos os botões, buscar a carteira IDIV, preencher o Listbox com os tickers obtidos, selecionar todos, carregar os dados, e restaurar os botões
+- **THEN** o sistema DEVE desabilitar todos os botões, buscar a carteira IDIV, preencher o Listbox com os tickers obtidos, manter todos os tickers ativos, carregar os dados, e restaurar os botões
 
 #### Scenario: Erro na busca IDIV com lista vazia restaura botões
 - **WHEN** a lista de tickers está vazia, o sistema tenta buscar IDIV, a busca falha, e NÃO carrega dados
@@ -202,32 +392,32 @@ O sistema DEVE, quando a lista de tickers estiver vazia e o usuário pressionar 
 - **THEN** o sistema DEVE desabilitar todos os botões, carregar os dados para todos os tickers existentes no Listbox, e restaurar os botões ao finalizar
 
 ### Requirement: Comboboxes de ticker da Análise Geral removidos
-Os comboboxes de seleção de ticker nas abas VWAP, Quadrantes e Dominância do Pregão foram removidos. A seleção de tickers é feita exclusivamente pelo Listbox no TickerList. Todos os gráficos da Análise Geral usam os tickers selecionados no Listbox.
+Os comboboxes de seleção de ticker nas abas VWAP, Quadrantes e Dominância do Pregão foram removidos. A seleção dos tickers exibidos na Análise Geral é definida pelo filtro global da watchlist, com default de todos os tickers. Todos os gráficos da Análise Geral usam os tickers ativos definidos pelo filtro global.
 
-A regra de exibição de setas (quiver) no gráfico de Quadrantes é mantida: setas são exibidas quando apenas 1 ticker está selecionado no Listbox.
+A regra de exibição de setas (quiver) no gráfico de Quadrantes é mantida: setas são exibidas quando apenas 1 ticker está ativo.
 
 #### Scenario: VWAP exibe todos os tickers selecionados
-- **WHEN** o usuário seleciona 5 tickers no Listbox e navega para a aba VWAP
+- **WHEN** a watchlist possui 5 tickers, não há filtro global ativo, o filtro de exibição está no default `Todos` e o usuário navega para a aba VWAP
 - **THEN** o histograma VWAP DEVE exibir dados para todos os 5 tickers
 
 #### Scenario: Quadrantes com setas quando 1 ticker selecionado
-- **WHEN** o usuário seleciona exatamente 1 ticker no Listbox e navega para a aba Quadrantes
-- **THEN** o gráfico de quadrantes DEVE exibir setas (quiver) para o ticker selecionado
+- **WHEN** o filtro global deixa exatamente 1 ticker ativo e o usuário navega para a aba Quadrantes
+- **THEN** o gráfico de quadrantes DEVE exibir setas (quiver) para o ticker ativo
 
 #### Scenario: Quadrantes sem setas quando múltiplos tickers
-- **WHEN** o usuário seleciona 3 tickers no Listbox e navega para a aba Quadrantes
+- **WHEN** o filtro global deixa 3 tickers ativos e o usuário navega para a aba Quadrantes
 - **THEN** o gráfico de quadrantes DEVE exibir pontos sem setas
 
 ### Requirement: Sub-aba Fluxo Financeiro ativa com painel visual
 
-O sistema DEVE ativar a sub-aba "Fluxo Financeiro" (removendo-a do conjunto de abas desabilitadas) e exibir o `FinancialFlowPanel` no lugar do placeholder `tk.Text`.
+O sistema DEVE ativar a sub-aba "Fluxo Financeiro" dentro de "Evolução" (removendo-a do conjunto de abas desabilitadas) e exibir o `FinancialFlowPanel` no lugar do placeholder `tk.Text`.
 
 #### Scenario: Fluxo Financeiro selecionável
-- **WHEN** o usuário navega para a aba "Análise do Ticker"
+- **WHEN** o usuário navega para a aba "Análise do Ticker" e abre "Evolução"
 - **THEN** a sub-aba "Fluxo Financeiro" DEVE estar ativa e selecionável
 
 #### Scenario: FinancialFlowPanel exibido na sub-aba
-- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro"
+- **WHEN** o usuário seleciona a sub-aba "Fluxo Financeiro" em "Evolução"
 - **THEN** o sistema DEVE exibir o `FinancialFlowPanel` com gauge, barra empilhada e classificação
 
 ### Requirement: Summary callback atualiza OrientationPanel dinamicamente
@@ -247,11 +437,11 @@ O sistema DEVE atualizar a configuração de indicadores da tab "Fluxo Financeir
 - **THEN** o sistema DEVE usar apenas os indicadores relevantes para o painel (daily_money_flow, money_flow_volume, clv, buying_pressure, selling_pressure, range_percentual)
 
 ### Requirement: Carga de dados usa todos os tickers da lista
-O método `_ensure_tickers()` DEVE usar `get_all_listbox_tickers()` para obter a lista completa de tickers, independentemente de quais estão marcados. A marcação no Listbox só afeta a exibição nos painéis, não a carga de dados.
+O método `_ensure_tickers()` DEVE usar `get_all_listbox_tickers()` para obter a lista completa de tickers, independentemente do filtro global ativo. O filtro global só afeta a exibição nos painéis, não a carga de dados.
 
 #### Scenario: Carga com tickers desmarcados
-- **WHEN** o usuário tem 30 tickers no Listbox, desmarca 10, e clica em "Carregar"
-- **THEN** os dados DEVEM ser carregados para todos os 30 tickers (não apenas os 20 marcados)
+- **WHEN** o usuário tem 30 tickers no Listbox, o filtro global deixa 20 tickers ativos e o usuário clica em "Carregar"
+- **THEN** os dados DEVEM ser carregados para todos os 30 tickers (não apenas os 20 ativos)
 
 ### Requirement: Combobox de seleção de período
 
@@ -386,7 +576,7 @@ Os resultados da análise fundamentalista DEVEM ser armazenados por ticker e apl
 - **THEN** a tabela DEVE ser atualizada com os resultados armazenados sem nova requisição à B3
 
 ### Requirement: Sub-aba Fundamentos na Análise Geral
-O sistema DEVE adicionar uma sub-aba "Fundamentos" como a **primeira** sub-aba do sub-notebook da aba "Análise Geral", exibindo uma tabela fundamentalista para os tickers selecionados no Listbox. A sub-aba "Fundamentos" DEVE preceder "VWAP", "Quadrantes" e "Dominância do Pregão".
+O sistema DEVE adicionar uma sub-aba "Fundamentos" como a **primeira** sub-aba do sub-notebook da aba "Análise Geral", exibindo uma tabela fundamentalista para os tickers ativos da watchlist (todos por default, restritos pelo filtro global). A sub-aba "Fundamentos" DEVE preceder "VWAP", "Quadrantes" e "Dominância do Pregão".
 
 #### Scenario: Sub-aba Fundamentos é a primeira
 - **WHEN** o usuário navega para a aba "Análise Geral"
@@ -394,11 +584,11 @@ O sistema DEVE adicionar uma sub-aba "Fundamentos" como a **primeira** sub-aba d
 
 #### Scenario: Sub-aba Fundamentos exibe tabela
 - **WHEN** o usuário navega para a aba "Análise Geral" e seleciona a sub-aba "Fundamentos"
-- **THEN** o sistema DEVE exibir uma tabela com uma linha por ticker selecionado no Listbox
+- **THEN** o sistema DEVE exibir uma tabela com uma linha por ticker ativo da watchlist
 
 #### Scenario: Tabela usa os tickers do Listbox
-- **WHEN** o usuário seleciona 5 tickers no Listbox e navega para a sub-aba "Fundamentos"
-- **THEN** a tabela DEVE exibir os dados fundamentalistas para os 5 tickers selecionados
+- **WHEN** o filtro global deixa 5 de 20 tickers ativos e o usuário navega para a sub-aba "Fundamentos"
+- **THEN** a tabela DEVE exibir os dados fundamentalistas para os 5 tickers ativos
 
 ### Requirement: Colunas da tabela fundamentalista
 
@@ -758,46 +948,61 @@ Os botões de índice IBOV, IDIV e IFIX DEVEM exibir, ao passar o mouse, um tool
 - **WHEN** o usuário posiciona o mouse sobre o botão de um índice
 - **THEN** o sistema DEVE exibir a descrição correspondente — `IBOV`: "principais ações negociadas na B3"; `IDIV`: "ações com os maiores dividendos da B3"; `IFIX`: "principais fundos imobiliários (FIIs)"
 
-### Requirement: Sub-aba Evolução dos Fundamentos
+### Requirement: Sub-aba Fundamentos em Evolução
 
-A aba "Análise do Ticker" DEVE conter a sub-aba "Evolução dos Fundamentos", ativa e selecionável, exibindo o painel de evolução dos fundamentos do ticker selecionado no lugar de um placeholder de texto.
+A sub-aba "Fundamentos", contida na sub-aba "Evolução" da aba "Análise do Ticker", DEVE ser ativa e selecionável, exibindo o painel de evolução dos fundamentos do ticker selecionado no lugar de um placeholder de texto.
 
 #### Scenario: Sub-aba disponível na Análise do Ticker
 
-- **WHEN** o usuário navega para a aba "Análise do Ticker"
-- **THEN** a sub-aba "Evolução dos Fundamentos" DEVE estar ativa e selecionável
+- **WHEN** o usuário navega para "Análise do Ticker" e abre "Evolução"
+- **THEN** a sub-aba "Fundamentos" DEVE estar ativa e selecionável
 
 #### Scenario: Painel exibido na sub-aba
 
-- **WHEN** o usuário seleciona a sub-aba "Evolução dos Fundamentos"
+- **WHEN** o usuário seleciona a sub-aba "Fundamentos" em "Evolução"
 - **THEN** o sistema DEVE exibir o painel de evolução dos fundamentos, e não um placeholder de texto
 
-### Requirement: Duplo clique na tabela de Fundamentos ativa a evolução
+### Requirement: Duplo clique na tabela de Fundamentos abre a Análise do Ticker
 
-O sistema DEVE reagir ao duplo clique em uma linha da tabela da sub-aba "Fundamentos" (aba "Análise Geral"), usando o ticker da linha como o ticker da sub-aba "Evolução dos Fundamentos" e tornando essa sub-aba ativa.
+O sistema DEVE reagir ao duplo clique em uma linha da tabela da sub-aba "Fundamentos" (aba "Análise Geral") fixando o ticker da linha como ticker apresentado e mudando o foco para a aba "Análise do Ticker", preservando a sub-aba que já estava ativa nessa aba. O duplo clique NÃO DEVE forçar a seleção de "Evolução → Fundamentos" nem de outra sub-aba específica.
 
 #### Scenario: Duplo clique seleciona ticker e troca de sub-aba
 
-- **WHEN** o usuário dá duplo clique em uma linha da tabela de "Fundamentos"
-- **THEN** o sistema DEVE usar o ticker daquela linha na sub-aba "Evolução dos Fundamentos" e selecioná-la na aba "Análise do Ticker"
+- **WHEN** o usuário dá duplo clique em uma linha da tabela de "Fundamentos", com a sub-aba "Fluxo Financeiro" ativa dentro de "Evolução" na Análise do Ticker
+- **THEN** o sistema DEVE fixar o ticker da linha e mudar o foco para a aba "Análise do Ticker" mantendo "Evolução → Fluxo Financeiro" ativa
 
 #### Scenario: Ticker do duplo clique prevalece
 
 - **WHEN** o duplo clique é feito em uma linha cujo ticker difere do ticker selecionado na lista de tickers
-- **THEN** o painel de evolução DEVE ser preenchido com o ticker da linha clicada
+- **THEN** o painel da sub-aba já ativa na Análise do Ticker DEVE ser atualizado com o ticker da linha clicada
 
 #### Scenario: Duplo clique sem histórico
 
-- **WHEN** o ticker da linha clicada não possui observações no cache histórico
-- **THEN** a sub-aba DEVE se tornar ativa exibindo o estado vazio, sem erro
+- **WHEN** a sub-aba ativa é "Evolução → Fundamentos" e o ticker da linha clicada não possui observações no cache histórico
+- **THEN** o painel de evolução DEVE exibir o estado vazio, sem erro
+
+#### Scenario: Duplo clique preserva a sub-aba ativa da Análise do Ticker
+
+- **WHEN** o usuário está na tabela de Fundamentos e dá duplo clique em uma linha, com a sub-aba "Documentos" ativa na Análise do Ticker
+- **THEN** o sistema DEVE mudar o foco para a aba "Análise do Ticker" mantendo "Documentos" ativa
+
+#### Scenario: Sub-aba padrão permanece quando a Análise do Ticker ainda não foi visitada
+
+- **WHEN** o usuário dá duplo clique em uma linha antes de visitar a aba "Análise do Ticker"
+- **THEN** o sistema DEVE mudar o foco para a aba "Análise do Ticker" mantendo a sub-aba padrão do notebook, sem selecionar uma sub-aba específica à força
+
+#### Scenario: Duplo clique no título da coluna não ativa a linha
+
+- **WHEN** o usuário dá dois cliques rápidos no título de uma coluna da tabela de Fundamentos
+- **THEN** a tabela DEVE apenas aplicar a alternância de ordenação da coluna, sem abrir a aba "Análise do Ticker" nem acionar a linha selecionada
 
 ### Requirement: Preenchimento preguiçoso e independente da carga B3
 
-A sub-aba "Evolução dos Fundamentos" DEVE ser preenchida somente quando selecionada e DEVE funcionar apenas com o cache histórico, mesmo quando não houver dados da B3 carregados na sessão corrente.
+A sub-aba "Fundamentos" de "Evolução" DEVE ser preenchida somente quando selecionada e DEVE funcionar apenas com o cache histórico, mesmo quando não houver dados da B3 carregados na sessão corrente.
 
 #### Scenario: Preenchimento ao selecionar a sub-aba
 
-- **WHEN** o usuário seleciona a sub-aba "Evolução dos Fundamentos"
+- **WHEN** o usuário seleciona a sub-aba "Fundamentos" em "Evolução"
 - **THEN** o sistema DEVE montar e exibir a evolução naquele momento
 
 #### Scenario: Sem dados B3 carregados
@@ -807,26 +1012,26 @@ A sub-aba "Evolução dos Fundamentos" DEVE ser preenchida somente quando seleci
 
 #### Scenario: Sem preenchimento fora da sub-aba
 
-- **WHEN** a sub-aba ativa não é "Evolução dos Fundamentos"
+- **WHEN** a sub-aba ativa não é "Evolução → Fundamentos"
 - **THEN** o sistema NÃO DEVE montar o painel de evolução
 
-### Requirement: OrientationPanel da sub-aba Evolução dos Fundamentos
+### Requirement: OrientationPanel da sub-aba Fundamentos em Evolução
 
-O OrientationPanel DEVE exibir conteúdo explicativo da sub-aba "Evolução dos Fundamentos", composto por objetivo, pergunta respondida, indicadores envolvidos e como interpretar, no mesmo padrão das demais sub-abas. O campo **Indicadores envolvidos** DEVE descrever os oito campos exibidos, incluindo `Shorts%`, e o campo **Como interpretar** DEVE mencionar que o painel mostra oito mini-gráficos (small multiples) e que o `Shorts%` representa a magnitude relativa da aposta baixista.
+O OrientationPanel DEVE exibir conteúdo explicativo da sub-aba "Fundamentos" em "Evolução", composto por objetivo, pergunta respondida, indicadores envolvidos e como interpretar, no mesmo padrão das demais sub-abas. O campo **Indicadores envolvidos** DEVE descrever os oito campos exibidos, incluindo `Shorts%`, e o campo **Como interpretar** DEVE mencionar que o painel mostra oito mini-gráficos (small multiples) e que o `Shorts%` representa a magnitude relativa da aposta baixista.
 
 #### Scenario: Conteúdo explicativo ao selecionar a sub-aba
 
-- **WHEN** o usuário seleciona a sub-aba "Evolução dos Fundamentos"
+- **WHEN** o usuário seleciona a sub-aba "Fundamentos" em "Evolução"
 - **THEN** o OrientationPanel DEVE exibir o título e o texto explicativo da sub-aba, com as seções no padrão existente
 
 #### Scenario: Indicadores envolvidos descrevem os oito campos
 
-- **WHEN** o OrientationPanel da sub-aba "Evolução dos Fundamentos" é exibido
+- **WHEN** o OrientationPanel da sub-aba "Fundamentos" em "Evolução" é exibido
 - **THEN** o campo "Indicadores envolvidos" DEVE mencionar Cotação, VP (VP/Cota), P/VP, Dividend Yield, Último dividendo, Nº de cotistas, Nº de cotas e `Shorts%`
 
 #### Scenario: Como interpretar menciona os oito mini-gráficos
 
-- **WHEN** o OrientationPanel da sub-aba "Evolução dos Fundamentos" é exibido
+- **WHEN** o OrientationPanel da sub-aba "Fundamentos" em "Evolução" é exibido
 - **THEN** o campo "Como interpretar" DEVE mencionar que o painel exibe oito mini-gráficos e DEVE explicar o `Shorts%` como a magnitude relativa da aposta baixista
 
 ### Requirement: Registro da sub-aba Rede de Correlação
@@ -972,3 +1177,191 @@ Enquanto a atualização da aba `Feriados` estiver em andamento, o botão DEVE u
 - **WHEN** a árvore é reconstruída e a seleção anterior ainda existe
 - **THEN** a seleção anterior é restaurada
 - **THEN** o textbox reflete a seleção restaurada
+
+### Requirement: Orientações das sub-abas mencionam o filtro global
+
+Os textos de orientação das sub-abas com recorte por ticker DEVEM mencionar que o filtro global da watchlist restringe os tickers ativos exibidos, sem alterar a watchlist completa, a carga ou os cálculos. A orientação de Fundamentos DEVE mencionar o botão `Filtrar Fundamentos` e sua atuação global.
+
+#### Scenario: Orientação de Fundamentos menciona o filtro global
+
+- **WHEN** o usuário seleciona a sub-aba Fundamentos
+- **THEN** o OrientationPanel DEVE mencionar o botão `Filtrar Fundamentos` e que as regras definidas nele restringem os tickers ativos em todas as sub-abas com recorte por ticker
+
+#### Scenario: Orientação do VWAP menciona o filtro global e o filtro local
+
+- **WHEN** o usuário seleciona a sub-aba VWAP
+- **THEN** o OrientationPanel DEVE mencionar que o filtro global restringe os tickers ativos e que o combo Exibir aplica o filtro local acima/abaixo da linha sobre esse conjunto
+
+#### Scenario: Orientação da Performance menciona o filtro global e o filtro local
+
+- **WHEN** o usuário seleciona a sub-aba Performance
+- **THEN** o OrientationPanel DEVE mencionar que o filtro global restringe os tickers ativos e que o combo Exibir aplica o filtro local acima/abaixo da linha sobre o benchmark
+
+#### Scenario: Orientação da Rede de Correlação menciona os tickers ativos
+
+- **WHEN** o usuário seleciona a sub-aba Rede de Correlação
+- **THEN** o OrientationPanel DEVE mencionar que a rede usa os tickers ativos da watchlist após o filtro global
+
+### Requirement: Controles de busca nas árvores de Notícias e Documentos
+
+As sub-abas "Notícias" e "Documentos" DEVEM exibir, na barra de controles e alinhado à direita após "Resumir pendentes", um campo de texto, um checkbox `Regex` com default falso e um botão de busca com o ícone `edit-find.png`; NÃO DEVE haver botão de limpeza. A busca DEVE ser acionada somente pelo botão; digitar ou alterar o checkbox NÃO DEVE filtrar, exceto esvaziar o campo por completo, que DEVE limpar o filtro e restaurar a árvore. O botão de busca DEVE ficar desabilitado com o campo vazio.
+
+#### Scenario: Posição e composição dos controles
+- **WHEN** o usuário observa a barra de controles das sub-abas "Notícias" ou "Documentos"
+- **THEN** o cluster de busca DEVE aparecer alinhado à direita, após "Resumir pendentes", com campo de texto, checkbox `Regex` desmarcado e botão com o ícone `edit-find.png`, sem botão de limpeza
+
+#### Scenario: Busca apenas pelo botão
+- **WHEN** o usuário digita texto não vazio no campo ou altera o checkbox `Regex` sem pressionar o botão de busca
+- **THEN** a árvore NÃO DEVE ser filtrada nem recarregada
+
+#### Scenario: Campo vazio bloqueia a busca
+- **WHEN** o campo de busca está vazio
+- **THEN** o botão de busca DEVE permanecer desabilitado e nenhuma busca DEVE ser iniciada, com ou sem regex
+
+#### Scenario: Esvaziar o campo limpa o filtro
+- **WHEN** há um filtro aplicado e o usuário apaga todo o conteúdo do campo de busca
+- **THEN** a árvore completa DEVE ser restaurada e o botão de busca DEVE ficar desabilitado
+
+### Requirement: Validação da consulta de busca
+
+Sem regex, a consulta DEVE ter no mínimo 3 caracteres contando espaços, NÃO DEVE aplicar `strip` e DEVE ser case-insensitive. Com regex, a expressão DEVE ser sintaticamente válida e executada com proteção contra padrões catastróficos e timeout, preservando o case salvo modificador explícito. Consulta não-regex curta, regex inválida ou busca que exceda o tempo limite NÃO DEVEM alterar a árvore nem a seleção atuais e DEVEM informar o motivo na barra de status.
+
+#### Scenario: Mínimo de caracteres sem regex
+- **WHEN** o checkbox `Regex` está desmarcado e a consulta tem menos de 3 caracteres, incluindo espaços
+- **THEN** a busca NÃO DEVE ser executada e o sistema DEVE informar que são necessários ao menos 3 caracteres
+
+#### Scenario: Espaços contam como caracteres
+- **WHEN** o checkbox `Regex` está desmarcado e a consulta contém 3 caracteres, inclusive se forem espaços
+- **THEN** a busca DEVE ser executada
+
+#### Scenario: Busca sem regex é case-insensitive
+- **WHEN** o checkbox `Regex` está desmarcado e a consulta difere apenas em maiúsculas/minúsculas do texto pesquisado
+- **THEN** o item DEVE ser encontrado
+
+#### Scenario: Regex válida
+- **WHEN** o checkbox `Regex` está marcado e a consulta é uma expressão regular sintaticamente válida
+- **THEN** a busca DEVE ser executada com a expressão informada, sem forçar case-insensitive
+
+#### Scenario: Regex inválida ou insegura
+- **WHEN** o checkbox `Regex` está marcado e a consulta não compila ou é bloqueada pela proteção contra padrões catastróficos
+- **THEN** a busca NÃO DEVE ser executada, a árvore NÃO DEVE ser alterada e o motivo DEVE ser informado na barra de status
+
+#### Scenario: Timeout da busca
+- **WHEN** a execução de uma regex válida excede o tempo limite
+- **THEN** a busca DEVE ser abortada sem bloquear a interface, a árvore NÃO DEVE ser alterada e o sistema DEVE informar o timeout
+
+### Requirement: Orientação das sub-abas Notícias e Documentos menciona a busca
+
+Os textos de orientação das sub-abas "Notícias" e "Documentos" DEVEM mencionar o campo de busca, o checkbox `Regex`, o botão de busca com ícone `edit-find.png`, que a busca só ocorre após pressionar o botão e que esvaziar completamente o campo restaura a árvore completa. A orientação DEVE esclarecer que a busca considera o conteúdo já em cache, sem baixar nem extrair documentos.
+
+#### Scenario: Orientação da sub-aba Notícias
+- **WHEN** o usuário seleciona a sub-aba "Notícias"
+- **THEN** o OrientationPanel DEVE mencionar os controles de busca, o acionamento pelo botão, o modo regex e a restauração ao esvaziar o campo
+
+#### Scenario: Orientação da sub-aba Documentos
+- **WHEN** o usuário seleciona a sub-aba "Documentos"
+- **THEN** o OrientationPanel DEVE mencionar os controles de busca, o acionamento pelo botão, o modo regex, a busca apenas no cache e a restauração ao esvaziar o campo
+
+### Requirement: Sub-aba Evolução e ordem das sub-abas da Análise do Ticker
+
+A aba "Análise do Ticker" DEVE exibir um sub-notebook de primeiro nível com as sub-abas, nesta ordem: "Evolução", "Documentos" e "Mapa Mental". A sub-aba "Evolução" DEVE conter um sub-notebook interno com as sub-abas, nesta ordem: "Fundamentos", "Dominância", "Amplitude de Preço" e "Fluxo Financeiro". Somente sub-abas com painel implementado DEVEM ser renderizadas.
+
+#### Scenario: Evolução é a primeira sub-aba
+- **WHEN** a aba "Análise do Ticker" é construída
+- **THEN** "Evolução" DEVE ser a primeira sub-aba do sub-notebook de primeiro nível
+
+#### Scenario: Documentos e Mapa Mental permanecem no primeiro nível
+- **WHEN** a aba "Análise do Ticker" é construída
+- **THEN** "Documentos" e "Mapa Mental" DEVEM aparecer após "Evolução", nesta ordem
+
+#### Scenario: Ordem das sub-abas internas de Evolução
+- **WHEN** a sub-aba "Evolução" é selecionada
+- **THEN** as sub-abas internas DEVEM aparecer na ordem "Fundamentos", "Dominância", "Amplitude de Preço" e "Fluxo Financeiro"
+
+#### Scenario: Sub-abas sem painel não são exibidas
+- **WHEN** o usuário navega para "Análise do Ticker"
+- **THEN** as sub-abas "Participação Institucional", "Eficiência do Movimento" e "Resumo Geral" NÃO DEVEM estar presentes em nenhum nível do notebook
+
+### Requirement: Resolução da sub-aba interna ativa em Evolução
+
+Quando a sub-aba "Evolução" estiver selecionada, o sistema DEVE tratar a sub-aba interna selecionada como a aba ativa para painel, orientação, atualização, troca de ticker e estado do botão de cópia. Selecionar "Evolução" ou trocar sua sub-aba interna DEVE atualizar o conteúdo ativo como uma troca de sub-aba.
+
+#### Scenario: Seleção de Evolução usa a sub-aba interna ativa
+- **WHEN** o usuário seleciona "Evolução" e a sub-aba interna ativa é "Dominância"
+- **THEN** o sistema DEVE atualizar e exibir o painel de dominância e o OrientationPanel correspondente
+
+#### Scenario: Troca interna atualiza orientação e painel
+- **WHEN** o usuário está em "Evolução → Fundamentos" e seleciona "Fluxo Financeiro"
+- **THEN** o sistema DEVE atualizar o painel e o OrientationPanel para "Fluxo Financeiro", mantendo "Evolução" como sub-aba de primeiro nível
+
+#### Scenario: Atualização de dados na aba interna ativa
+- **WHEN** dados são carregados ou período/amostragem mudam com "Fluxo Financeiro" ativo em "Evolução"
+- **THEN** o painel correspondente DEVE ser atualizado, sem atualizar painéis de outras sub-abas internas
+
+#### Scenario: Cópia pela aba interna ativa
+- **WHEN** o usuário aciona a cópia global com "Evolução → Fluxo Financeiro" ativa
+- **THEN** o sistema DEVE copiar os dados do ticker conforme o painel interno ativo e sincronizar o botão de cópia com o estado dessa sub-aba
+
+#### Scenario: Estado do botão de cópia em abas com tratamento próprio
+- **WHEN** o usuário aciona a cópia global em "Análise do Ticker → Documentos" ou "Análise do Ticker → Mapa Mental"
+- **THEN** o tratamento específico existente para essas sub-abas DEVE ser preservado
+
+### Requirement: Restauração e compatibilidade das preferências de sub-aba
+
+O sistema DEVE persistir a sub-aba ativa e restaurá-la ao reabrir a aplicação, considerando a hierarquia de três níveis de "Análise do Ticker". Valores antigos persistidos DEVEM ser mapeados para a nova hierarquia: "Evolução dos Fundamentos" para "Evolução → Fundamentos", "Evolução da Dominância" para "Evolução → Dominância", "Amplitude de Preço" para "Evolução → Amplitude de Preço" e "Fluxo Financeiro" para "Evolução → Fluxo Financeiro".
+
+#### Scenario: Restauração de aba interna em Evolução
+- **WHEN** o usuário fecha a aplicação com "Evolução → Fluxo Financeiro" ativa e a reabre
+- **THEN** o sistema DEVE restaurar "Análise do Ticker", "Evolução" e "Fluxo Financeiro" como abas ativas
+
+#### Scenario: Restauração de sub-aba de primeiro nível
+- **WHEN** o usuário fecha a aplicação com "Análise do Ticker → Documentos" ativa e a reabre
+- **THEN** o sistema DEVE restaurar "Análise do Ticker" e "Documentos" como abas ativas
+
+#### Scenario: Compatibilidade com nomes antigos
+- **WHEN** as preferências persistidas contêm "Evolução dos Fundamentos" ou "Evolução da Dominância"
+- **THEN** o sistema DEVE restaurar, respectivamente, "Evolução → Fundamentos" ou "Evolução → Dominância"
+
+#### Scenario: Compatibilidade com sub-abas movidas
+- **WHEN** as preferências persistidas contêm "Amplitude de Preço" ou "Fluxo Financeiro" como sub-aba da Análise do Ticker
+- **THEN** o sistema DEVE restaurar "Evolução" com a sub-aba interna correspondente
+
+#### Scenario: Preferência antiga inexistente não gera erro
+- **WHEN** a preferência persistida aponta para uma sub-aba que não existe mais
+- **THEN** o sistema DEVE manter a restauração das abas existentes sem lançar erro na interface
+
+### Requirement: Sub-aba Mapa Mental registrada após Documentos
+
+O sistema DEVE registrar a sub-aba "Mapa Mental" na aba "Análise do Ticker" imediatamente após "Documentos", habilitada por padrão, com conteúdo explicativo próprio no OrientationPanel e suporte à restauração de sub-aba persistida.
+
+#### Scenario: Ordem das sub-abas
+- **WHEN** a aba "Análise do Ticker" é construída
+- **THEN** "Mapa Mental" DEVE ser a sub-aba imediatamente seguinte a "Documentos"
+
+#### Scenario: Sub-aba habilitada e restaurável
+- **WHEN** o usuário fecha a aplicação na sub-aba "Mapa Mental" e a reabre
+- **THEN** a sub-aba "Mapa Mental" DEVE ser restaurada como sub-aba ativa
+
+#### Scenario: Orientação da sub-aba
+- **WHEN** o usuário seleciona a sub-aba "Mapa Mental"
+- **THEN** o OrientationPanel DEVE exibir título e orientação sobre objetivo, geração, atualização manual e interpretação do mapa
+
+### Requirement: Troca de ticker na sub-aba Mapa Mental
+
+A sub-aba "Mapa Mental" DEVE acompanhar o ticker selecionado na aplicação, atualizando a treeview com o mapa em cache do ticker corrente e sem misturar dados de tickers distintos.
+
+#### Scenario: Novos dados de ticker
+- **WHEN** o usuário seleciona outro ticker
+- **THEN** a sub-aba "Mapa Mental" DEVE carregar o mapa em cache correspondente ao novo ticker
+
+#### Scenario: Atualização independente de dados B3
+- **WHEN** não há dados de mercado carregados, mas existe mapa em cache para o ticker
+- **THEN** a sub-aba "Mapa Mental" DEVE ser atualizada a partir do cache local
+
+### Requirement: Tratamento do botão global de cópia na sub-aba Mapa Mental
+
+Na sub-aba "Mapa Mental", o sistema NÃO DEVE usar o botão global de cópia para dados CSV ou pré-visualização de documentos, preservando a cópia específica pelo botão `Copiar mapa`.
+
+#### Scenario: Cópia na sub-aba Mapa Mental
+- **WHEN** o usuário aciona a cópia global estando na sub-aba "Mapa Mental"
+- **THEN** o sistema NÃO DEVE copiar CSV nem texto de pré-visualização; a cópia do mapa DEVE ocorrer pelo botão `Copiar mapa`

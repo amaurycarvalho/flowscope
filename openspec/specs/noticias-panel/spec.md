@@ -285,7 +285,7 @@ O sistema DEVE gerar, para cada notícia, um resumo curto e um longo usando a LL
 
 ### Requirement: Ordem do resumo em lote das notícias
 
-Ao acionar "Resumir pendentes" na sub-aba "Notícias", o sistema DEVE processar os itens que necessitam de resumo, agrupados pela categoria de topo na ordem "Censuras Públicas", "Condições Excepcionais", "Programas de Aquisição de Ações" e "Geral" e, dentro de cada grupo, da notícia mais recente para a mais antiga segundo a data de publicação. Um item necessita de resumo quando não tem `long_summary` íntegro, considerando desatualizado o resumo persistido que não termina em pontuação final (mesma regra de regeneração aplicada à sub-aba "Documentos"). Um item cuja ausência de texto foi conclusivamente determinada e persistida (corpo apenas em branco ou marcador de ausência de texto) NÃO DEVE ser considerado pendente; um item cujo corpo é um apontador para documento vinculado ainda não resolvido DEVE permanecer pendente para nova tentativa. Datas ausentes ou empatadas DEVEM ter desempate determinista, de modo que a ordem do lote seja estável entre execuções.
+Ao acionar "Resumir pendentes" na sub-aba "Notícias" ou ao executar a etapa "Resumos" de "Atualizar tudo", o sistema DEVE processar os itens que necessitam de resumo, agrupados pela categoria de topo na ordem "Censuras Públicas", "Condições Excepcionais", "Programas de Aquisição de Ações" e "Geral" e, dentro de cada grupo, da notícia mais recente para a mais antiga segundo a data de publicação. Um item necessita de resumo quando não tem `long_summary` íntegro, considerando desatualizado o resumo persistido que não termina em pontuação final (mesma regra de regeneração aplicada à sub-aba "Documentos"). Um item cuja ausência de texto foi conclusivamente determinada e persistida (corpo apenas em branco ou marcador de ausência de texto) NÃO DEVE ser considerado pendente; um item cujo corpo é um apontador para documento vinculado ainda não resolvido DEVE permanecer pendente para nova tentativa. Datas ausentes ou empatadas DEVEM ter desempate determinista, de modo que a ordem do lote seja estável entre execuções.
 
 #### Scenario: Grupos processados na ordem definida
 - **WHEN** há notícias pendentes em mais de uma categoria de topo
@@ -413,7 +413,7 @@ Ao término do processamento de "Resumir pendentes" na sub-aba "Notícias" — c
 
 ### Requirement: Confirmação de finalização ao término do lote de notícias
 
-Ao término normal do lote de resumos das notícias — não cancelado, não interrompido por erro e não abortado por cota da LLM —, quando restarem itens de extração não conclusiva (`PARCIAL`, `FALHA` ou `PROTEGIDO`), o sistema DEVE exibir, na thread do Tk e após a remontagem da árvore, a confirmação descrita na capability `finalizacao-extracao-definitiva`: informar a quantidade e perguntar se o usuário quer tentar novamente e, em caso negativo, se quer marcar os itens como definitivos. Itens de notícia "Geral" cujo corpo é um apontador para documento vinculado não resolvido NÃO DEVEM integrar a lista de extração não conclusiva. Um documento vinculado protegido por senha É um item `PROTEGIDO` e segue a rota manual de senha: a pré-coleta de senha DEVE ocorrer na thread do Tk apenas quando o usuário confirma "tentar novamente", e sem senha informada o item DEVE permanecer pendente. A confirmação NÃO DEVE ser exibida quando o período apresentado tiver mudado.
+Ao término normal do lote de resumos das notícias acionado por "Resumir pendentes" — não cancelado, não interrompido por erro e não abortado por cota da LLM —, quando restarem itens de extração não conclusiva (`PARCIAL`, `FALHA` ou `PROTEGIDO`), o sistema DEVE exibir, na thread do Tk e após a remontagem da árvore, a confirmação descrita na capability `finalizacao-extracao-definitiva`: informar a quantidade e perguntar se o usuário quer tentar novamente e, em caso negativo, se quer marcar os itens como definitivos. Itens de notícia "Geral" cujo corpo é um apontador para documento vinculado não resolvido NÃO DEVEM integrar a lista de extração não conclusiva. Um documento vinculado protegido por senha É um item `PROTEGIDO` e segue a rota manual de senha: a pré-coleta de senha DEVE ocorrer na thread do Tk apenas quando o usuário confirma "tentar novamente", e sem senha informada o item DEVE permanecer pendente. A confirmação NÃO DEVE ser exibida quando o período apresentado tiver mudado nem quando o resumo de notícias for executado como etapa do lote "Atualizar tudo"; nesse caso, os itens não conclusivos DEVEM permanecer pendentes e ser contabilizados no desfecho do lote.
 
 #### Scenario: Confirmação ao término com itens não conclusivos
 - **WHEN** o lote de notícias termina normalmente e restam itens `PARCIAL`, `FALHA` ou `PROTEGIDO`
@@ -439,6 +439,10 @@ Ao término normal do lote de resumos das notícias — não cancelado, não int
 - **WHEN** o usuário marca os itens como definitivos
 - **THEN** eles DEVEM sair dos pendentes e não DEVEM ser reprocessados pelos lotes seguintes
 
+#### Scenario: Sem confirmação no lote Atualizar tudo
+- **WHEN** o resumo de notícias é executado como etapa do lote "Atualizar tudo" e restam itens não conclusivos
+- **THEN** o sistema NÃO DEVE exibir diálogo de finalização, mantendo os itens pendentes e contabilizando-os no desfecho do lote
+
 ### Requirement: Resolução resiliente do documento vinculado
 
 A resolução do documento vinculado de uma notícia "Geral" (visualizadores do FNET e da CVM RAD) DEVE usar o download resiliente compartilhado (`download-conteudo-resiliente`): validar o conteúdo baixado (PDF) e, em host intermitente, repetir a requisição e renovar a sessão/token do visualizador dentro do orçamento por item já aplicado à resolução. Ao esgotar o orçamento ou obter conteúdo inválido, o corpo original DEVE ser mantido, sem erro, e a notícia DEVE permanecer pendente para nova tentativa.
@@ -454,3 +458,51 @@ A resolução do documento vinculado de uma notícia "Geral" (visualizadores do 
 #### Scenario: Conteúdo inválido mantém o corpo original
 - **WHEN** a resolução termina sem PDF válido ou com o orçamento esgotado
 - **THEN** o corpo original DEVE ser mantido e a notícia DEVE permanecer pendente, sem erro
+
+### Requirement: Filtro de busca na árvore de notícias
+
+A sub-aba "Notícias" DEVE filtrar a árvore sob demanda quando a busca for acionada, considerando o rótulo de cada nó e folha, o resumo curto, o resumo longo e o texto extraído já disponível no cache local de notícias. Folhas correspondentes DEVEM permanecer visíveis com seus ancestrais como caminho; rótulo de agrupamento correspondente DEVE manter a subárvore. A busca NÃO DEVE baixar, resolver vínculo nem extrair texto; esvaziar o campo DEVE limpar o filtro.
+
+#### Scenario: Correspondência no rótulo da folha
+- **WHEN** a consulta corresponde ao título exibido de uma notícia
+- **THEN** a notícia e os nós ancestrais necessários DEVEM ser exibidos, e as demais folhas NÃO correspondentes DEVEM ficar ocultas
+
+#### Scenario: Correspondência no resumo curto
+- **WHEN** a consulta corresponde apenas ao `short_summary` de uma notícia
+- **THEN** a notícia DEVE ser exibida com seus ancestrais
+
+#### Scenario: Correspondência no resumo longo
+- **WHEN** a consulta corresponde apenas ao `long_summary` de uma notícia
+- **THEN** a notícia DEVE ser exibida com seus ancestrais
+
+#### Scenario: Correspondência no texto extraído em cache
+- **WHEN** a consulta corresponde apenas ao texto extraído persistido no cache de textos de uma notícia
+- **THEN** a notícia DEVE ser exibida com seus ancestrais
+
+#### Scenario: Texto extraído ausente não é gerado pela busca
+- **WHEN** uma notícia não possui texto extraído em cache e o rótulo e os resumos não correspondem à consulta
+- **THEN** o sistema NÃO DEVE extrair nem baixar o texto durante a busca e a notícia NÃO DEVE ser exibida por esse critério
+
+#### Scenario: Rótulo de agrupamento corresponde
+- **WHEN** a consulta corresponde ao rótulo de uma categoria, ano, mês ou tipo da árvore
+- **THEN** o agrupamento correspondente e seus descendentes DEVEM permanecer visíveis
+
+#### Scenario: Sem resultados
+- **WHEN** nenhum nó, folha, resumo ou texto em cache corresponde à consulta
+- **THEN** o sistema DEVE informar que não há resultados e NÃO DEVE exibir folhas não correspondentes
+
+#### Scenario: Esvaziar campo restaura a árvore completa
+- **WHEN** o filtro está aplicado e o usuário apaga todo o conteúdo do campo de busca
+- **THEN** a árvore completa DEVE ser restaurada, com os nós e a expansão anteriores à filtragem
+
+#### Scenario: Seleção preservada ou limpa
+- **WHEN** o filtro é aplicado e a notícia selecionada continua visível
+- **THEN** a seleção e a pré-visualização DEVEM ser preservadas; se ela ficar oculta, a seleção e a pré-visualização DEVEM ser limpas
+
+#### Scenario: Busca em segundo plano
+- **WHEN** a busca percorre os textos em cache de muitas notícias
+- **THEN** a leitura e o casamento DEVEM ocorrer fora da thread do Tk, a interface DEVE permanecer responsiva e um resultado de busca obsoleta NÃO DEVE sobrescrever o filtro mais recente
+
+#### Scenario: Atualização ou nova carga descarta filtro obsoleto
+- **WHEN** a árvore é remontada após atualização ou recarga de notícias enquanto uma busca está em andamento
+- **THEN** o resultado da busca anterior NÃO DEVE ser aplicado à nova árvore

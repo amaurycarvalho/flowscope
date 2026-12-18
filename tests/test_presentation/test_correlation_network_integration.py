@@ -140,6 +140,7 @@ class TestResolucaoEDespacho:
         host._correlation_network_panel = MagicMock()
         host._current_data = {"PETR4": {"daily_data": []}}
         host._ticker_list.get_tickers.return_value = ["PETR4"]
+        host._tickers_ativos.return_value = ["PETR4"]
         host._ticker_charts = set()
         host._update_especial = types.MethodType(
             ActionsMixin._update_especial, host

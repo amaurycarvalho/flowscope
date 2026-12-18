@@ -6,7 +6,9 @@ import platform
 import tkinter as tk
 from datetime import date, datetime, timezone
 from pathlib import Path
+from tkinter import messagebox
 
+from flowscope.application.fundamental.filtros import FiltroFundamental
 from flowscope.presentation.gui.app_about_actions import AboutActionsMixin
 from flowscope.presentation.gui.app_actions import ActionsMixin
 from flowscope.presentation.gui.app_constants import TITLE_PREFIX
@@ -112,18 +114,25 @@ def arquivo_watchlist_inicial(valor: object) -> Path | None:
     return None
 
 
+def nome_exibicao_watchlist(
+    watchlist_file: Path | None,
+    index_name: str | None,
+) -> str:
+    """Retorna o nome de exibição da lista atual da watchlist."""
+    if watchlist_file is not None:
+        return watchlist_file.name
+    if index_name is not None:
+        return index_name
+    return _WATCHLIST_PADRAO
+
+
 def compor_titulo(
     watchlist_file: Path | None,
     index_name: str | None,
     dirty: bool,
 ) -> str:
     """Compõe o título da janela com o nome do watchlist e o asterisco."""
-    if watchlist_file is not None:
-        nome = watchlist_file.name
-    elif index_name is not None:
-        nome = index_name
-    else:
-        nome = _WATCHLIST_PADRAO
+    nome = nome_exibicao_watchlist(watchlist_file, index_name)
     sufixo = "*" if dirty else ""
     return f"{TITLE_PREFIX} — {nome}{sufixo}"
 
@@ -135,6 +144,10 @@ class WatchlistTitleMixin:
     _watchlist_file: Path | None
     _watchlist_dirty: bool
     _index_name: str | None
+
+    def _watchlist_display_name(self: "WatchlistTitleMixin") -> str:
+        """Retorna o nome de exibição da lista atual para título e salvamento."""
+        return nome_exibicao_watchlist(self._watchlist_file, self._index_name)
 
     def _update_window_title(self: "WatchlistTitleMixin") -> None:
         """Aplica ao título o nome do watchlist e o marcador de alteração."""
@@ -167,6 +180,91 @@ class WatchlistTitleMixin:
         self._index_name = f"{index}.txt"
         self._update_window_title()
         self._controller.on_index_clicked(index)
+
+    def _tem_alteracoes_watchlist(self: "WatchlistTitleMixin") -> bool:
+        """Indica se há alterações aplicadas ou edição ainda não aplicada."""
+        if self._watchlist_dirty:
+            return True
+        lista = getattr(self, "_ticker_list", None)
+        return bool(lista and lista.tem_edicao_pendente())
+
+    def _on_new_watchlist(self: "WatchlistTitleMixin") -> None:
+        """Cria uma nova lista, confirmando o descarte de alterações pendentes."""
+        if self._tem_alteracoes_watchlist() and not messagebox.askyesno(
+            "Nova lista",
+            "A lista de tickers atual tem alterações não salvas. "
+            "Deseja descartá-las e criar uma nova lista?",
+            parent=self,
+        ):
+            return
+        self._ticker_list.iniciar_nova_lista()
+        self._watchlist_file = None
+        self._index_name = None
+        self._watchlist_dirty = False
+        self._prefs["last_ticker_file"] = None
+        save_preferences(self._prefs)
+        self._update_window_title()
+
+    def _on_watchlist_edit_mode_changed(
+        self: "WatchlistTitleMixin", editando: bool
+    ) -> None:
+        """Aplica ou remove a trava dos controles ao entrar/sair da edição."""
+        if editando:
+            self._aplicar_trava_edicao_watchlist()
+        else:
+            self._remover_trava_edicao_watchlist()
+
+    def _controles_trava_edicao(self: "WatchlistTitleMixin") -> list[tk.Widget]:
+        """Lista os controles bloqueados durante o modo de edição."""
+        controles: list[tk.Widget] = []
+        lista = getattr(self, "_ticker_list", None)
+        if lista is not None:
+            controles.extend(lista.edit_lock_buttons())
+        for nome in ("_today_button", "_load_button"):
+            controle = getattr(self, nome, None)
+            if controle is not None:
+                controles.append(controle)
+        return controles
+
+    def _aplicar_trava_edicao_watchlist(self: "WatchlistTitleMixin") -> None:
+        """Desabilita os controles externos mantendo o toggle de edição ativo."""
+        if getattr(self, "_edit_lock_active", False):
+            return
+        self._edit_lock_active = True
+        estados: dict[tk.Widget, str] = {}
+        for controle in self._controles_trava_edicao():
+            try:
+                estados[controle] = controle.cget("state")
+                controle.config(state=tk.DISABLED)
+            except tk.TclError:
+                pass
+        self._edit_lock_states = estados
+
+    def _remover_trava_edicao_watchlist(self: "WatchlistTitleMixin") -> None:
+        """Restaura os estados anteriores dos controles bloqueados na edição."""
+        if not getattr(self, "_edit_lock_active", False):
+            return
+        self._edit_lock_active = False
+        estados = getattr(self, "_edit_lock_states", None) or {}
+        self._edit_lock_states = {}
+        em_carga = getattr(self, "_button_states", None) or {}
+        for controle, estado in estados.items():
+            if controle in em_carga:
+                continue
+            try:
+                controle.config(state=estado)
+            except tk.TclError:
+                pass
+
+    def _reaplicar_trava_edicao_watchlist(self: "WatchlistTitleMixin") -> None:
+        """Reafirma o bloqueio de edição após a restauração de uma carga."""
+        if not getattr(self, "_edit_lock_active", False):
+            return
+        for controle in getattr(self, "_edit_lock_states", None) or {}:
+            try:
+                controle.config(state=tk.DISABLED)
+            except tk.TclError:
+                pass
 
 
 class FlowScopeGUI(WatchlistTitleMixin, WiringMixin, TabActionsMixin, TabsLayoutMixin, StatusMixin, StartupGateMixin, LayoutMixin, ActionsMixin, AboutActionsMixin, NoticiasActionsMixin, ResumosActionsMixin, CsvMixin, tk.Tk):
@@ -212,6 +310,7 @@ class FlowScopeGUI(WatchlistTitleMixin, WiringMixin, TabActionsMixin, TabsLayout
         self._all_tickers: list[str] = []
         self._fundamental_data: dict = {}
         self._performance_data: dict = {}
+        self._filtro_fundamental = FiltroFundamental()
         self._ticker_selecionado: str | None = None
         self._loading_after_id = None
         self._flash_after_id = None

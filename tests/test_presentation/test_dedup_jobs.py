@@ -18,9 +18,14 @@ class _CtxFake:
     def __init__(self) -> None:
         self.token = CancellationToken()
         self.progressos: list[dict] = []
+        self.erros: list[BaseException] = []
 
     def progress(self, **kwargs) -> None:
         self.progressos.append(kwargs)
+
+    def erro(self, excecao: BaseException, dados: object = None) -> None:
+        del dados
+        self.erros.append(excecao)
 
 
 class TestJobDocumentos:

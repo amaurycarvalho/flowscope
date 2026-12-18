@@ -34,15 +34,19 @@ O sistema DEVE limpar a mensagem da barra de status automaticamente após 2.5 se
 - **THEN** a mensagem "✓ Dados copiados" DEVE ser exibida por 2.5 segundos e depois reverter para "Pronto."
 
 ### Requirement: Contador de tickers
-O sistema DEVE exibir um contador de tickers ao lado da lista, atualizado automaticamente após carregar dados e após aplicar filtro.
+O sistema DEVE exibir um contador de tickers ao lado da lista, atualizado automaticamente após carregar dados e após aplicar ou limpar o filtro global da watchlist.
 
 #### Scenario: Contador após carregamento
 - **WHEN** 37 tickers são carregados
 - **THEN** o sistema DEVE exibir "Tickers (37)" no título da lista
 
 #### Scenario: Contador após filtro
-- **WHEN** o usuário filtra para 15 tickers de 37 totais
+- **WHEN** o filtro global de Fundamentos deixa 15 tickers ativos de 37 totais
 - **THEN** o sistema DEVE exibir "Exibindo 15 de 37 ativos"
+
+#### Scenario: Contador após limpar o filtro global
+- **WHEN** o filtro global é removido com 37 tickers na watchlist
+- **THEN** o sistema DEVE voltar a exibir "Tickers (37)"
 
 ### Requirement: Data carregada visível
 O sistema DEVE exibir a data de referência atualmente carregada em algum lugar da interface após o carregamento.
@@ -107,11 +111,15 @@ O sistema DEVE usar constantes de padding centralizadas (PAD_SMALL=4, PAD=8, PAD
 - **THEN** todos os valores de padx/pady DEVEM usar as constantes definidas
 
 ### Requirement: Mensagem de ausência de dados
-Quando o filtro eliminar todos os tickers, o gráfico DEVE exibir uma mensagem textual em vez de ficar vazio.
+Quando o filtro global eliminar todos os tickers ativos, as sub-abas com recorte por ticker DEVEM exibir uma mensagem textual de estado vazio em vez de gráfico ou tabela vazios, usando a mensagem específica de cada painel; a tabela de Fundamentos DEVE exibir `Nenhum ticker corresponde ao filtro.`.
 
 #### Scenario: Filtro sem resultados
-- **WHEN** o filtro remove todos os tickers
-- **THEN** o gráfico DEVE exibir a mensagem "Nenhum ticker corresponde ao filtro."
+- **WHEN** o filtro global remove todos os tickers ativos e a sub-aba Fundamentos é exibida
+- **THEN** a tabela DEVE exibir a mensagem "Nenhum ticker corresponde ao filtro."
+
+#### Scenario: Filtro global sem resultados em gráfico
+- **WHEN** o filtro global remove todos os tickers ativos e o usuário abre uma sub-aba com gráfico
+- **THEN** o gráfico DEVE exibir uma mensagem textual de estado vazio em vez de ficar em branco
 
 ### Requirement: Mensagens de erro amigáveis
 Erros durante carregamento DEVEM ser exibidos na barra de status com o ícone ⚠ e uma mensagem curta e legível, não o stack trace completo.
@@ -122,7 +130,7 @@ Erros durante carregamento DEVEM ser exibidos na barra de status com o ícone �
 
 ### Requirement: Título dinâmico da janela
 
-A janela DEVE exibir no título o nome do arquivo de watchlist atualmente aberto, no formato `FlowScopeBR v{versão} — <arquivo>[*]`, onde `<arquivo>` é o nome-base (sem path) do arquivo carregado ou salvo e `[*]` é um asterisco exibido quando o conteúdo do watchlist foi editado e ainda não foi salvo. Quando não houver arquivo associado, o sistema DEVE exibir `Nova lista.txt` no lugar de `<arquivo>`. Ao carregar ou salvar um arquivo, o título DEVE refletir o nome-base sem asterisco. Ao editar o conteúdo do watchlist (adicionar ou remover tickers), o asterisco DEVE ser exibido; mudanças de seleção ou de filtro NÃO DEVEM exibir o asterisco. Ao preencher a lista por um botão de índice (IBOV/IDIV/IFIX), o sistema DEVE exibir `<ÍNDICE>.txt` sem asterisco. Ao iniciar com um arquivo de watchlist guardado, o título DEVE exibir o nome-base correspondente.
+A janela DEVE exibir no título o nome do arquivo de watchlist atualmente aberto, no formato `FlowScopeBR v{versão} — <arquivo>[*]`, onde `<arquivo>` é o nome-base (sem path) do arquivo carregado ou salvo e `[*]` é um asterisco exibido quando o conteúdo do watchlist foi editado e ainda não foi salvo. Quando não houver arquivo associado, o sistema DEVE exibir `Nova lista.txt` no lugar de `<arquivo>`. Ao carregar ou salvar um arquivo, o título DEVE refletir o nome-base sem asterisco. Ao editar o conteúdo do watchlist (adicionar ou remover tickers), o asterisco DEVE ser exibido; mudanças de seleção ou de filtro NÃO DEVEM exibir o asterisco. Ao preencher a lista por um botão de índice (IBOV/IDIV/IFIX), o sistema DEVE exibir `<ÍNDICE>.txt` sem asterisco. Ao iniciar com um arquivo de watchlist guardado, o título DEVE exibir o nome-base correspondente. Ao acionar o botão "Novo", o título DEVE passar a exibir `Nova lista.txt` sem asterisco.
 
 #### Scenario: Título após carregamento
 
@@ -136,7 +144,7 @@ A janela DEVE exibir no título o nome do arquivo de watchlist atualmente aberto
 
 #### Scenario: Asterisco após editar o conteúdo
 
-- **WHEN** o usuário adiciona ou remove tickers do conteúdo do watchlist
+- **WHEN** o usuário adiciona ou remove tickers do conteúdo da watchlist
 - **THEN** o título DEVE exibir o asterisco ao lado do nome do arquivo
 
 #### Scenario: Seleção não marca alteração
@@ -158,6 +166,11 @@ A janela DEVE exibir no título o nome do arquivo de watchlist atualmente aberto
 
 - **WHEN** a aplicação inicia e há o arquivo `/home/user/dados/petr4.txt` guardado
 - **THEN** o título DEVE exibir `FlowScopeBR v{versão} — petr4.txt`
+
+#### Scenario: Título após criar nova lista
+
+- **WHEN** o usuário clica no botão "Novo" e cria uma nova lista
+- **THEN** o título DEVE ser `FlowScopeBR v{versão} — Nova lista.txt`, sem asterisco
 
 ### Requirement: Indicador de processamento animado
 Durante o carregamento, a barra de status DEVE mostrar uma animação de pontos usando `after()`.
@@ -236,13 +249,6 @@ Após copiar dados ou gráfico, o sistema DEVE mostrar "✓ Dados copiados" ou "
 #### Scenario: Cópia confirmada
 - **WHEN** o usuário copia dados com sucesso
 - **THEN** a mensagem "✓ Dados copiados" DEVE aparecer por 2.5s
-
-### Requirement: Double-click na lista de tickers
-Ao dar duplo clique em um ticker na lista, o sistema DEVE aplicar o filtro para mostrar apenas aquele ticker.
-
-#### Scenario: Duplo clique filtra
-- **WHEN** o usuário dá duplo clique em "PETR4"
-- **THEN** o filtro DEVE ser aplicado para mostrar apenas PETR4
 
 ### Requirement: Ciclo de vida dos tooltips
 Um tooltip DEVE manter no máximo uma janela viva por instância. Ao exibir uma dica, qualquer janela anterior da mesma instância DEVE ser destruída antes de a nova ser criada; ao agendar a exibição, um agendamento pendente anterior DEVE ser cancelado, de modo que exista no máximo um agendamento pendente. Nenhuma janela de tooltip DEVE permanecer visível após o ponteiro sair do widget associado nem após um clique no widget, mesmo que eventos de entrada se repitam sem uma saída intermediária.

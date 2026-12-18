@@ -30,19 +30,24 @@ Na aba **Análise Geral**, você acompanha a sua lista de ativos (watchlist) em 
 
 ### Análise de um ativo
 
-Na aba **Análise do Ticker**, você aprofunda um ativo específico:
+Na aba **Análise do Ticker**, você aprofunda um ativo específico. A primeira sub-aba, **Evolução**, reúne os painéis de evolução temporal:
 
-- **Evolução dos Fundamentos:** gráficos da evolução de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
-- **Evolução da Dominância:** histórico de quem dominou cada pregão.
+- **Fundamentos:** gráficos da evolução de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
+- **Dominância:** histórico de quem dominou cada pregão.
 - **Amplitude de Preço:** mostra se o preço só oscilou ou se houve um movimento direcional convincente.
 - **Fluxo Financeiro:** indica se o movimento foi sustentado por volume financeiro.
+
+Em seguida vêm:
+
 - **Documentos:** árvore com **Guidance** (distribuição de proventos), **Documentos** (avisos, informes mensais e documentos relevantes) e **Direitos e obrigações** (títulos de renda fixa), com pré-visualização e resumos por IA.
+- **Mapa Mental:** mapa de conhecimento investigativo do ticker, com agrupamentos, relações, evidências e classificações, gerado sob demanda com IA, salvo em cache e copiável em Markdown.
 
 ### Outros recursos
 
 - **Feriados:** calendário anual de feriados que não são dias úteis na B3, obtido da ANBIMA e consultável sem internet a partir do cache local.
 - **Chat AI (opcional):** conversa em linguagem natural sobre os dados já carregados (fundamentos, documentos, notícias e orientações), mostrando as fontes consultadas e sem baixar ou processar documentos durante a conversa.
 - **Resumos com IA (opcional):** gera resumos curtos e longos de documentos e notícias, com cache para reaproveitamento.
+- **Atualizar tudo:** abre um diálogo para escolher quais etapas executar em lote — Documentos, Notícias, Resumos e Mapas mentais —, com defaults leves, etapas de IA desabilitadas sem provedor, execução na ordem exibida, cancelamento entre etapas e recarga dos painéis afetados.
 - **Atualização em segundo plano:** carregamentos longos mostram progresso e podem ser cancelados; o que já foi baixado é preservado no cache.
 - **Uso offline:** os painéis leem primeiro o cache local; a rede só é acessada nas ações de atualização.
 - **Automação e integração:** exportação de dados em CSV/JSON pela interface ou CLI, comandos headless para agendar atualizações e servidor MCP local (stdio) para chats e modelos externos.

@@ -37,6 +37,7 @@ from flowscope.application.renda_fixa import (
 from flowscope.domain.documents import CatalogoTicker, DocumentoArquivo
 from flowscope.domain.llm import LLMPort
 from flowscope.domain.renda_fixa import ArvoreTitulos
+from flowscope.presentation.gui.charts.busca_arvore_mixin import BuscaArvoreMixin
 from flowscope.presentation.gui.charts.document_flow_mixin import (
     CARREGANDO,
     GERANDO_RESUMO,
@@ -63,7 +64,10 @@ __all__ = ["CARREGANDO", "GERANDO_RESUMO", "DocumentTreePanel"]
 
 
 class DocumentTreePanel(
-    DocumentFlowMixin, DocumentTitulosMixin, DocumentPanelBuildMixin
+    BuscaArvoreMixin,
+    DocumentFlowMixin,
+    DocumentTitulosMixin,
+    DocumentPanelBuildMixin,
 ):
     """Árvore de documentos em cache com pré-visualização e resumo sob demanda."""
 
@@ -90,6 +94,7 @@ class DocumentTreePanel(
         model_changed_callback: Callable[[], None] | None = None,
         resumir_callback: Callable[[], None] | None = None,
         resumir_ativo_callback: Callable[[], bool] | None = None,
+        icon_loader: Callable[[str], object] | None = None,
         debounce_ms: int = 150,
         senha_max_tentativas: int = MAX_TENTATIVAS_SENHA,
     ) -> None:
@@ -118,6 +123,7 @@ class DocumentTreePanel(
         self._model_changed_callback = model_changed_callback
         self._resumir_callback = resumir_callback
         self._resumir_ativo_callback = resumir_ativo_callback
+        self._icon_loader = icon_loader
         self._debounce_ms = debounce_ms
         self._senha_interativa = True
         self._senha_max_tentativas = senha_max_tentativas
@@ -240,10 +246,6 @@ class DocumentTreePanel(
         """Retorna o conteúdo atual do campo de pré-visualização."""
         return self._preview.get("1.0", "end-1c")
 
-    def refresh_open_button(self: "DocumentTreePanel") -> None:
-        """Reavalia o estado do botão "Abrir documento" conforme a seleção."""
-        self._atualizar_botao_abrir()
-
     def persistir_no_lote(self: "DocumentTreePanel") -> bool:
         """Grava cada resumo na thread de trabalho, à prova de interrupção."""
         return True
@@ -273,6 +275,7 @@ class DocumentTreePanel(
 
     def _limpar_nos(self: "DocumentTreePanel") -> None:
         """Esvazia a árvore e os mapas de nós, sem tocar na pré-visualização."""
+        self.reiniciar_busca_arvore()
         self._req_id += 1
         self._view.limpar()
         self._catalogo_atual = None
@@ -376,27 +379,6 @@ class DocumentTreePanel(
         selecionado = self._arquivo_selecionado()
         if selecionado is not None and selecionado.caminho == arquivo.caminho:
             self._agendar_preview(arquivo)
-
-    def abrir_habilitado(self: "DocumentTreePanel") -> bool:
-        """Indica se o botão "Abrir documento" deve estar habilitado.
-
-        Decisão pura, sem tocar em widgets: verificável sem ``DISPLAY``.
-        """
-        return self._arquivo_selecionado() is not None
-
-    def _atualizar_botao_abrir(self: "DocumentTreePanel") -> None:
-        """Habilita o botão "Abrir documento" somente com arquivo selecionado."""
-        self._open_btn.config(
-            state=tk.NORMAL if self.abrir_habilitado() else tk.DISABLED
-        )
-
-    def _no_selecionado(self: "DocumentTreePanel") -> str | None:
-        """Retorna o iid do nó selecionado, ou ``None``."""
-        return self._view.selecionado()
-
-    def _arquivo_selecionado(self: "DocumentTreePanel") -> DocumentoArquivo | None:
-        """Retorna o arquivo do nó selecionado, ou ``None`` para pastas."""
-        return self._view.arquivo_selecionado()
 
     def _on_double_click(
         self: "DocumentTreePanel", event: tk.Event | None = None

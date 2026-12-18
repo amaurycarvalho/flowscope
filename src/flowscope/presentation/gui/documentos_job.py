@@ -60,6 +60,7 @@ def executar_documentos(
         logger.warning(
             "Falha na aquisição de documentos de %s", ticker, exc_info=True
         )
+        resultado = ResultadoAquisicao(falhas=1)
     if deduplicar is None:
         return resultado
     try:

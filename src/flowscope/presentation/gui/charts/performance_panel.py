@@ -2,7 +2,8 @@
 
 A figura pura (:class:`PerformanceFigure`) desenha as barras de excesso de
 retorno em pontos percentuais e é testável sem ``DISPLAY``. A casca Tk
-(:class:`PerformancePanel`) adiciona o combobox de benchmark e a ``ToolbarBR``.
+(:class:`PerformancePanel`) adiciona os comboboxes de benchmark e de filtro de
+exibição e a ``ToolbarBR``.
 """
 
 import logging
@@ -20,6 +21,13 @@ from flowscope.presentation.gui.charts.empty_state import (
     create_empty,
     hide_empty,
     show_empty,
+)
+from flowscope.presentation.gui.charts.line_filter import (
+    FILTRO_TODOS,
+    OPCOES_FILTRO,
+    filtrar_por_linha,
+    mensagem_vazio_filtro,
+    normalizar_filtro,
 )
 from flowscope.presentation.gui.charts.toolbar import ToolbarBR
 
@@ -52,6 +60,7 @@ class PerformanceFigure:
         self._empty_label.set_wrap(True)
         self._dados: dict = {}
         self._benchmark: str | None = None
+        self._filtro = FILTRO_TODOS
         self._hover: list[dict] = []
         self._bars: list[Rectangle] = []
         self._annot = self._criar_anotacao()
@@ -67,6 +76,7 @@ class PerformanceFigure:
         """Atualiza a figura a partir do payload de performance."""
         self._dados = dict(dados or {})
         self._benchmark = benchmark or self._default()
+        self._filtro = normalizar_filtro(getattr(self, "_filtro", FILTRO_TODOS))
         self._render_benchmark(self._benchmark)
 
     def _default(self: "PerformanceFigure") -> str | None:
@@ -86,17 +96,48 @@ class PerformanceFigure:
         """Retorna o benchmark atualmente exibido."""
         return self._benchmark
 
+    def set_filtro(self: "PerformanceFigure", filtro: str) -> None:
+        """Aplica o filtro de exibição e redesenha o benchmark atual."""
+        self._filtro = normalizar_filtro(filtro)
+        if self._dados:
+            self._render_benchmark(self._benchmark)
+
     def _render_benchmark(self: "PerformanceFigure", benchmark: str | None) -> None:
         """Desenha as barras do benchmark ou o estado vazio correspondente."""
         resultado = self._resultado(benchmark)
         if resultado is None or not resultado.get("index_available", True):
             self._show_empty(self._mensagem(resultado))
             return
+        self._render_resultado(benchmark, resultado)
+
+    def _render_resultado(
+        self: "PerformanceFigure",
+        benchmark: str | None,
+        resultado: dict,
+    ) -> None:
+        """Valida, filtra e desenha os tickers de um benchmark disponível."""
         tickers = resultado.get("tickers", [])
         if not tickers:
             self._show_empty(MENSAGEM_SEM_ELEGIVEIS)
             return
-        self._draw_bars(benchmark, tickers)
+        itens = [item for item in tickers if isinstance(item, Mapping)]
+        if not itens:
+            logger.warning(
+                "Performance %s: entradas de ticker inválidas no resultado",
+                benchmark,
+            )
+            self._show_empty(MENSAGEM_SEM_ELEGIVEIS)
+            return
+        valores = [_excesso_seguro(item) for item in itens]
+        visiveis = filtrar_por_linha(itens, valores, self._filtro)
+        if not visiveis:
+            self._show_empty(mensagem_vazio_filtro(self._filtro))
+            return
+        self._draw_bars(
+            benchmark,
+            [item for item, _ in visiveis],
+            [valor for _, valor in visiveis],
+        )
 
     def _resultado(self: "PerformanceFigure", benchmark: str | None) -> dict | None:
         """Retorna o resultado serializado de um benchmark."""
@@ -115,21 +156,15 @@ class PerformanceFigure:
         return MENSAGEM_BENCHMARK_INDISPONIVEL
 
     def _draw_bars(
-        self: "PerformanceFigure", benchmark: str | None, tickers: list
+        self: "PerformanceFigure",
+        benchmark: str | None,
+        itens: list[Mapping],
+        valores: list[float],
     ) -> None:
         """Desenha as barras a partir de zero e guarda o estado de hover."""
-        itens = [item for item in tickers if isinstance(item, Mapping)]
-        if not itens:
-            logger.warning(
-                "Performance %s: entradas de ticker inválidas no resultado",
-                benchmark,
-            )
-            self._show_empty(MENSAGEM_SEM_ELEGIVEIS)
-            return
         hide_empty(self._empty_label)
         self._ax.clear()
         self._ax.set_axis_on()
-        valores = [_excesso_seguro(item) for item in itens]
         posicoes = list(range(len(itens)))
         cores = ["#2e7d32" if valor >= 0 else "#c62828" for valor in valores]
         self._bars = list(self._ax.bar(posicoes, valores, color=cores))
@@ -249,6 +284,14 @@ class PerformancePanel(PerformanceFigure):
         )
         self._combo.pack(side=tk.LEFT, padx=6)
         self._combo.bind("<<ComboboxSelected>>", self._on_benchmark_changed)
+        tk.Label(controles, text="Exibir:").pack(side=tk.LEFT, padx=(12, 0))
+        self._filtro_var = tk.StringVar(value=self._filtro)
+        self._filtro_combo = ttk.Combobox(
+            controles, textvariable=self._filtro_var,
+            values=list(OPCOES_FILTRO), state="disabled", width=16,
+        )
+        self._filtro_combo.pack(side=tk.LEFT, padx=6)
+        self._filtro_combo.bind("<<ComboboxSelected>>", self._on_filtro_changed)
         self._canvas = FigureCanvasTkAgg(self._figure, master=self.frame)
         self._canvas.get_tk_widget().pack(fill="both", expand=True)
         self._toolbar = ToolbarBR(
@@ -261,9 +304,10 @@ class PerformancePanel(PerformanceFigure):
         dados: Mapping[str, object],
         benchmark: str | None = None,
     ) -> None:
-        """Atualiza o combobox e a figura a partir do payload."""
+        """Atualiza os comboboxes e a figura a partir do payload."""
         dados = dados or {}
         self._aplicar_combobox(dados)
+        self._aplicar_combobox_filtro(dados)
         selecionado = self._benchmark_var.get() or None
         super().update(dados, benchmark=benchmark or selecionado)
 
@@ -284,9 +328,22 @@ class PerformancePanel(PerformanceFigure):
             escolhido = opcoes[0]
         self._benchmark_var.set(escolhido or "")
 
+    def _aplicar_combobox_filtro(self: "PerformancePanel", dados: Mapping) -> None:
+        """Configura o combobox de filtro e preserva a seleção válida."""
+        self._filtro_combo["values"] = list(OPCOES_FILTRO)
+        ativo = bool(dados.get("benchmarks"))
+        self._filtro_combo["state"] = "readonly" if ativo else "disabled"
+        self._filtro = normalizar_filtro(self._filtro_var.get())
+        self._filtro_var.set(self._filtro)
+
     def _on_benchmark_changed(self: "PerformancePanel", event: object = None) -> None:
         """Redesenha a figura ao trocar o benchmark."""
         self._benchmark = self._benchmark_var.get() or None
+        self._render_benchmark(self._benchmark)
+
+    def _on_filtro_changed(self: "PerformancePanel", event: object = None) -> None:
+        """Redesenha a figura ao trocar o filtro de exibição."""
+        self._filtro = normalizar_filtro(self._filtro_var.get())
         self._render_benchmark(self._benchmark)
 
     def _draw(self: "PerformancePanel") -> None:

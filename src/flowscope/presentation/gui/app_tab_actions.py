@@ -13,6 +13,7 @@ from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
     CHAT_AI_TAB,
     FERIADOS_TAB,
+    resolve_ticker_subtab,
 )
 from flowscope.presentation.gui.llm.config_dialog import LLMConfigDialog
 
@@ -31,7 +32,7 @@ class TabActionsMixin:
             if main_tab == "Análise Geral":
                 sub_tab = self._general_notebook.tab(self._general_notebook.select(), "text")
             else:
-                sub_tab = self._ticker_notebook.tab(self._ticker_notebook.select(), "text")
+                sub_tab = resolve_ticker_subtab(self)
             return main_tab, sub_tab
         except tk.TclError:
             return None
@@ -116,8 +117,11 @@ class TabActionsMixin:
             return
         em_documentos = (main_tab, sub_tab) == ("Análise do Ticker", "Documentos")
         em_noticias = (main_tab, sub_tab) == ("Análise Geral", "Notícias")
+        em_mapa = (main_tab, sub_tab) == ("Análise do Ticker", "Mapa Mental")
         em_chat = main_tab == CHAT_AI_TAB
-        if em_documentos or em_noticias or em_chat or getattr(self, "_current_data", None):
+        if em_mapa:
+            botao.config(state=tk.DISABLED)
+        elif em_documentos or em_noticias or em_chat or getattr(self, "_current_data", None):
             botao.config(state=tk.NORMAL)
         else:
             botao.config(state=tk.DISABLED)
@@ -145,6 +149,7 @@ class TabActionsMixin:
         return chart in (
             getattr(self, "_fundamental_evolution_panel", None),
             getattr(self, "_documents_panel", None),
+            getattr(self, "_mapa_mental_panel", None),
             getattr(self, "_noticias_panel", None),
             getattr(self, "_performance_panel", None),
         )
@@ -165,6 +170,9 @@ class TabActionsMixin:
         """Atualiza o ticker apresentado nas sub-abas da Análise do Ticker."""
         if ticker:
             self._ticker_selecionado = ticker
+            painel = getattr(self, "_mapa_mental_panel", None)
+            if painel is not None:
+                painel.carregar(ticker)
 
     def _abrir_config_llm(self: "TabActionsMixin") -> None:
         """Abre o diálogo de configuração de LLM, reavaliando ao salvar."""
@@ -189,10 +197,18 @@ class TabActionsMixin:
                 reabilitar()
             else:
                 painel.refresh_resumir_button()
+        painel_mapa = getattr(self, "_mapa_mental_panel", None)
+        if painel_mapa is not None:
+            painel_mapa.refresh_button_state()
 
     def _recarregar_seletores_modelo(self: "TabActionsMixin") -> None:
         """Recarrega o combobox de modelo ativo de cada painel."""
-        for nome in ("_chat_panel", "_documents_panel", "_noticias_panel"):
+        for nome in (
+            "_chat_panel",
+            "_documents_panel",
+            "_mapa_mental_panel",
+            "_noticias_panel",
+        ):
             painel = getattr(self, nome, None)
             seletor = getattr(painel, "_model_selector", None)
             if seletor is not None:
@@ -205,15 +221,11 @@ class TabActionsMixin:
             painel.avaliar_estado()
 
     def _on_fundamental_row_activated(self: "TabActionsMixin", ticker: str) -> None:
-        """Ativa a sub-aba de evolução dos fundamentos para o ticker."""
+        """Abre a Análise do Ticker mantendo a sub-aba nela ativa."""
         if not ticker:
             return
         self._ticker_selecionado = ticker
-        if self._select_tab(self._main_notebook, "Análise do Ticker"):
-            self._select_tab(self._ticker_notebook, "Evolução dos Fundamentos")
-
-    def _on_ticker_edit(self: "TabActionsMixin") -> None:
-        self._controller.on_ticker_edit()
+        self._select_tab(self._main_notebook, "Análise do Ticker")
 
     def _show_summary(self: "TabActionsMixin", main_tab: str, sub_tab: str,
                       expected_main: str, expected_sub: str,
@@ -255,16 +267,15 @@ class TabActionsMixin:
     def _update_ticker_counter(self: "TabActionsMixin") -> None:
         all_listbox = self._ticker_list.get_all_listbox_tickers()
         n_total = len(all_listbox)
-        if not self._current_data:
-            if n_total > 0:
-                self._ticker_list.set_counter(f"Tickers ({n_total})")
+        filtro = getattr(self, "_filtro_fundamental", None)
+        if filtro is not None and not filtro.vazio:
+            calcular = getattr(self, "_tickers_ativos", None)
+            ativos = calcular() if callable(calcular) else []
+            self._ticker_list.set_counter(
+                f"Exibindo {len(ativos)} de {n_total} ativos"
+            )
             return
-        filtered = self._ticker_list.get_tickers()
-        active = [t for t in filtered if t in self._current_data]
-        n_filtered = len(active)
-        if n_filtered < n_total and n_total > 0:
-            self._ticker_list.set_counter(f"Exibindo {n_filtered} de {n_total} ativos")
-        elif n_total > 0:
+        if n_total > 0:
             self._ticker_list.set_counter(f"Tickers ({n_total})")
 
     def _format_selected_indicators(

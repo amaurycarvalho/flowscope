@@ -146,6 +146,15 @@ _RAMOS_CANONICOS = (
             "/performance/benchmarks/<benchmark>/tickers/<ticker>"
         ),
     ),
+    (
+        "/mapa-mental",
+        (
+            "/mapa-mental/<ticker>/meta, /mapa-mental/<ticker>/indice, "
+            "/mapa-mental/<ticker>/grupos/<grupo>/elementos/<id>/{conteudo,"
+            "premissas,evidencias,relacoes}, /mapa-mental/<ticker>/relacoes/<id>, "
+            "/mapa-mental/<ticker>/questoes-em-aberto/<q>"
+        ),
+    ),
 )
 
 #: Descrição da árvore e das operações de navegação.
@@ -194,6 +203,7 @@ _RAMOS_CHAVES = {
     "indicadores": "/flowscope/indicadores",
     "grupos_noticias": "/noticias/grupos",
     "benchmarks_performance": "/performance/benchmarks",
+    "mapas_mentais": "/mapa-mental",
 }
 
 
@@ -260,6 +270,7 @@ def _metadados(arvore: ArvoreConhecimento) -> list[str]:
             and no.metadado != no.nome
             and len(no.metadado) <= TETO_METADADO
             and not no.caminho.startswith("/documentos/")
+            and not no.caminho.startswith("/mapa-mental")
         ):
             linhas.append(f"- {no.caminho}: {no.metadado}")
     return linhas
@@ -295,6 +306,7 @@ _RAIZES_DESCRICAO = (
     "/direitos-obrigacoes",
     "/noticias",
     "/performance",
+    "/mapa-mental",
 )
 
 
@@ -365,6 +377,14 @@ def _playbook(arvore: ArvoreConhecimento) -> str:
             "- Desempenho relativo ao índice -> navegue "
             "/performance/benchmarks/<benchmark>/resumo e as folhas "
             "/performance/benchmarks/<benchmark>/tickers/<ticker>"
+        )
+    if arvore.existe("/mapa-mental"):
+        linhas.append(
+            "- Conhecimento consolidado/riscos/oportunidades/relações de um "
+            "ticker -> comece em /mapa-mental/<ticker>/indice e navegue os "
+            "grupos/elementos; Preserve a classificação (fato, declaração, "
+            "interpretação, inferência, hipótese) e a evidência de cada item, "
+            "sem tratar inferência ou hipótese como fato"
         )
     return "\n".join(linhas) if len(linhas) > 1 else ""
 

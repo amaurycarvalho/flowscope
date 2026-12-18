@@ -18,6 +18,10 @@ from flowscope.application.performance.classificacao import (
     classificar_elegiveis,
     tickers_para_benchmark,
 )
+from flowscope.application.performance.filtragem import (
+    filtrar_payload,
+    filtrar_payload_por_tickers,
+)
 from flowscope.application.performance.modelos import (
     BASE_PRECO,
     BASE_TOTAL,
@@ -78,6 +82,8 @@ __all__ = [
     "classificar_elegiveis",
     "derivar_data_ex",
     "detectar_evento_societario",
+    "filtrar_payload",
+    "filtrar_payload_por_tickers",
     "gravar_cache",
     "ler_cache",
     "montar_payload",

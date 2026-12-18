@@ -13,6 +13,7 @@ from tkinter import filedialog
 from PIL import Image, ImageTk
 
 from flowscope.presentation.gui.widgets.ticker_list_utils import (
+    listas_diferentes,
     load_tickers,
     normalize_tickers,
     save_tickers,
@@ -46,6 +47,10 @@ class TickerList:
         on_data_needed: Callable | None = None,
         on_file_changed: Callable | None = None,
         on_content_changed: Callable | None = None,
+        on_filter_fundamentos: Callable | None = None,
+        on_new: Callable | None = None,
+        current_file_name: Callable[[], str | None] | None = None,
+        on_edit_mode_changed: Callable[[bool], None] | None = None,
     ) -> None:
         """Inicializa a lista de tickers com seus botões e modos de exibição.
 
@@ -60,6 +65,10 @@ class TickerList:
         self._callbacks["on_data_needed"] = on_data_needed
         self._callbacks["on_file_changed"] = on_file_changed
         self._callbacks["on_content_changed"] = on_content_changed
+        self._callbacks["on_filter_fundamentos"] = on_filter_fundamentos
+        self._callbacks["on_new"] = on_new
+        self._callbacks["current_file_name"] = current_file_name
+        self._callbacks["on_edit_mode_changed"] = on_edit_mode_changed
         self._callbacks["on_index_click"] = on_index_click or {}
         self._initialdir = initialdir
         self._view_mode = True
@@ -67,8 +76,7 @@ class TickerList:
         self._action_buttons: list[tk.Button] = []
 
         self._view_tickers_snapshot: list[str] = []
-        self._view_selection_snapshot: set[str] = set()
-        self._suppress_change = False
+        self._filter_active = False
 
         self._btn_frame = tk.Frame(self.frame)
         self._btn_frame.pack(fill=tk.X, pady=(0, 2))
@@ -81,12 +89,19 @@ class TickerList:
         self._set_view_mode(True)
 
     def _build_toolbar(self: "TickerList", on_index_click: dict | None) -> None:
-        """Constrói a barra de botões de arquivo, edição e seleção.
+        """Constrói a barra de botões de arquivo, edição e índice.
 
         Empilha à esquerda os botões de carregar, salvar, alternar modo,
-        selecionar todos, desmarcar todos e os botões de índice opcionais.
+        filtrar fundamentos e os botões de índice opcionais.
         """
         btn_frame = self._btn_frame
+
+        self._btn_new = tk.Button(
+            btn_frame, image=self._load_icon("document-new.png"),
+            command=self._new, cursor="hand2", padx=0,
+        )
+        self._btn_new.pack(side=tk.LEFT, padx=2)
+        ToolTip(self._btn_new, "Criar nova lista de tickers")
 
         self._btn_load = tk.Button(
             btn_frame, image=self._load_icon("document-open.png"),
@@ -105,20 +120,17 @@ class TickerList:
         self._toolbar_separator()
         self._build_edit_toggle(btn_frame)
 
-        self._btn_all = tk.Button(
-            btn_frame, image=self._load_icon("edit-select-all.png"),
-            command=self._select_all_listbox, cursor="hand2", padx=0,
+        self._btn_filter = tk.Button(
+            btn_frame, image=self._load_icon("filter-clear.png"),
+            command=self._open_fundamental_filter, cursor="hand2", padx=0,
         )
-        self._btn_all.pack(side=tk.LEFT, padx=2)
-        ToolTip(self._btn_all, "Selecionar Todos")
-
-        self._btn_none = tk.Button(
-            btn_frame, image=self._load_icon("edit-unselect-all.png"),
-            command=self._deselect_all_listbox, cursor="hand2", padx=0,
+        self._btn_filter.pack(side=tk.LEFT, padx=2)
+        ToolTip(
+            self._btn_filter,
+            "Filtrar Fundamentos: definir regras sobre as colunas de Fundamentos",
         )
-        self._btn_none.pack(side=tk.LEFT, padx=2)
-        ToolTip(self._btn_none, "Desmarcar Todos")
 
+        self._action_sep = self._toolbar_separator()
         self._sep = self._toolbar_separator()
 
         self._index_buttons: list[tk.Button] = []
@@ -177,7 +189,7 @@ class TickerList:
         icon: str | None = None,
         tooltip: str | None = None,
     ) -> tk.Button:
-        """Adiciona um botão de ação ao grupo de seleção, após "Desmarcar Todos"."""
+        """Adiciona um botão de ação ao grupo da watchlist, antes do separador."""
         opcoes: dict = {"command": command, "cursor": "hand2"}
         if icon:
             opcoes["image"] = self._load_icon(icon)
@@ -196,12 +208,14 @@ class TickerList:
     ) -> None:
         """Exibe ou oculta um botão de ação da barra de ferramentas."""
         if visible:
-            button.pack(side=tk.LEFT, padx=2, before=self._sep)
+            if button.winfo_manager() != "pack":
+                button.pack(side=tk.LEFT, padx=2, before=self._sep)
+            self._repack_action_buttons()
         else:
             button.pack_forget()
 
     def _repack_action_buttons(self: "TickerList") -> None:
-        """Reposiciona os botões de ação visíveis após o grupo de seleção."""
+        """Reposiciona os botões de ação visíveis antes do separador."""
         for btn in self._action_buttons:
             if btn.winfo_manager() == "pack":
                 btn.pack_forget()
@@ -246,16 +260,14 @@ class TickerList:
         self._context_menu.add_command(label="Limpar seleção", command=self._clear_selection)
 
     def _bind_events(self: "TickerList") -> None:
-        """Vincula os eventos de texto e de seleção da listbox.
+        """Vincula os eventos de texto da lista.
 
-        Registra os tratadores de clique duplo, menu de contexto, seleção
-        total e mudança de seleção nos respectivos widgets.
+        Registra os tratadores de menu de contexto e seleção total no campo
+        de edição; a seleção visual da listbox não dispara filtro.
         """
-        self._text.bind("<Double-Button-1>", self._on_double_click)
         self._text.bind("<Button-3>", self._show_context_menu)
         self._text.bind("<Control-a>", self._on_select_all)
         self._text.bind("<Control-A>", self._on_select_all)
-        self._listbox.bind("<<ListboxSelect>>", self._on_listbox_select)
 
     def _load_icon(self: "TickerList", filename: str, size: tuple = (20, 20)) -> ImageTk.PhotoImage:
         """Carrega um ícone do recurso e o mantém referenciado para o Tk.
@@ -275,30 +287,35 @@ class TickerList:
         Exibe apenas o widget correspondente ao modo ativo e sincroniza a
         variável do botão de alternância com o estado atual.
         """
+        anterior = self._view_mode
         self._view_mode = enable
         if enable:
             self._text.pack_forget()
             self._text_scrollbar.pack_forget()
             self._listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             self._listbox_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-            self._btn_all.pack(side=tk.LEFT, padx=2, before=self._sep)
-            self._btn_none.pack(side=tk.LEFT, padx=2, before=self._sep)
             self._repack_action_buttons()
             self._edit_toggle_var.set(0)
         else:
             self._listbox.pack_forget()
             self._listbox_scrollbar.pack_forget()
-            self._btn_all.pack_forget()
-            self._btn_none.pack_forget()
             self._text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             self._text_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
             self._edit_toggle_var.set(1)
+        if anterior != enable:
+            self._notificar_modo_edicao(not enable)
+
+    def _notificar_modo_edicao(self: "TickerList", ativo: bool) -> None:
+        """Notifica o app sobre transições de entrada/saída do modo de edição."""
+        callback = self._callbacks.get("on_edit_mode_changed")
+        if callback:
+            callback(ativo)
 
     def _on_mode_toggle(self: "TickerList") -> None:
         """Lida com a alternância do modo de edição da lista de tickers.
 
         Ao entrar no modo de edição salva um retrato da listbox; ao sair,
-        restaura a listbox a partir das edições e notifica a seleção.
+        restaura a listbox a partir das edições, sem preservar seleção.
         """
         edit_mode = bool(self._edit_toggle_var.get())
         if edit_mode:
@@ -307,44 +324,58 @@ class TickerList:
         else:
             self._set_view_mode(True)
             self._restore_from_snapshot_edit()
-            self._on_listbox_select()
+
+    def em_modo_edicao(self: "TickerList") -> bool:
+        """Indica se a watchlist está no modo de edição."""
+        return not self._view_mode
+
+    def tem_edicao_pendente(self: "TickerList") -> bool:
+        """Indica se o conteúdo atual difere do snapshot da lista."""
+        atuais = (
+            self.get_all_listbox_tickers()
+            if self._view_mode
+            else self._get_text_tickers()
+        )
+        return listas_diferentes(atuais, self._view_tickers_snapshot)
+
+    def iniciar_nova_lista(self: "TickerList") -> None:
+        """Limpa a lista e abre o editor focado para uma nova lista."""
+        self._listbox.delete(0, tk.END)
+        self._text.delete("1.0", tk.END)
+        self._view_tickers_snapshot = []
+        self._set_view_mode(False)
+        self._text.focus_set()
+        self._text.mark_set(tk.INSERT, "1.0")
+        self._text.see("1.0")
 
     def _save_snapshot(self: "TickerList") -> None:
-        """Salva o estado atual da listbox antes de entrar no modo de edição.
+        """Salva a lista atual da listbox antes de entrar no modo de edição.
 
-        Armazena a lista de tickers e a seleção corrente e preenche o
-        campo de texto com o conteúdo para edição pelo usuário.
+        Armazena apenas os tickers e preenche o campo de texto com o
+        conteúdo para edição pelo usuário.
         """
-        self._view_tickers_snapshot = [self._listbox.get(i) for i in range(self._listbox.size())]
-        self._view_selection_snapshot = {
-            self._listbox.get(i) for i in self._listbox.curselection()
-        }
+        self._view_tickers_snapshot = [
+            self._listbox.get(i) for i in range(self._listbox.size())
+        ]
         self._text.delete("1.0", tk.END)
         self._text.insert("1.0", "\n".join(self._view_tickers_snapshot))
 
     def _restore_from_snapshot_edit(self: "TickerList") -> None:
         """Restaura a listbox a partir das edições feitas no modo de texto.
 
-        Recalcula a seleção preservando os itens ainda presentes e somando
-        os novos tickers, disparando ``on_data_needed`` se houver mudança.
+        Substitui o conteúdo da listbox pela lista lida e dispara
+        ``on_data_needed`` e ``on_content_changed`` apenas se ela mudou.
         """
         text_tickers = self._get_text_tickers()
         old_set = set(self._view_tickers_snapshot)
         new_set = set(text_tickers)
-        preserved = self._view_selection_snapshot & new_set
-        added = new_set - old_set
-        new_selection = preserved | added
 
         self._listbox.delete(0, tk.END)
         for t in text_tickers:
             self._listbox.insert(tk.END, t)
-        for i, t in enumerate(text_tickers):
-            if t in new_selection:
-                self._listbox.selection_set(i)
 
         if new_set != old_set:
             self._view_tickers_snapshot = list(text_tickers)
-            self._view_selection_snapshot = new_selection
             on_data_needed = self._callbacks.get("on_data_needed")
             if on_data_needed:
                 on_data_needed()
@@ -366,59 +397,47 @@ class TickerList:
         self._counter_label.config(text=text)
 
     def set_tickers(self: "TickerList", tickers: list[str]) -> None:
-        """Substitui a lista de tickers e atualiza a seleção no modo de visualização.
+        """Substitui a lista de tickers exibida na listbox e no editor.
 
-        Preenche a listbox e o campo de texto com os tickers recebidos,
-        seleciona todos e atualiza os retratos de estado interno. A atualização
-        é programática e não deve disparar ``on_change`` (reservado à interação
-        do usuário), evitando reentrância durante uma carga em andamento.
+        Preenche os dois widgets com a watchlist completa e atualiza o
+        retrato interno, sem acionar filtro ou recarga.
         """
-        self._suppress_change = True
-        try:
-            self._listbox.delete(0, tk.END)
-            for t in tickers:
-                self._listbox.insert(tk.END, t)
-            self._select_all_listbox()
-            self._text.delete("1.0", tk.END)
-            self._text.insert("1.0", "\n".join(tickers))
-            self._view_tickers_snapshot = list(tickers)
-            self._view_selection_snapshot = set(tickers)
-            self._set_view_mode(True)
-        finally:
-            self._suppress_change = False
+        self._listbox.delete(0, tk.END)
+        for t in tickers:
+            self._listbox.insert(tk.END, t)
+        self._listbox.selection_set(0, tk.END)
+        self._text.delete("1.0", tk.END)
+        self._text.insert("1.0", "\n".join(tickers))
+        self._view_tickers_snapshot = list(tickers)
+        self._set_view_mode(True)
 
     def get_tickers(self: "TickerList") -> list[str]:
-        """Retorna os tickers selecionados ou editados conforme o modo atual.
+        """Retorna todos os tickers da watchlist ou os editados no texto.
 
-        No modo de visualização devolve os itens selecionados na listbox;
-        no modo de edição devolve as linhas digitadas no campo de texto.
+        No modo de visualização devolve toda a listbox, independentemente da
+        seleção visual; no modo de edição devolve as linhas do campo de texto.
         """
         if self._view_mode:
-            return [self._listbox.get(i) for i in self._listbox.curselection()]
+            return self.get_all_listbox_tickers()
         return self._get_text_tickers()
 
     def get_all_listbox_tickers(self: "TickerList") -> list[str]:
         """Retorna todos os tickers presentes na listbox."""
         return [self._listbox.get(i) for i in range(self._listbox.size())]
 
-    def _select_all_listbox(self: "TickerList") -> None:
-        """Seleciona todos os itens da listbox e notifica a mudança."""
-        self._listbox.selection_set(0, tk.END)
-        self._on_listbox_select()
-
-    def _deselect_all_listbox(self: "TickerList") -> None:
-        """Remove a seleção de todos os itens da listbox."""
-        self._listbox.selection_clear(0, tk.END)
-
     def all_buttons(self: "TickerList") -> list[tk.Widget]:
         """Retorna todos os botões do widget, incluindo os de índice e de ação."""
         buttons = [
-            self._btn_load, self._btn_save,
-            self._edit_toggle, self._btn_all, self._btn_none,
+            self._btn_new, self._btn_load, self._btn_save,
+            self._edit_toggle, self._btn_filter,
         ]
         buttons.extend(self._index_buttons)
         buttons.extend(self._action_buttons)
         return buttons
+
+    def edit_lock_buttons(self: "TickerList") -> list[tk.Widget]:
+        """Retorna os botões da watchlist bloqueados no modo de edição."""
+        return [btn for btn in self.all_buttons() if btn is not self._edit_toggle]
 
     def rebind(self: "TickerList", **callbacks: object) -> None:
         """Atualiza os callbacks e recria os botões de índice se necessário.
@@ -440,29 +459,32 @@ class TickerList:
             self._append_index_button(label)
         self._repack_action_buttons()
 
-    def _on_listbox_select(self: "TickerList", event: tk.Event | None = None) -> None:
-        """Notifica a mudança de seleção quando o modo de visualização está ativo."""
-        on_change = self._callbacks.get("on_change")
-        if self._view_mode and on_change and not self._suppress_change:
-            on_change()
+    def _on_listbox_select(
+        self: "TickerList", event: tk.Event | None = None
+    ) -> None:
+        """Mantém a seleção do Listbox apenas visual, sem acionar filtro."""
+        return
 
-    def _on_double_click(self: "TickerList", event: tk.Event) -> None:
-        """Filtra a lista com o ticker clicado duas vezes no modo de edição.
+    def _open_fundamental_filter(self: "TickerList") -> None:
+        """Aciona o callback do diálogo de filtro de Fundamentos."""
+        callback = self._callbacks.get("on_filter_fundamentos")
+        if callback:
+            callback()
 
-        Localiza a linha sob o cursor, reduz o texto a ela e notifica a
-        mudança para que o filtro seja reaplicado.
-        """
-        try:
-            index = self._text.index(f"@{event.x},{event.y}")
-            line_start = self._text.index(f"{index} linestart")
-            line_end = self._text.index(f"{index} lineend")
-            ticker = self._text.get(line_start, line_end).strip()
-            if ticker:
-                self._text.delete("1.0", tk.END)
-                self._text.insert("1.0", ticker)
-                self._filter()
-        except tk.TclError:
-            pass
+    def set_filter_active(self: "TickerList", active: bool) -> None:
+        """Troca o ícone conforme houver ou não filtro global ativo."""
+        ativo = bool(active)
+        if self._filter_active == ativo:
+            return
+        self._filter_active = ativo
+        icone = "filter.png" if ativo else "filter-clear.png"
+        self._btn_filter.configure(image=self._load_icon(icone))
+
+    def set_fundamental_filter_active(
+        self: "TickerList", active: bool
+    ) -> None:
+        """Atualiza o estado visual do filtro global de Fundamentos."""
+        self.set_filter_active(active)
 
     def _show_context_menu(self: "TickerList", event: tk.Event) -> None:
         """Exibe o menu de contexto na posição do clique."""
@@ -520,11 +542,17 @@ class TickerList:
         Abre a caixa de diálogo de salvamento e, ao escolher um caminho,
         grava os tickers do modo atual e notifica a mudança de diretório.
         """
-        path = filedialog.asksaveasfilename(
-            initialdir=self._initialdir,
-            defaultextension=".txt",
-            filetypes=[("Arquivo de tickers", "*.txt"), ("Todos", "*.*")],
-        )
+        opcoes: dict = {
+            "initialdir": self._initialdir,
+            "defaultextension": ".txt",
+            "filetypes": [("Arquivo de tickers", "*.txt"), ("Todos", "*.*")],
+        }
+        provider = self._callbacks.get("current_file_name")
+        if provider:
+            nome_atual = provider()
+            if nome_atual:
+                opcoes["initialfile"] = nome_atual
+        path = filedialog.asksaveasfilename(**opcoes)
         if not path:
             return
         save_tickers(Path(path), self.get_tickers())
@@ -534,6 +562,12 @@ class TickerList:
         on_file_changed = self._callbacks.get("on_file_changed")
         if on_file_changed:
             on_file_changed(Path(path))
+
+    def _new(self: "TickerList") -> None:
+        """Encaminha o clique em Novo para o orquestrador do app."""
+        callback = self._callbacks.get("on_new")
+        if callback:
+            callback()
 
     def _filter(self: "TickerList") -> None:
         """Notifica o callback de mudança para aplicar o filtro atual."""
@@ -579,5 +613,4 @@ class TickerList:
         self._text.delete("1.0", tk.END)
         self._text.insert("1.0", "\n".join(loaded))
         self._view_tickers_snapshot = list(loaded)
-        self._view_selection_snapshot = set(loaded)
         self._set_view_mode(True)

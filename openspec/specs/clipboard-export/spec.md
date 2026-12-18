@@ -7,13 +7,17 @@ Exportar dados e gráficos do FlowScope para a área de transferência do sistem
 ### Requirement: Cópia de dados CSV para clipboard
 O sistema DEVE copiar os dados brutos do CSV original (SgmtNm=CASH) formatados como CSV para o clipboard do sistema operacional. Os campos copiados DEVERÃO ser: `RptDt;TckrSymb;MinPric;MaxPric;TradAvrgPric;LastPric;TradQty;FinInstrmQty;NtlFinVol`.
 
-A cópia DEVE usar `pyxclip` como mecanismo primário, com fallback para o clipboard nativo do Tkinter.
+Na aba "Análise Geral", a cópia DEVE considerar os tickers ativos definidos pelo filtro global da watchlist (todos os tickers quando não houver filtro). A cópia DEVE usar `pyxclip` como mecanismo primário, com fallback para o clipboard nativo do Tkinter.
 
 O formato DEVE usar separador de campo `;` (ponto-e-vírgula) e separador decimal `,` (vírgula) — padrão brasileiro.
 
 #### Scenario: Copiar CSV bruto de todos os tickers selecionados na Análise Geral
-- **WHEN** o usuário está na aba "Análise Geral" com múltiplos tickers selecionados e clica no botão "Copiar Dados" (ou `Ctrl+Shift+C`)
-- **THEN** o sistema DEVE copiar linhas CSV com os campos `RptDt;TckrSymb;MinPric;MaxPric;TradAvrgPric;LastPric;TradQty;FinInstrmQty;NtlFinVol` para cada ticker selecionado, com cabeçalho na primeira linha
+- **WHEN** o usuário está na aba "Análise Geral" com tickers ativos (todos os tickers quando não há filtro global) e clica no botão "Copiar Dados" (ou `Ctrl+Shift+C`)
+- **THEN** o sistema DEVE copiar linhas CSV com os campos `RptDt;TckrSymb;MinPric;MaxPric;TradAvrgPric;LastPric;TradQty;FinInstrmQty;NtlFinVol` para cada ticker ativo, com cabeçalho na primeira linha
+
+#### Scenario: Filtro global restringe o CSV bruto
+- **WHEN** o filtro global deixa apenas 2 de 20 tickers ativos e o usuário aciona "Copiar Dados" em uma sub-aba da Análise Geral diferente de Fundamentos
+- **THEN** o CSV copiado DEVE conter apenas os tickers ativos, não a watchlist completa
 
 #### Scenario: Copiar CSV bruto de um ticker na Análise do Ticker
 - **WHEN** o usuário está na aba "Análise do Ticker" e clica no botão "Copiar Dados" (ou `Ctrl+Shift+C`)
@@ -36,8 +40,8 @@ O formato DEVE usar separador de campo `;` (ponto-e-vírgula) e separador decima
 - **THEN** a barra de status DEVE exibir "Dados copiados!"
 
 #### Scenario: Nenhum ticker selecionado na Análise Geral
-- **WHEN** o usuário está na aba "Análise Geral" com nenhum ticker selecionado e clica em "Copiar Dados"
-- **THEN** o sistema DEVE usar o ticker selecionado para visualização (primeiro da lista) como fallback
+- **WHEN** o usuário está na aba "Análise Geral" sem nenhum ticker ativo (watchlist vazia ou filtro global sem resultados) e aciona "Copiar Dados"
+- **THEN** o sistema NÃO DEVE copiar conteúdo e DEVE exibir "Nenhum ticker disponível para cópia." na barra de status
 
 #### Scenario: Formato decimal brasileiro no CSV
 - **WHEN** o sistema gera o CSV
@@ -99,14 +103,19 @@ A lista completa de datas de amostragem DEVE ser propagada do use case até a GU
 
 ### Requirement: Cópia dos dados da tabela de Fundamentos
 
-O sistema DEVE, quando a aba principal "Análise Geral" e a sub-aba "Fundamentos" estiverem selecionadas, copiar o conteúdo da tabela de Fundamentos — uma linha de cabeçalho com os rótulos das colunas exibidas e uma linha por ticker apresentado, com os valores formatados como na tabela — em vez do CSV bruto de negociações.
+O sistema DEVE, quando a aba principal "Análise Geral" e a sub-aba "Fundamentos" estiverem selecionadas, copiar o conteúdo da tabela de Fundamentos — uma linha de cabeçalho com os rótulos das colunas exibidas e uma linha por ticker exibido na tabela, respeitando o filtro global da watchlist, com os valores formatados como na tabela — em vez do CSV bruto de negociações.
 
 A cópia DEVE usar separador de campo `;` (ponto-e-vírgula), preservar a ordem dos tickers exibida na tabela e reutilizar o mesmo mecanismo de clipboard do fluxo existente (`pyxclip` como primário e fallback para o clipboard do Tkinter).
 
 #### Scenario: Fundamentos selecionada copia a tabela
 
 - **WHEN** o usuário está na aba "Análise Geral" com a sub-aba "Fundamentos" selecionada e aciona "Copiar Dados" (botão ou `Ctrl+Shift+C`)
-- **THEN** o sistema DEVE copiar o cabeçalho das colunas da tabela e uma linha por ticker exibido, com os valores formatados, em vez do CSV bruto de negociações
+- **THEN** o sistema DEVE copiar o cabeçalho das colunas da tabela e uma linha por ticker exibido na tabela, com os valores formatados, em vez do CSV bruto de negociações
+
+#### Scenario: Filtro global restringe as linhas copiadas de Fundamentos
+
+- **WHEN** o filtro global deixa apenas 2 de 20 tickers ativos e a tabela de Fundamentos está sendo copiada
+- **THEN** o CSV copiado DEVE conter apenas as linhas dos 2 tickers ativos, na ordem em que aparecem na tabela
 
 #### Scenario: Cabeçalho e ordem dos tickers
 
@@ -116,7 +125,7 @@ A cópia DEVE usar separador de campo `;` (ponto-e-vírgula), preservar a ordem 
 #### Scenario: Outra sub-aba mantém o fluxo existente
 
 - **WHEN** o usuário está na aba "Análise Geral" com uma sub-aba diferente de "Fundamentos" e aciona "Copiar Dados"
-- **THEN** o sistema DEVE copiar o CSV bruto de negociações conforme o fluxo existente
+- **THEN** o sistema DEVE copiar o CSV bruto de negociações conforme o fluxo existente, restrito aos tickers ativos
 
 #### Scenario: Análise do Ticker mantém o fluxo existente
 
@@ -125,7 +134,7 @@ A cópia DEVE usar separador de campo `;` (ponto-e-vírgula), preservar a ordem 
 
 #### Scenario: Tabela de Fundamentos vazia
 
-- **WHEN** a sub-aba "Fundamentos" está selecionada e não há linhas para copiar
+- **WHEN** a sub-aba "Fundamentos" está selecionada e não há linhas para copiar (sem dados ou filtro global sem resultados)
 - **THEN** o sistema NÃO DEVE copiar conteúdo e DEVE exibir a mensagem "Nenhum ticker disponível para cópia." na barra de status
 
 #### Scenario: Fallback do clipboard

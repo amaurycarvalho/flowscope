@@ -8,7 +8,7 @@ Exibir o catálogo de documentos em cache ao abrir a sub-aba "Documentos" e acio
 
 ### Requirement: Exibição do catálogo de leitura ao abrir a sub-aba
 
-Ao se tornar ativa, a sub-aba "Documentos" DEVE exibir apenas os documentos constantes no catálogo de leitura do cache do ticker apresentado (o mesmo da sub-aba "Evolução dos Fundamentos"), sem acionar nenhuma aquisição ou download.
+Ao se tornar ativa, a sub-aba "Documentos" DEVE exibir apenas os documentos constantes no catálogo de leitura do cache do ticker apresentado (o mesmo da sub-aba "Evolução → Fundamentos"), sem acionar nenhuma aquisição ou download.
 
 #### Scenario: Ativação exibe o cache
 - **WHEN** a sub-aba "Documentos" se torna ativa para um ticker apresentado

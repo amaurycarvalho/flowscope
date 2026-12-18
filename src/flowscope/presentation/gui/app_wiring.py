@@ -11,9 +11,11 @@ compatibilidade com os imports existentes.
 from flowscope.infrastructure.feature_flags import feature_flag
 from flowscope.presentation.composicao import (
     AdaptadoresDocumentos,
+    AdaptadoresMapaMental,
     AdaptadoresNoticias,
     AdaptadoresRendaFixa,
     montar_adaptadores_documentos,
+    montar_adaptadores_mapa_mental,
     montar_adaptadores_noticias,
     montar_adaptadores_renda_fixa,
     montar_nucleo,
@@ -27,10 +29,12 @@ from flowscope.presentation.gui.presenter import FlowScopePresenter
 
 __all__ = [
     "AdaptadoresDocumentos",
+    "AdaptadoresMapaMental",
     "AdaptadoresNoticias",
     "AdaptadoresRendaFixa",
     "WiringMixin",
     "montar_adaptadores_documentos",
+    "montar_adaptadores_mapa_mental",
     "montar_adaptadores_noticias",
     "montar_adaptadores_renda_fixa",
     "montar_nucleo",
@@ -102,6 +106,7 @@ class WiringMixin:
 
         self._documentos_adapters = nucleo.documentos
         self._noticias_adapters = nucleo.noticias
+        self._mapa_mental_adapters = nucleo.mapa_mental
         self._renda_fixa_adapters = nucleo.renda_fixa
         self._aquisicao_documentos = nucleo.aquisicao_documentos
         self._aquisicao_titulos = (
@@ -142,22 +147,34 @@ class WiringMixin:
             performance_snapshot_store=nucleo.performance_snapshot_store,
         )
         self._ticker_list.rebind(
-            on_change=self._on_ticker_edit,
             on_load=self._controller.on_load_data,
             on_data_needed=self._controller.on_load_data,
             on_file_changed=self._on_watchlist_file_changed,
             on_content_changed=self._on_watchlist_content_changed,
+            on_filter_fundamentos=self._abrir_filtro_fundamentos,
+            on_new=self._on_new_watchlist,
+            current_file_name=self._watchlist_display_name,
+            on_edit_mode_changed=self._on_watchlist_edit_mode_changed,
             on_index_click={
                 "IBOV": lambda: self._on_index_click("IBOV"),
                 "IDIV": lambda: self._on_index_click("IDIV"),
                 "IFIX": lambda: self._on_index_click("IFIX"),
             },
         )
+        self._wire_watchlist_action_buttons()
+
+    def _wire_watchlist_action_buttons(self: "WiringMixin") -> None:
+        """Cria os botões de ação de atualização da watchlist."""
         self._fundamental_refresh_btn = self._ticker_list.add_action_button(
             self._on_atualizar_fundamentos,
-            icon="edit-redo.png",
+            icon="view-refresh-plus.png",
             tooltip="Atualizar fundamentos",
         )
         self._ticker_list.set_action_button_visible(
             self._fundamental_refresh_btn, False
+        )
+        self._watchlist_docs_refresh_btn = self._ticker_list.add_action_button(
+            self._on_atualizar_todos_documentos,
+            icon="insert-object.png",
+            tooltip="Atualizar tudo",
         )

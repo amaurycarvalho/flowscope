@@ -29,16 +29,24 @@ class _TickerList:
 
 
 class _Host(CsvMixin):
-    def __init__(self, tabs, tickers, fundamental):
+    def __init__(self, tabs, tickers, fundamental, active=None):
         self._tabs = tabs
         self._ticker_list = _TickerList(tickers)
+        self._active = list(tickers if active is None else active)
         self._fundamental_data = fundamental
         self._presenter = _BusyPresenter()
+        self._sampling_dates = []
         self.status: list[str] = []
         self.clipboard: list[str] = []
 
     def _current_tabs(self):
         return self._tabs
+
+    def _current_main_tab(self):
+        return self._tabs[0]
+
+    def _tickers_ativos(self):
+        return list(self._active)
 
     def _ticker_apresentado(self):
         return getattr(self, "_ticker_selecionado", None)
@@ -53,11 +61,16 @@ class _Host(CsvMixin):
         self.clipboard.append(text)
 
 
-def _host(tabs=("Análise Geral", "Fundamentos"), tickers=("HGBS11", "PETR4")):
+def _host(
+    tabs=("Análise Geral", "Fundamentos"),
+    tickers=("HGBS11", "PETR4"),
+    active=None,
+):
     return _Host(
         tabs,
         tickers,
         {"HGBS11": {"daily_data": []}, "PETR4": {"daily_data": []}},
+        active=active,
     )
 
 
@@ -89,6 +102,21 @@ class TestBuildFundamentalCsv:
         assert host._build_fundamental_csv() == ""
         assert host.status == ["Nenhum ticker disponível para cópia."]
 
+    def test_respeita_apenas_tickers_ativos_do_filtro(self):
+        host = _host(
+            tickers=("HGBS11", "PETR4"), active=("HGBS11",)
+        )
+        csv = host._build_fundamental_csv()
+        assert [linha.split(";")[0] for linha in csv.split("\n")[1:]] == [
+            "HGBS11"
+        ]
+
+    def test_conjunto_ativo_vazio_nao_usa_fallback(self):
+        host = _host(tickers=("HGBS11", "PETR4"), active=())
+        host._ticker_selecionado = "PETR4"
+        assert host._build_fundamental_csv() == ""
+        assert host.status == ["Nenhum ticker disponível para cópia."]
+
 
 class TestCsvTickers:
     def test_analise_do_ticker_usa_ticker_apresentado(self):
@@ -100,6 +128,69 @@ class TestCsvTickers:
         host = _host(tabs=("Análise do Ticker", "Fluxo Financeiro"))
         host._ticker_selecionado = None
         assert host._csv_tickers("Análise do Ticker") == []
+
+    def test_analise_geral_usa_tickers_ativos(self):
+        host = _host(
+            tabs=("Análise Geral", "VWAP"),
+            tickers=("HGBS11", "PETR4"),
+            active=("HGBS11",),
+        )
+        assert host._csv_tickers("Análise Geral") == ["HGBS11"]
+
+    def test_analise_geral_sem_ativos_nao_usa_fallback(self):
+        host = _host(
+            tabs=("Análise Geral", "VWAP"),
+            tickers=("HGBS11", "PETR4"),
+            active=(),
+        )
+        host._ticker_selecionado = "PETR4"
+        assert host._csv_tickers("Análise Geral") == []
+
+    def test_csv_bruto_sem_ativos_vazio_e_avisa(self):
+        from datetime import date
+
+        host = _host(
+            tabs=("Análise Geral", "VWAP"),
+            tickers=("HGBS11", "PETR4"),
+            active=(),
+        )
+        host._sampling_dates = [date(2026, 6, 25)]
+        assert host._build_raw_csv() == ""
+        assert host.status == ["Nenhum ticker disponível para cópia."]
+
+    def test_csv_bruto_inclui_apenas_tickers_ativos(self):
+        from datetime import date
+        from decimal import Decimal
+
+        host = _host(
+            tabs=("Análise Geral", "VWAP"),
+            tickers=("HGBS11", "PETR4"),
+            active=("PETR4",),
+        )
+        dia = date(2026, 6, 25)
+        host._sampling_dates = [dia]
+        host._fundamental_data = {}
+        host._current_data = {
+            ticker: {
+                "daily_data": [
+                    {
+                        "date": dia,
+                        "min_price": Decimal("1"),
+                        "max_price": Decimal("2"),
+                        "avg_price": Decimal("1.5"),
+                        "last_price": Decimal("2"),
+                        "fin_vol": Decimal("10"),
+                        "trades_qty": 1,
+                        "fin_instr_qty": 1,
+                    }
+                ]
+            }
+            for ticker in ("HGBS11", "PETR4")
+        }
+        csv = host._build_raw_csv()
+        assert [linha.split(";")[1] for linha in csv.split("\n")[1:]] == [
+            "PETR4"
+        ]
 
 
 class TestBuildCsvForCurrentTab:

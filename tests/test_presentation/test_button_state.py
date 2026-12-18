@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from flowscope.presentation.gui.app import WatchlistTitleMixin
 from flowscope.presentation.gui.app_status import StatusMixin
 from flowscope.presentation.gui.app_tab_layout import TabsLayoutMixin
 from flowscope.presentation.gui.background.manager import BackgroundManager
@@ -499,10 +500,10 @@ class TestCoberturaEstadoOcupado:
                 "Fundamentos": gui._fundamental_table,
             }
             gui._TICKER = {
-                "Evolução da Dominância": gui._dominance_timeline,
+                "Dominância": gui._dominance_timeline,
                 "Amplitude de Preço": gui._price_range_panel,
                 "Fluxo Financeiro": gui._financial_flow_panel,
-                "Evolução dos Fundamentos": gui._fundamental_evolution_panel,
+                "Fundamentos": gui._fundamental_evolution_panel,
                 "Documentos": gui._documents_panel,
             }
             gui.update()
@@ -515,3 +516,102 @@ class TestCoberturaEstadoOcupado:
             gui._clear_wait_cursor()
         finally:
             gui.destroy()
+
+
+class _EditLockStatusHost(WatchlistTitleMixin, StatusMixin):
+    """Host headless que combina trava de edição e loading state."""
+
+    def __init__(self, botoes_edicao: list[_FakeWidget]) -> None:
+        self._flash_after_id = None
+        self._load_button = _FakeWidget()
+        self._today_button = _FakeWidget()
+        self._shortcut_btn = None
+        self._copy_data_btn = _FakeWidget()
+        self._ticker_list = MagicMock()
+        self._ticker_list.edit_lock_buttons.return_value = list(botoes_edicao)
+        self._ticker_list.all_buttons.return_value = list(botoes_edicao)
+        self._period_combo = _FakeWidget(state="readonly")
+        self._sampling_combo = _FakeWidget(state="readonly")
+        self._date_entry = _FakeWidget(state="normal")
+        self._edit_lock_active = False
+        self._edit_lock_states = {}
+        self._watchlist_file = None
+        self._index_name = None
+        self._watchlist_dirty = False
+        self._prefs = {}
+
+    def after_cancel(self, _id: object) -> None:
+        pass
+
+
+class TestTravaEdicaoWatchlist:
+    def test_desabilita_demais_botoes_e_restaura_estados_anteriores(self):
+        novo = _FakeWidget()
+        salvar = _FakeWidget()
+        ja_desabilitado = _FakeWidget(state=tk.DISABLED)
+        oculto = _FakeWidget()
+        toggle = _FakeWidget()
+        host = _EditLockStatusHost([novo, salvar, ja_desabilitado, oculto])
+
+        host._on_watchlist_edit_mode_changed(True)
+
+        assert novo.cget("state") == tk.DISABLED
+        assert salvar.cget("state") == tk.DISABLED
+        assert ja_desabilitado.cget("state") == tk.DISABLED
+        assert host._today_button.cget("state") == tk.DISABLED
+        assert host._load_button.cget("state") == tk.DISABLED
+        assert toggle.cget("state") == tk.NORMAL
+        assert oculto.cget("state") == tk.DISABLED
+
+        host._on_watchlist_edit_mode_changed(True)
+        host._on_watchlist_edit_mode_changed(False)
+
+        assert novo.cget("state") == tk.NORMAL
+        assert salvar.cget("state") == tk.NORMAL
+        assert ja_desabilitado.cget("state") == tk.DISABLED
+        assert host._today_button.cget("state") == tk.NORMAL
+        assert host._load_button.cget("state") == tk.NORMAL
+        assert toggle.cget("state") == tk.NORMAL
+
+    def test_loading_state_reaplica_trava_de_edicao(self):
+        novo = _FakeWidget()
+        salvar = _FakeWidget()
+        host = _EditLockStatusHost([novo, salvar])
+
+        host._on_watchlist_edit_mode_changed(True)
+        host.disable_all_buttons()
+        assert novo.cget("state") == tk.DISABLED
+        assert salvar.cget("state") == tk.DISABLED
+
+        host.restore_all_buttons()
+
+        assert novo.cget("state") == tk.DISABLED
+        assert salvar.cget("state") == tk.DISABLED
+        assert host._today_button.cget("state") == tk.DISABLED
+        assert host._load_button.cget("state") == tk.DISABLED
+
+        host._on_watchlist_edit_mode_changed(False)
+        assert novo.cget("state") == tk.NORMAL
+        assert salvar.cget("state") == tk.NORMAL
+        assert host._today_button.cget("state") == tk.NORMAL
+        assert host._load_button.cget("state") == tk.NORMAL
+
+    def test_sair_da_edicao_durante_carga_nao_reabilita_controles(self):
+        novo = _FakeWidget()
+        salvar = _FakeWidget()
+        host = _EditLockStatusHost([novo, salvar])
+
+        host._on_watchlist_edit_mode_changed(True)
+        host.disable_all_buttons()
+        host._on_watchlist_edit_mode_changed(False)
+
+        assert novo.cget("state") == tk.DISABLED
+        assert salvar.cget("state") == tk.DISABLED
+        assert host._today_button.cget("state") == tk.DISABLED
+        assert host._load_button.cget("state") == tk.DISABLED
+
+        host.restore_all_buttons()
+        assert novo.cget("state") == tk.NORMAL
+        assert salvar.cget("state") == tk.NORMAL
+        assert host._today_button.cget("state") == tk.NORMAL
+        assert host._load_button.cget("state") == tk.NORMAL

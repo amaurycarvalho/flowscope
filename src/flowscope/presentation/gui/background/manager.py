@@ -146,6 +146,7 @@ class BackgroundManager:
         ao_erro: Callback | None = None,
         ao_termino: Callback | None = None,
         ao_evento: Callback | None = None,
+        limite_inatividade_s: float | None = None,
     ) -> JobHandle:
         """Submete um trabalho e retorna o identificador do job."""
         handle = JobHandle(
@@ -162,6 +163,7 @@ class BackgroundManager:
                 evento=ao_evento,
             ),
             trabalho=trabalho,
+            limite_inatividade_s=limite_inatividade_s,
         )
         decisao = self._scheduler.decidir(handle)
         if decisao is Decisao.DESCARTAR:
@@ -373,7 +375,12 @@ class BackgroundManager:
                 )
                 self._finalizar(handle, Outcome.ABORTADO)
                 continue
-            if agora - handle.ultima_atividade > self._limite_inatividade_s:
+            limite = (
+                handle.limite_inatividade_s
+                if handle.limite_inatividade_s is not None
+                else self._limite_inatividade_s
+            )
+            if agora - handle.ultima_atividade > limite:
                 logger.warning(
                     "Job %s do grupo %s encerrado por inatividade (timeout)%s.",
                     handle.id,

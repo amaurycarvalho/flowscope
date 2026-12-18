@@ -41,6 +41,7 @@ from flowscope.application.chat.direitos_obrigacoes import FonteDireitosObrigaco
 from flowscope.application.chat.documentos import FonteDocumentos
 from flowscope.application.chat.fundamentos import FonteFundamentos
 from flowscope.application.chat.guidance import FonteGuidance
+from flowscope.application.chat.mapa_mental import anexar_mapa_mental
 from flowscope.application.chat.noticias import FonteNoticias
 from flowscope.application.documentos.catalogo import (
     CatalogoDocumentos,
@@ -105,6 +106,7 @@ class ChatPanel(EnvioMixin, tk.Frame):
         titulos: ConsultarTitulosUseCase | None = None,
         inferencias: object | None = None,
         titulos_paths: Callable[[list[str]], list[Path]] | None = None,
+        mapa_mental: object | None = None,
         config_callback: Callable[[], None] | None = None,
         config_port: LLMConfigPort | None = None,
         model_changed_callback: Callable[[], None] | None = None,
@@ -129,6 +131,7 @@ class ChatPanel(EnvioMixin, tk.Frame):
         self._guidance_paths = guidance_paths
         self._titulos, self._inferencias = titulos, inferencias
         self._titulos_paths = titulos_paths
+        self._mapa_mental = mapa_mental
         self._config_callback = config_callback
         self._config_port = config_port
         self._model_changed_callback = model_changed_callback
@@ -372,6 +375,7 @@ class ChatPanel(EnvioMixin, tk.Frame):
             *self._caminhos_guidance(watchlist),
             *self._caminhos_titulos(watchlist),
         ]
+        anexar_mapa_mental(fontes, caminhos, getattr(self, "_mapa_mental", None))
         return MontarArvore(fontes).montar(caminhos=caminhos, watchlist=watchlist)
 
     def _rg_chaves(self: "ChatPanel", ticker: str) -> set[str]:

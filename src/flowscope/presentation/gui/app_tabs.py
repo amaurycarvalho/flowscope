@@ -9,10 +9,47 @@ CHAT_AI_TAB = "Chat AI"
 #: Texto da aba de nível superior do calendário de feriados.
 FERIADOS_TAB = "Feriados"
 
+#: Rótulo da sub-aba que agrupa os painéis de evolução temporal.
+EVOLUTION_TAB = "Evolução"
+
+#: Sub-abas internas de Evolução, na ordem exibida.
+EVOLUTION_SUBTABS = (
+    "Fundamentos",
+    "Dominância",
+    "Amplitude de Preço",
+    "Fluxo Financeiro",
+)
+
+#: Sub-abas de primeiro nível da Análise do Ticker, na ordem exibida.
+TICKER_TABS = (
+    EVOLUTION_TAB,
+    "Documentos",
+    "Mapa Mental",
+)
+
+#: Mapeamento de rótulos legados de sub-abas movidas/renomeadas.
+LEGACY_EVOLUTION_SUBTAB_NAMES = {
+    "Evolução dos Fundamentos": "Fundamentos",
+    "Evolução da Dominância": "Dominância",
+}
+
+
+def resolve_ticker_subtab(host: object) -> str:
+    """Retorna a folha ativa da Análise do Ticker, resolvendo Evolução."""
+    ticker_notebook = host._ticker_notebook
+    sub_tab = ticker_notebook.tab(ticker_notebook.select(), "text")
+    if sub_tab != EVOLUTION_TAB:
+        return sub_tab
+    evolution_notebook = getattr(host, "_evolution_notebook", None)
+    if evolution_notebook is None:
+        return sub_tab
+    return evolution_notebook.tab(evolution_notebook.select(), "text")
+
+
 TAB_CONFIGS = [
-    ("Evolução dos Fundamentos", "cotacao", "vp_cota", "p_vp", "dividend_yield",
+    ("Fundamentos", "cotacao", "vp_cota", "p_vp", "dividend_yield",
      "ultimo_dividendo", "cotistas", "cotas", "shorts_pct"),
-    ("Evolução da Dominância", "clv", "daily_efficiency", "dominance_score", "daily_money_flow"),
+    ("Dominância", "clv", "daily_efficiency", "dominance_score", "daily_money_flow"),
     ("Amplitude de Preço", "range", "range_percentual", "typical_price", "median_price", "weighted_close"),
     ("Fluxo Financeiro", "clv", "money_flow_multiplier", "money_flow_volume",
      "buying_pressure", "selling_pressure", "vwap_distance"),
@@ -20,14 +57,16 @@ TAB_CONFIGS = [
     ("Eficiência do Movimento", "daily_efficiency"),
     ("Resumo Geral", None),
     ("Documentos", None),
+    ("Mapa Mental", None),
 ]
 
 ENABLED_TABS = {
-    "Evolução da Dominância",
+    "Dominância",
     "Amplitude de Preço",
     "Fluxo Financeiro",
-    "Evolução dos Fundamentos",
+    "Fundamentos",
     "Documentos",
+    "Mapa Mental",
 }
 
 TAB_CONTENT = {
@@ -52,7 +91,8 @@ TAB_CONTENT = {
             ("Responde a pergunta: ", "bold"),
             ("\"O que é o FlowScopeBR, qual a versão que estou usando e onde encontro o código e o log?\"\n\n", "italic"),
             ("Conteúdo: ", "bold"),
-            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos, notícias regulatórias, feriados e recursos opcionais de IA para resumir conteúdo e conversar sobre os dados, além de CLI e servidor MCP;\n"
+            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos, notícias regulatórias, feriados, mapas mentais por ticker e recursos opcionais de IA para resumir conteúdo e conversar sobre os dados, além de CLI e servidor MCP;\n"
+              "• Recursos de atualização em lote pelo botão \"Atualizar tudo\", que permite selecionar documentos, notícias, resumos e mapas mentais, e busca nas árvores de Documentos e Notícias;\n"
               "• Versão e data de release, licença (GNU GPLv3) e endereço do repositório oficial;\n"
               "• Aviso de nova versão disponível, quando houver, com atalho para a página da release.\n\n"), ""),
             ("Como interpretar: ", "bold"),
@@ -78,6 +118,7 @@ TAB_CONTENT = {
               "• Fundamentos da watchlist carregada em `/fundamentos`;\n"
               "• Documentos em cache do ticker em `/documentos`, com as folhas de resumo (curto e longo) e o texto integral lido sob demanda; documentos pendentes de resumo ou de extração são omitidos;\n"
               "• Guidance dos Relatórios Gerenciais em `/guidance` e Direitos e obrigações (títulos de renda fixa, agregados e `sem-fonte`) em `/direitos-obrigacoes`;\n"
+              "• Mapas mentais por ticker em `/mapa-mental`, somente leitura do cache, com meta, índice, agrupamentos, elementos, evidências e relações classificadas;\n"
               "• Notícias e informações regulatórias em `/noticias`, com um índice compacto por grupo e o resumo/texto de cada item.\n\n"), ""),
             ("Como interpretar: ", "bold"),
             (("Pressione Enter para enviar (Shift+Enter quebra a linha). Enquanto a I.A. responde, o botão ao lado de \"Enviar\" cancela o envio "
@@ -100,7 +141,10 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("O VWAP é a referência de preço justo do período. Negociações acima do VWAP indicam viés comprador; abaixo, viés vendedor. "
              "A largura do violino mostra em quais faixas de preço houve maior concentração de volume. "
-             "O último preço (losango vermelho) em relação ao VWAP indica se o fechamento reforça ou contradiz a tendência do período."), ""),
+             "O último preço (losango vermelho) em relação ao VWAP indica se o fechamento reforça ou contradiz a tendência do período. "
+             "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do último preço em relação ao VWAP do período; "
+             "ativos exatamente sobre a linha aparecem apenas em Todos. "
+             "O filtro global da watchlist (Filtrar Fundamentos) restringe os tickers ativos sobre os quais este filtro local é aplicado."), ""),
         ]
     ),
     ("Análise Geral", "Quadrantes"): (
@@ -119,7 +163,8 @@ TAB_CONTENT = {
              "• Q2 (CLV < 0, acima do VWAP): venda relativa — ativo acima do VWAP mas perdeu força no fechamento (possível realização).\n"
              "• Q3 (CLV < 0, abaixo do VWAP): venda forte confirmada — vendedores dominaram o dia.\n"
              "• Q4 (CLV > 0, abaixo do VWAP): compra em desconto — reação compradora insuficiente para recuperar o VWAP.\n\n"
-             "As setas cinzas mostram a trajetória dos dias anteriores, evidenciando a evolução temporal de cada ativo."), ""),
+             "As setas cinzas mostram a trajetória dos dias anteriores, evidenciando a evolução temporal de cada ativo. "
+             "O filtro global da watchlist restringe os tickers ativos exibidos."), ""),
         ]
     ),
     ("Análise Geral", "Dominância do Pregão"): (
@@ -134,7 +179,7 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("Barras para a direita indicam dominância compradora (CLV positivo); para a esquerda, vendedora (CLV negativo). "
              "Quanto maior o comprimento, mais intensa a dominância. O traço horizontal sobre a barra representa o volume financeiro que sustentou o movimento. "
-             "Passe o mouse sobre as barras para ver detalhes do ticker."), ""),
+             "Passe o mouse sobre as barras para ver detalhes do ticker. O filtro global da watchlist restringe os tickers ativos exibidos."), ""),
         ]
     ),
     ("Análise Geral", "Performance"): (
@@ -151,7 +196,10 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("Cada barra parte do zero, que representa o índice: barras verdes para a direita indicam desempenho acima do índice e barras vermelhas para a esquerda, abaixo. "
               "Passe o mouse sobre uma barra para ver o retorno do ticker, o retorno do índice e o excesso em pontos percentuais. "
-              "O combobox de benchmark oferece IFIX quando há FIIs na seleção e IBOV/IDIV quando há ações; o default é IFIX para o primeiro FII e IBOV para a primeira ação, "
+              "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do excesso de retorno em relação ao índice; "
+              "ativos com excesso zero aparecem apenas em Todos. "
+              "O filtro global da watchlist (Filtrar Fundamentos) define os tickers ativos exibidos e a partir dos quais os benchmarks e o default são derivados; a watchlist completa continua sendo usada na carga e no cálculo. "
+              "O combobox de benchmark oferece IFIX quando há FIIs entre os tickers ativos e IBOV/IDIV quando há ações; o default é IFIX para o primeiro FII ativo e IBOV para a primeira ação ativa, "
               "e cada benchmark exibe apenas os tickers do tipo correspondente (ETF, BDR e tipo desconhecido ficam fora). O cálculo respeita o período e a amostragem dos combos globais, "
               "sem seletor próprio, e reaproveita resultados já calculados no cache.\n\n"
               "Bases de retorno: o IBOV é comparado por preço; o IFIX e o IDIV, por retorno total, com os proventos reinvestidos na primeira observação alinhada igual ou posterior "
@@ -176,7 +224,7 @@ TAB_CONTENT = {
             (("Cada nó é um ticker e cada aresta um par com relação relevante. A cor da aresta representa a correlação de curto prazo, em escala divergente fixa de −1 a +1 (azul para correlação negativa, vermelho para positiva), com colorbar. "
              "O estilo e a espessura da aresta representam a cointegração de longo prazo: traço sólido e grosso quando o par é cointegrado; tracejado e fino caso contrário. "
              "A cor do nó representa a comunidade (cluster) e o tamanho representa a centralidade (grau) do papel na rede. Só entram arestas com |correlação| acima do limiar ou pares cointegrados, evitando grafos densos demais.\n\n"
-             "A rede é calculada sobre os dados já carregados, conforme o período e a amostragem dos combos globais, restrita aos tickers selecionados; um seletor de janela próprio não é necessário. Mudar período ou amostragem recalcula a rede.\n\n"
+             "A rede é calculada sobre os dados já carregados, conforme o período e a amostragem dos combos globais, restrita aos tickers ativos da watchlist após o filtro global de Fundamentos; um seletor de janela próprio não é necessário. Mudar período ou amostragem recalcula a rede. O botão Filtrar Fundamentos define esses tickers ativos sem alterar a watchlist completa.\n\n"
              "Gates de densidade: a correlação exige ao menos 30 observações alinhadas e a cointegração, no mínimo 40. Com menos de 30 o painel fica vazio; entre 30 e 39 exibe apenas as arestas de correlação e avisa que a cointegração requer 40. "
              "A amostragem esparsa da B3 (Fibonacci) cria intervalos irregulares: o diagnóstico no topo informa o número de observações, o período coberto e os gaps mínimo/mediana/máximo em dias úteis. A cointegração é um indício exploratório sob espaçamento irregular; para densificar a grade, use \"Todos os dias\" com um período maior. O resultado do Engle-Granger é direcional (a direção da regressão é fixada pela ordem alfabética dos tickers) e, com muitos pares, alguns falsos positivos são esperados."), ""),
         ]
@@ -210,7 +258,8 @@ TAB_CONTENT = {
              "com o patrimônio líquido; valores de P/VP abaixo de 1 indicam cota negociando abaixo do patrimônio. "
              "Informações adicionais reúnem indicadores do ativo (LPA, ROE e ROIC em ações; imóveis, Cap Rate, Vacância Média, percentuais por indexador e o guidance de distribuição quando disponível no cache em FIIs) e "
              "Dados fiscais reúnem o CNPJ e, para Papel, a razão social; para FIIs, o administrador e o gestor; itens sem dado em nenhuma fonte são omitidos. "
-             "Os valores são calculados com precisão decimal completa e arredondados somente na apresentação."), ""),
+             "Os valores são calculados com precisão decimal completa e arredondados somente na apresentação. "
+             "O botão Filtrar Fundamentos na barra da watchlist define regras sobre as colunas exibidas desta tabela e restringe os tickers ativos em todas as sub-abas com recorte por ticker (Fundamentos, VWAP, Quadrantes, Dominância do Pregão, Performance e Rede de Correlação), sem alterar a watchlist completa, a carga ou os cálculos."), ""),
         ]
     ),
     ("Análise Geral", "Notícias"): (
@@ -228,10 +277,13 @@ TAB_CONTENT = {
             (("Use \"Atualizar\" para baixar o corpo dos artigos do período; a aquisição roda em segundo plano com "
              "progresso e pode ser interrompida. Selecione um artigo para ver o resumo e o texto extraído. Use \"Abrir\" "
              "para abrir a notícia no navegador e \"Resumir pendentes\" para gerar em lote os resumos que faltam. "
-             "As notícias também são oferecidas como fonte adicional de contexto na aba \"Chat AI\"."), ""),
+             "Para localizar itens na árvore, digite no campo de busca à direita, marque \"Regex\" para expressão regular "
+             "e pressione o botão de busca (ícone edit-find.png); a busca só ocorre após pressionar o botão e considera "
+             "rótulos, resumos e o texto já em cache, sem baixar nem extrair conteúdo. Apague todo o conteúdo do campo de busca para limpar o filtro e restaurar "
+             "a árvore completa. As notícias também são oferecidas como fonte adicional de contexto na aba \"Chat AI\"."), ""),
         ]
     ),
-    ("Análise do Ticker", "Evolução da Dominância"): (
+    ("Análise do Ticker", "Dominância"): (
         "Evolução da Dominância — Histórico de CLV por Pregão",
         [
             ("Objetivo: ", "bold"),
@@ -305,7 +357,7 @@ TAB_CONTENT = {
              "DMF e MFV acumulado são exibidos em milhões de reais."), ""),
         ]
     ),
-    ("Análise do Ticker", "Evolução dos Fundamentos"): (
+    ("Análise do Ticker", "Fundamentos"): (
         "Evolução dos Fundamentos — Série Histórica do Cache",
         [
             ("Objetivo: ", "bold"),
@@ -353,7 +405,27 @@ TAB_CONTENT = {
              "a posição na árvore informa a data de referência. Ao selecionar um arquivo, o texto é extraído sob demanda e exibido à direita "
              "(PDFs escaneados podem não ter texto extraível). Dê duplo-clique em um arquivo, pressione Enter ou use o botão \"Abrir\" para "
              "abri-lo no aplicativo padrão — PDF no leitor de PDFs e HTML no navegador. Use \"Atualizar\" para re-varrer o cache do ticker. "
+             "Para localizar itens na árvore, digite no campo de busca à direita, marque \"Regex\" para expressão regular "
+             "e pressione o botão de busca (ícone edit-find.png); a busca só ocorre após pressionar o botão e considera "
+             "rótulos, textos de agrupamentos e guidance, resumos e o texto já em cache, sem baixar nem extrair documentos. "
+             "Apague todo o conteúdo do campo de busca para limpar o filtro e restaurar a árvore completa. "
              "Somente a data de referência (caminho) e o id do arquivo identificam o documento; pastas expandem e recolhem, e apenas arquivos abrem."), ""),
+        ]
+    ),
+    ("Análise do Ticker", "Mapa Mental"): (
+        "Mapa Mental — Conhecimento Investigativo do Ticker",
+        [
+            ("Objetivo: ", "bold"),
+            ("Exibir o mapa mental de conhecimento construído sobre o ticker a partir dos documentos e notícias relacionadas em cache, preservando evidências, classificações e relações.\n\n", ""),
+            ("Responde a pergunta: ", "bold"),
+            ("\"Quais são os principais fatos, riscos, oportunidades, relações e questões em aberto sobre este ticker?\"\n\n", "italic"),
+            ("Como interpretar: ", "bold"),
+            (("A árvore tem o ticker como raiz e os agrupamentos Empresa e contexto, Fatos relevantes, Fatos acessórios, "
+              "Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. "
+              "Cada elemento traz descrição, premissas, evidências e conexões. A atualização é manual: use \"Atualizar mapa\" com a I.A. "
+              "configurada (o botão \"Atualizar tudo\" permite selecionar documentos, notícias, resumos e mapas mentais; com a I.A. configurada, resumos e mapas podem ser incluídos no lote). "
+              "Sem mapa em cache, a árvore mostra orientação de geração. \"Copiar mapa\" copia a representação em Markdown. "
+              "Fatos, declarações, interpretações, inferências e hipóteses são distinguidos visualmente; trate inferências e hipóteses como não confirmadas."), ""),
         ]
     ),
     ("Análise do Ticker", "Participação Institucional"): (

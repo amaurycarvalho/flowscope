@@ -58,12 +58,14 @@ caminho do executável gerado (`dist/flowscope mcp`).
 
 ---
 
-## 2. Revisão de protocolo
+## 2. Revisão de protocolo e compatibilidade
 
-O servidor implementa a revisão moderna **`2026-07-28`**: cada requisição
-declara a versão em `_meta` (`{"_meta": {"protocolVersion": "2026-07-28"}}`) e
-não há handshake `initialize`. A RPC obrigatória é `server/discover`, que devolve
-as versões suportadas, as capacidades e a identidade do servidor:
+O servidor é **dual-era**. O protocolo moderno **`2026-07-28`** é o padrão:
+cada requisição declara a versão em `_meta`
+(`{"_meta": {"protocolVersion": "2026-07-28"}}`) e não há handshake
+`initialize`. Requisições modernas sem `_meta.protocolVersion` recebem erro
+JSON-RPC `-32602`. A RPC obrigatória é `server/discover`, que devolve as versões
+modernas suportadas, as capacidades e a identidade do servidor:
 
 ```json
 {
@@ -73,9 +75,50 @@ as versões suportadas, as capacidades e a identidade do servidor:
 }
 ```
 
-Quando a versão solicitada não é suportada, o servidor responde com
-`UnsupportedProtocolVersionError` listando as versões suportadas. Ao receber um
-`initialize` legado, responde com erro que nomeia `2026-07-28`.
+Quando a versão moderna solicitada não é suportada, o servidor responde com
+JSON-RPC `-32022` (`UnsupportedProtocolVersionError`) listando as versões
+modernas suportadas:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32022,
+    "message": "UnsupportedProtocolVersionError",
+    "data": {
+      "error": "UnsupportedProtocolVersionError",
+      "supported": ["2026-07-28"],
+      "requested": "1900-01-01"
+    }
+  }
+}
+```
+
+### Modo legado (fallback por `initialize`)
+
+Numa conexão nova, um `initialize` legado ativa o bridge de compatibilidade
+restrito à conexão stdio. As revisões legadas suportadas são `2024-11-05`,
+`2025-03-26`, `2025-06-18` e `2025-11-25`. `notifications/initialized` é aceito
+sem resposta e os métodos `ping`, `tools/list` e `tools/call` são traduzidos para
+o mesmo catálogo e núcleo, devolvendo `content` e `structuredContent` sem campos
+exclusivos de `2026-07-28`; erros recuperáveis continuam sem `isError`.
+
+Se a versão solicitada for suportada, o servidor responde a mesma versão:
+
+```json
+{
+  "protocolVersion": "2025-11-25",
+  "capabilities": { "tools": { "listChanged": false } },
+  "serverInfo": { "name": "flowscope", "version": "<versão>" }
+}
+```
+
+Se a versão solicitada não for suportada, o servidor responde com um `result`
+válido usando a versão legada mais recente (`2025-11-25`), sem erro JSON-RPC e
+sem encerrar o processo; o cliente decide se desconecta. Depois de a conexão ter
+usado o protocolo moderno, um `initialize` posterior recebe `-32601` nomeando
+`2026-07-28`.
 
 ---
 

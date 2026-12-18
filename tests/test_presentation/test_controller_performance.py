@@ -219,6 +219,33 @@ class TestPerformanceMixin:
         controller._iniciar_analise_performance(list(CURRENT), REF, CURRENT)
         assert background.submetido is None
 
+    def test_filtro_global_nao_reduz_tickers_do_calculo(self):
+        from unittest.mock import patch
+
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+        from flowscope.presentation.gui import controller_performance
+
+        background = _BackgroundFake()
+        controller = _Controller(background)
+        controller._presenter._gui._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        with patch.object(
+            controller_performance,
+            "classificar_elegiveis",
+            return_value={"PETR4": "ACAO", "HGLG11": "FII"},
+        ) as classificar:
+            controller._iniciar_analise_performance(
+                list(CURRENT), REF, CURRENT
+            )
+        assert classificar.call_args.args[0] == list(CURRENT)
+        assert background.submetido is not None
+
     def test_resultado_grava_performance_sem_tocar_current_data(self):
         background = _BackgroundFake()
         controller = _Controller(background)

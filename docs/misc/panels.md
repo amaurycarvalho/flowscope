@@ -159,7 +159,7 @@ A interface é dividida em três grandes regiões:
   - **"Atualizar":** adquire os itens das quatro categorias em segundo plano, com barra de progresso e cancelamento. A barra de status anuncia e acompanha cada categoria ("Censuras Públicas", "Condições Excepcionais", "Programas de Aquisição de Ações" e "Geral") antes e durante a carga; a "Geral" avança **dia a dia**, do mais recente ao mais antigo, pulando os dias já baixados. Ao concluir, grava o cache/índice e remonta a árvore a partir do cache local. Interromper a carga preserva na árvore o que já foi carregado, pois os metadados são indexados a cada item processado.
   - **"Abrir":** abre a URL do item selecionado no navegador padrão. Permanece desabilitado enquanto nenhum item com URL estiver selecionado.
   - **Seletor de modelo + "Configuração":** o `SeletorModelo` (com o botão de configuração) abre o diálogo do provedor de LLM, o mesmo da sub-aba "Documentos".
-  - **"Resumir pendentes":** gera em lote os resumos dos itens com texto e sem resumo; permanece desabilitado sem LLM configurada ou sem itens pendentes.
+  - **"Resumir pendentes":** gera em lote os resumos dos itens pendentes, seguindo a categoria de topo ("Censuras Públicas", "Condições Excepcionais", "Programas de Aquisição de Ações" e "Geral") e a data de publicação mais recente primeiro; permanece desabilitado sem LLM configurada ou sem itens pendentes. O mesmo lote pode ser executado pela etapa "Resumos" de "Atualizar tudo", sem confirmação de finalização ao término: itens não conclusivos permanecem pendentes e entram no desfecho agregado.
 - **Árvore hierárquica:** raiz "Notícias" → categorias de topo ("Censuras Públicas", "Condições Excepcionais", "Programas de Aquisição de Ações" e, por último, "Geral") → ano → mês → categoria → itens. Ao carregar (inicialmente ou após "Atualizar"), a árvore é exibida **expandida só até o primeiro nível**: a raiz fica aberta e as categorias de topo ficam recolhidas; a expansão é manual a partir daí. A "Geral" fica por último por ser a carga mais pesada (um download por artigo), de modo que a extração de texto e os resumos em lote só a processam depois das fontes regulatórias. O nível de categoria é o **tipo de notícia** na "Geral" (ver abaixo), o ticker/emissor em censuras, o segmento em condições e a empresa em programas. **Tipos da "Geral":** cada notícia é classificada pelo título, a partir da whitelist, em "Negociação", "Listagem e Registro", "Ofertas e OPA", "Participações", "Reorganização Societária", "Recuperação e Liquidação", "Eventos de Capital", "Governança e Auditoria" ou "Esclarecimentos e Oscilações"; títulos que não se enquadram vão para "Outros". Pastas expandem e recolhem com duplo clique; somente itens abrem. Selecionar a raiz exibe a lista de todas as categorias com itens.
 - **Aquisição e cache:** a categoria **"Geral"** lista as notícias **excepcionais** do Plantão B3 do **último ano**, **dia a dia**, do mais recente ao mais antigo, baixando o HTML de cada artigo a partir da URL; a whitelist de eventos fora da curva é mantida (suspensão/reabertura/retirada de negociação, negociação não contínua, início/prorrogação/adiamento de negociação, incorporação/fusão/cisão/reorganização, recuperação judicial/extrajudicial, falência, liquidação, intervenção, grupamento/desdobramento/bonificação, redução/aumento de capital, amortização, deslistagem/cancelamento de listagem/registro, conversão de categoria, oferta pública/OPA e modificações de oferta, aquisição/alienação de participação, direito de preferência, mudança de auditor, ato homologatório, transação entre partes relacionadas, esclarecimentos CVM/B3 e oscilação atípica), ficando de fora a rotina, os anúncios de distribuição, a liberação de negociação das cotas, a subscrição privada e o fato relevante. As categorias **"Censuras Públicas"**, **"Condições Excepcionais"** e **"Programas de Aquisição de Ações"** são carregadas da RFC-004 com o **histórico completo** da fonte (páginas estáticas e endpoint de programas com retry, pois responde 404 intermitente). Quando o item tem URL, o corpo é baixado; quando não tem, o próprio registro é o conteúdo. A falha de uma fonte ou de um item é tolerada sem interromper as demais. O cache é próprio, em `~/.cache/flowscope/noticias/<AAAA>/<MM>/<hash>.html` (chave `sha1` da URL ou da identidade do item), e nunca sobrescreve conteúdo existente. Como o caminho não carrega título, seção, categoria, data nem URL, a aquisição grava esses metadados em `~/.cache/flowscope/noticias/index.json` (indexados pelo caminho relativo do HTML), permitindo que a exibição e o contexto do chat leiam só o cache; uma reexecução de "Atualizar" reconstrói o índice sem rebaixar os corpos já em cache. A carga da "Geral" é **incremental**: o dia mais recente é sempre recarregado e o índice guarda a data mais antiga já processada e a referência da última carga (`geral_mais_antiga`/`geral_referencia`), de modo que só os dias ainda não baixados (ou a lacuna desde a referência anterior) são lidos. As escritas do índice são **agrupadas** (fontes regulatórias e "Geral" gravam a cada 25 unidades e ao final), reduzindo regravações.
 - **Pré-visualização do item:** ao selecionar um item, o texto é extraído do HTML em cache (`BeautifulSoup`) e exibido sob demanda. Para a categoria **"Geral"**, a extração usa o corpo do artigo do Plantão B3 (`#conteudoDetalhe`), ignorando a moldura de busca/navegação e o rodapé da página; os itens regulatórios usam o texto integral da página. **Documento vinculado sob demanda:** quando o corpo da "Geral" é apenas um apontador, o documento é baixado, extraído e passa a ser o corpo da notícia, também no processamento de "Resumir pendentes"; o texto fica no cache de textos e não é rebaixado. São suportados o visualizador da **CVM RAD** (`GET` do visualizador + `POST` `ExibirPDF` em base64 → PDF via `pypdf`) e o do **FNET** (`GET` do visualizador → `GET` do `iframe` `exibirDocumento` → PDF, com retry). Captcha habilitado, falha de rede ou formato inesperado mantêm apenas o corpo. Com resumo longo preenchido, a caixa exibe o resumo, seguido do texto integral; sem resumo e com a LLM configurada, os resumos curto e longo são gerados e persistidos; itens sem texto extraível mostram mensagem informativa.
@@ -173,7 +173,11 @@ A interface é dividida em três grandes regiões:
 
 O ticker analisado é determinado pelo primeiro item selecionado na TickerList (painel direito). Se nenhum ticker estiver selecionado, usa o primeiro da lista. Se a lista estiver vazia, exibe "Selecione um ticker". Os dados são atualizados automaticamente ao trocar de ticker ou de sub-aba.
 
-### Sub-aba: Evolução da Dominância ✅
+### Sub-aba: Evolução
+
+A sub-aba **Evolução** é a primeira da **Análise do Ticker** e reúne, nesta ordem, as sub-abas internas **Fundamentos**, **Dominância**, **Amplitude de Preço** e **Fluxo Financeiro**. As seções abaixo descrevem cada painel interno.
+
+#### Sub-aba: Dominância ✅
 
 - **Objetivo:** Visualizar a evolução temporal da dominância compradora/vendedora para o ticker selecionado.
 - **Responde a pergunta:** _Quem venceu a disputa diária pelo preço?_
@@ -181,7 +185,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 - **Indicadores envolvidos:** CLV (Close Location Value) nas barras, Daily Money Flow (traço horizontal), Eficiência (convicção no tooltip).
 - **Como interpretar:** Cada barra representa um pregão. Direita = compradores dominaram; Esquerda = vendedores dominaram. O traço horizontal indica o fluxo financeiro diário (intensidade codificada pela espessura/opacidade). O rodapé mostra a proporção de dias compradores vs. vendedores. Passe o mouse sobre as barras para ver detalhes da dominância e convicção do movimento.
 
-### Sub-aba: Amplitude de Preço ✅
+#### Sub-aba: Amplitude de Preço ✅
 
 - **Objetivo:** Visualizar como o preço percorreu sua faixa de negociação ao longo dos pregões, identificando se a oscilação resultou em movimento direcional convincente ou se compradores e vendedores permaneceram equilibrados.
 - **Responde a pergunta:** _O preço apenas oscilou ou houve um movimento direcional convincente durante o pregão? Como a posição do fechamento dentro do range evoluiu nos últimos dias?_
@@ -218,7 +222,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
   - Dias com barra de fundo verde consecutiva = sequência direcional forte.
   - Passe o mouse sobre os marcadores do timeline para ver valores detalhados de cada pregão.
 
-### Sub-aba: Fluxo Financeiro
+#### Sub-aba: Fluxo Financeiro
 
 - **Objetivo:** Mostrar se o movimento do preço foi acompanhado por fluxo financeiro suficiente para indicar convicção compradora ou vendedora.
 - **Responde a pergunta:** _O movimento de hoje foi sustentado por fluxo financeiro?_
@@ -249,7 +253,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
   - `Range Percentual` — amplitude relativa do dia
 - **Como interpretar:** O DMF é o indicador principal. Score > 8% sugere fluxo forte. MFV acumulado mostra tendência multidia. CLV indica onde o preço fechou. Passe o mouse sobre o card para detalhes numéricos completos.
 
-### Sub-aba: Evolução dos Fundamentos
+#### Sub-aba: Fundamentos
 
 - **Objetivo:** Acompanhar como os fundamentos do ticker selecionado evoluíram ao longo das datas já observadas e retidas no cache histórico.
 - **Responde a pergunta:** _Os fundamentos do ativo melhoraram ou pioraram desde a observação mais antiga do cache?_
@@ -300,6 +304,31 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 - **Persistência da configuração de I.A.:** "Salvar" no diálogo grava o bloco `llm.chat` em `~/.flowscope/config.json` e fecha o diálogo; a configuração sobrevive ao fechamento da aplicação e reaparece preenchida na próxima abertura.
 - **Estado vazio:** ticker sem documentos em cache exibe mensagem informativa; nenhum ticker selecionado exibe "Selecione um ticker".
 
+### Sub-aba: Mapa Mental
+
+- **Objetivo:** Exibir o mapa mental de conhecimento investigativo do ticker, construído a partir dos documentos e notícias relacionadas em cache, preservando evidências, classificações e relações.
+- **Responde a pergunta:** _Quais são os principais fatos, riscos, oportunidades, relações e questões em aberto sobre este ticker?_
+- **Layout do painel:** Barra de controles no topo e árvore hierárquica abaixo:
+  ```
+  ┌───────────────────────────────────────────────────────────────┐
+  │  [Atualizar mapa] [Copiar mapa] [Modelo ▾] [Config.]          │
+  ├───────────────────────────────────────────────────────────────┤
+  │  Ticker                                                       │
+  │  ├─ Empresa e contexto                                        │
+  │  ├─ Fatos relevantes / Fatos acessórios                       │
+  │  ├─ Oportunidades / Riscos e ameaças                          │
+  │  ├─ Relações com entidades / Questões em aberto               │
+  │  ├─ Perspectivas futuras / Análise SWOT                       │
+  └───────────────────────────────────────────────────────────────┘
+  ```
+- **Barra de controles:**
+  - **"Atualizar mapa":** gera ou atualiza manualmente o mapa do ticker apresentado com a I.A. configurada, a partir de documentos e notícias em cache. Fica desabilitado sem LLM disponível, sem ticker ou durante uma atualização; o progresso e o cancelamento são exibidos na barra de status.
+  - **"Copiar mapa":** copia a representação em Markdown do mapa em cache; fica desabilitado quando não há mapa para o ticker.
+  - **Seletor de modelo + "Configuração":** expõe o mesmo diálogo de LLM das demais sub-abas; trocar o modelo reavalia o estado do botão de atualização.
+- **Árvore e conteúdo:** o ticker é a raiz e os agrupamentos são Empresa e contexto, Fatos relevantes, Fatos acessórios, Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. Cada elemento traz descrição, premissas, evidências e conexões; fatos, declarações, interpretações, inferências e hipóteses são distinguidos visualmente, e inferências/hipóteses devem ser tratadas como não confirmadas.
+- **Cache e leitura:** o mapa é persistido por ticker em JSON atômico em `~/.cache/flowscope/mind-maps/{TICKER}.json` e carregado somente do cache ao abrir ou trocar de ticker. Sem mapa em cache, a árvore exibe orientação de geração. O mapa também integra o ramo `/mapa-mental` da árvore de conhecimento do Chat AI, em modo somente leitura.
+- **Atualização em lote:** com a I.A. configurada, a etapa "Mapas mentais" de "Atualizar tudo" atualiza os mapas dos tickers da watchlist; ao término, o painel é recarregado a partir do cache atualizado.
+
 > As sub-abas "Participação Institucional", "Eficiência do Movimento" e "Resumo Geral" não são exibidas na interface atual; os indicadores correspondentes permanecem calculados e documentados em [Indicadores](indicators.md) para uso futuro.
 
 ---
@@ -311,7 +340,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 - **Posição:** aba de topo única e sempre visível, entre "Análise do Ticker" e "Sobre".
 - **ChatPanel:** widget `ChatPanel(tkinter.Frame)` sem seletor de escopo. O contexto cobre sempre a watchlist completa; a LLM identifica o ticker referido navegando a árvore (e pede esclarecimento quando a pergunta for ambígua).
 - **Seletor de modelo:** no cabeçalho, o `SeletorModelo` troca o modelo/provedor de chat e expõe o botão de **"Configuração"** (diálogo da `llm-core`); a troca reavalia o estado do painel.
-- **Árvore de conhecimento:** montada a cada envio estritamente a partir do cache local, com os ramos `/flowscope`, `/fundamentos`, `/documentos`, `/guidance`, `/direitos-obrigacoes` e `/noticias` (detalhe em `indicators.md`, seção "Contexto do Chat com I.A."). A árvore não resume, não extrai texto, não baixa e não consulta a B3/CVM; nós sem dado são omitidos em silêncio, exceto os ramos de direitos e obrigações, que permanecem navegáveis com `sem-fonte` explícito.
+- **Árvore de conhecimento:** montada a cada envio estritamente a partir do cache local, com os ramos `/flowscope`, `/fundamentos`, `/documentos`, `/guidance`, `/direitos-obrigacoes`, `/mapa-mental` e `/noticias` (detalhe em `indicators.md`, seção "Contexto do Chat com I.A."). A árvore não resume, não extrai texto, não baixa e não consulta a B3/CVM; nós sem dado são omitidos em silêncio, exceto os ramos de direitos e obrigações, que permanecem navegáveis com `sem-fonte` explícito.
 - **Loop de navegação:** a LLM responde exclusivamente com um objeto JSON `{"resposta", "solicitacoes": [...], "fontes": [...]}`. Quando há solicitações, o FlowScopeBR executa as operações na árvore e devolve um bloco `[RESULTADO_NAVEGACAO] {…}` no turno seguinte, por até 10 ciclos. As operações são `listar`, `obter` (com paginação `offset`/`limite`), `contar`, `existe`, `buscar` (regex determinística), `buscar_semantico` e `resetar_navegacao`, com no máximo 8 por turno. Sem índice vetorial, `buscar_semantico` responde `indice_indisponivel` e o chat segue na busca determinística (evolução futura `llm-chat-rag`).
 - **Fontes consultadas:** o campo opcional `fontes` do turno final aceita entradas `{caminho, rotulo}` (ou apenas uma string de caminho), com `rotulo` apenas descritivo. A LLM é instruída a não citar fontes no corpo de `resposta`; as fontes exibidas são derivadas dos caminhos realmente navegados (`listar`, `obter`, `buscar`, `buscar_semantico`), deduplicadas e rotuladas pelas declarações da LLM. Caminhos declarados inexistentes são descartados e registrados em log. Sem declarações, valem apenas as fontes derivadas, sem rótulos.
 - **Manifesto estável:** o prefixo enviado à LLM (persona + formato de resposta + manifesto da árvore) é determinístico e byte-a-byte estável enquanto a assinatura do estado não muda, aproveitando cache de prompt quando o provedor suporta.
@@ -338,7 +367,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 
 - **Objetivo:** Apresentar o FlowScopeBR, a versão e a data de release em uso, a licença de software livre e os atalhos para o repositório e o log da aplicação.
 - **Posição:** aba de topo, após "Chat AI".
-- **Conteúdo:** apresentação do projeto (análise de ativos da B3 com fluxo de ordens, fundamentos, documentos, notícias, feriados, IA opcional, CLI e MCP), versão, data de release, licença (GNU GPLv3), endereço do repositório, botões "Repositório no GitHub" e "Abrir log da aplicação" e, quando houver, o aviso de nova versão disponível com atalho para a release.
+- **Conteúdo:** apresentação do projeto (análise de ativos da B3 com fluxo de ordens, fundamentos, documentos, notícias, feriados, mapas mentais por ticker, atualização em lote pelo botão "Atualizar tudo" com seleção de documentos, notícias, resumos e mapas mentais, busca nas árvores de Documentos e Notícias, IA opcional, CLI e MCP), versão, data de release, licença (GNU GPLv3), endereço do repositório, botões "Repositório no GitHub" e "Abrir log da aplicação" e, quando houver, o aviso de nova versão disponível com atalho para a release.
 - **Orientação:** com a aba ativa, o quadro de texto orientativo exibe a orientação da aba "Sobre" (objetivo, conteúdo e uso dos atalhos), proveniente de `TAB_CONTENT` — que também integra o ramo `/flowscope` enviado à LLM.
 
 ---
@@ -365,6 +394,12 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
   - Botões "Selecionar Todos" e "Desmarcar Todos" na barra superior (visíveis apenas no modo visualização).
   - Botão "Salvar Tickers" → exporta a lista atual para arquivo.
   - Botão "Carregar Tickers" → importa lista de arquivo.
+  - **"Atualizar fundamentos"** (ícone `view-refresh-plus.png`, visível na sub-aba Fundamentos): força a recomputação dos fundamentos da data para os tickers da watchlist.
+  - **"Atualizar tudo"** (ícone `insert-object.png`, visível em todas as abas): abre o diálogo modal de seleção de etapas, na ordem **Documentos**, **Notícias**, **Resumos** e **Mapas mentais**, com custo indicado nas labels ("Documentos — custo leve", "Notícias — custo leve", "Resumos — custo médio (requer IA)" e "Mapas mentais — custo alto (requer IA, demorado)").
+    - **Defaults e guardas:** Documentos e Notícias iniciam marcados; Resumos e Mapas mentais iniciam desmarcados e ficam desabilitados sem IA disponível. OK fica desabilitado sem nenhuma etapa marcada; Cancelar fecha sem executar nada. A watchlist vazia, um lote ativo ou a ausência de aquisição impedem a abertura do diálogo.
+    - **Execução:** somente as etapas marcadas são executadas, na ordem de exibição; etapas são independentes e usam o cache existente quando a aquisição correspondente não é marcada. Documentos percorre a watchlist completa ignorando filtro e seleção visual, como o "Atualizar" por ticker; Notícias adquire e deduplica para a data de referência; Resumos processa documentos pendentes da watchlist e notícias pendentes em cache, sem confirmação de finalização; Mapas mentais atualiza os mapas dos tickers.
+    - **Cancelamento e desfecho:** o trabalho roda fora da thread do Tk, com bloqueio global, barra de progresso e cancelamento cooperativo inclusive entre etapas. Falhas são isoladas por etapa/ticker; o desfecho agregado distingue atualização, notícias (adquiridas, sem novidades, falha ou cancelamento), resumos de documentos e de notícias e mapas mentais. Ao término, os painéis afetados (Documentos, Notícias e Mapa Mental) são recarregados do cache.
+    - **Limite de inatividade:** o lote usa limite próprio de 600 s, enquanto os demais jobs mantêm 120 s.
   - Se nenhum ticker for fornecido, o programa carrega automaticamente a carteira IDIV (Índice Dividendos) da B3.
 
 ### Painel de Orientação (OrientationPanel)
