@@ -134,11 +134,20 @@ def _classificacao_do_registro(
     """Retorna a classificação determinística de uma classe CVM ativa."""
     if not registro.ativo:
         return None
-    tipo_classe = (registro.tipo_classe or "").strip().upper()
-    tipo = TIPOS_CLASSE_CVM.get(tipo_classe)
+    tipo = _tipo_de_classe(registro.tipo_classe)
     if tipo is None:
         return None
     return _classificacao(ticker, tipo, FonteClassificacao.CVM)
+
+
+def _tipo_de_classe(tipo_classe: str | None) -> TipoAtivo | None:
+    """Mapeia o texto descritivo de ``Tipo_Classe`` para o tipo de ativo."""
+    texto = (tipo_classe or "").strip().upper()
+    if "FIIM" in texto:
+        return TipoAtivo.ETF
+    if "FII" in texto:
+        return TipoAtivo.FII
+    return TIPOS_CLASSE_CVM.get(texto)
 
 
 def _classificacao_da_categoria_b3(

@@ -208,3 +208,14 @@ class TestFallbackOfflineEtf:
             )
             assert classificacao.tipo is TipoAtivo.ETF
             assert classificacao.fonte is FonteClassificacao.TAXONOMIA_ETF
+
+
+class TestTipoClasseDescritivo:
+    def test_tipo_classe_real_fiim_vira_etf(self):
+        from flowscope.infrastructure.fii.fund_classification import (
+            _tipo_de_classe,
+        )
+
+        assert _tipo_de_classe("Classes de Cotas de Fundos FIIM") is TipoAtivo.ETF
+        assert _tipo_de_classe("Classes de Cotas de Fundos FII") is TipoAtivo.FII
+        assert _tipo_de_classe("Classes de Cotas de Fundos FIF") is None

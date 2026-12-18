@@ -15,6 +15,12 @@ _CSV = (
     "12.345.678/0001-90;G2D LIMITED;REINO UNIDO;Tecnologia;ATIVA;KPMG;1\n"
 )
 
+_CSV_REAL = (
+    "CNPJ;DENOM_SOCIAL;DENOM_COMERC;PAIS_ORIGEM;SIT;SETOR_ATIV;AUDITOR\n"
+    "33.010.451/0001-80;AURA 360 LIMITED;AURA 360;EUA;"
+    "FASE OPERACIONAL;Tecnologia;DELOITTE\n"
+)
+
 
 def _source(tmp_path, csv=_CSV):
     downloader = CvmDatasetDownloader(
@@ -138,3 +144,14 @@ class TestValidacaoBdr:
         )
         resultado = BdrClassifier(fundos, _CvmFalha()).classificar("JBSS32")
         assert resultado.validado is None
+
+
+class TestLayoutAtualCiaEstrang:
+    def test_le_colunas_atuais_sit_e_setor_atividade(self):
+        indice = parse_cad_cia_estrang(_CSV_REAL.encode("latin1"))
+        companhia = indice["33010451000180"]
+        assert companhia.nome == "AURA 360 LIMITED"
+        assert companhia.pais_origem == "EUA"
+        assert companhia.situacao_cadastral == "FASE OPERACIONAL"
+        assert companhia.setor == "Tecnologia"
+        assert companhia.auditor == "DELOITTE"

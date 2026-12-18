@@ -129,3 +129,52 @@ class TestRepository:
         )
         repo = CvmRegistroFundoRepository(downloader=downloader)
         assert repo.get("41256573000168") is None
+
+
+class TestLayoutAtualCvm:
+    def test_junta_classe_e_fundo_por_id_e_tipo_descritivo(self, tmp_path):
+        classe = (
+            "ID_Registro_Fundo;ID_Registro_Classe;CNPJ_Classe;Codigo_CVM;"
+            "Data_Registro;Data_Constituicao;Data_Inicio;Tipo_Classe;"
+            "Denominacao_Social;Situacao;Data_Inicio_Situacao;Patrimonio_Liquido;"
+            "Data_Patrimonio_Liquido;CNPJ_Auditor;Auditor\n"
+            "8071;36567;41256573000168;1015;2025-06-23;2025-06-23;2025-06-23;"
+            "Classes de Cotas de Fundos FIIM;HASHDEX BITCOIN;"
+            "Em Funcionamento Normal;2025-06-23;976769528.33;2026-12-15;"
+            "57755217000129;KPMG AUDITORES\n"
+        )
+        fundo = (
+            "ID_Registro_Fundo;CNPJ_Fundo;Codigo_CVM;Data_Registro;"
+            "Data_Constituicao;Tipo_Fundo;Denominacao_Social;Situacao;"
+            "Patrimonio_Liquido;Data_Patrimonio_Liquido;CNPJ_Administrador;"
+            "Administrador;CPF_CNPJ_Gestor;Gestor\n"
+            "8071;41256573000168;531;2021-07-05;2021-07-05;FIIM;"
+            "HASHDEX BITCOIN;Em Funcionamento Normal;1776836045.29;2025-06-23;"
+            "27652684000162;GENIAL INVESTIMENTOS;30056796000165;"
+            "HASHDEX GESTORA DE RECURSOS\n"
+        )
+        indice = parse_registro_fundo(
+            {
+                "registro_classe.csv": classe.encode("latin1"),
+                "registro_fundo.csv": fundo.encode("latin1"),
+            }
+        )
+        registro = indice["41256573000168"]
+        assert registro.ativo is True
+        assert registro.tipo_classe == "Classes de Cotas de Fundos FIIM"
+        assert registro.nome == "HASHDEX BITCOIN"
+        assert registro.administrador == "GENIAL INVESTIMENTOS"
+        assert registro.gestor == "HASHDEX GESTORA DE RECURSOS"
+        assert registro.patrimonio_liquido == Decimal("976769528.33")
+        assert registro.data_patrimonio == date(2026, 12, 15)
+        repo = CvmRegistroFundoRepository(
+            downloader=_downloader(
+                tmp_path,
+                {"registro_classe.csv": classe, "registro_fundo.csv": fundo},
+            )
+        )
+        encontrado = repo.get("41.256.573/0001-68", date(2026, 12, 18))
+        assert encontrado is not None
+        assert encontrado.tipo_classe == "Classes de Cotas de Fundos FIIM"
+        assert encontrado.administrador == "GENIAL INVESTIMENTOS"
+        assert encontrado.gestor == "HASHDEX GESTORA DE RECURSOS"

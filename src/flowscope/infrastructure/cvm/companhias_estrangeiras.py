@@ -45,6 +45,7 @@ _ALIASES_PAIS = (
 )
 _ALIASES_SETOR = (
     "SETOR_ATIVIDADE",
+    "SETOR_ATIV",
     "Setor_Atividade",
     "Setor",
     "Segmento",
@@ -52,6 +53,7 @@ _ALIASES_SETOR = (
 )
 _ALIASES_SITUACAO = (
     "SITUACAO",
+    "SIT",
     "Situacao",
     "Situacao_Cadastral",
     "Situacao_Registro",

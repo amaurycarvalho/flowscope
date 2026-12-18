@@ -994,14 +994,15 @@ do parser.
 **Módulo:** `infrastructure/cvm/registro_fundo.py`
 
 ```text
-GET https://dados.cvm.gov.br/dados/FI/DOC/REGISTRO_FUNDO/DADOS/
-    registro_fundo_classe.zip
+GET https://dados.cvm.gov.br/dados/FI/CAD/DADOS/registro_fundo_classe.zip
 ```
 
 **Saída:** ZIP snapshot corrente com `registro_classe.csv` e
 `registro_fundo.csv` (latin1, delimitador `;`). As classes são indexadas pelo
-`CNPJ_Classe` normalizado e combinadas com o fundo pelo `CNPJ_Fundo`; campos
-ausentes na classe são completados pelo registro do fundo.
+`CNPJ_Classe` normalizado e combinadas com o fundo pelo `ID_Registro_Fundo`
+(com fallback por `CNPJ_Fundo`); campos ausentes na classe são completados
+pelo registro do fundo. A consulta por ticker lê apenas a linha da classe e a
+linha do fundo correspondente, sem parsear o snapshot inteiro.
 
 **Mapeamento de classificação (`Tipo_Classe`):**
 
