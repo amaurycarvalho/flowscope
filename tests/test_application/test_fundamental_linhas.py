@@ -619,10 +619,13 @@ class TestDadosFiscais:
             "Depositário Banco B3 S.A. | Empresa Exxon Mobil Corporation"
         )
 
-    def test_bdr_com_cnpj_nao_usa_identidade_dos_avisos(self):
+    def test_bdr_com_cnpj_mantem_identidade_dos_avisos(self):
         analise = replace(_analise_bdr(), cnpj="12.345.678/0001-90")
         colunas = montar_linhas({"EXXO34": analise})[0]
-        assert colunas[33] == "CNPJ 12.345.678/0001-90"
+        assert colunas[33] == (
+            "CNPJ 12.345.678/0001-90 | Depositário Banco B3 S.A. | "
+            "Empresa Exxon Mobil Corporation | ISIN BREXXOBDR006"
+        )
 
 
 class TestMontarCsv:

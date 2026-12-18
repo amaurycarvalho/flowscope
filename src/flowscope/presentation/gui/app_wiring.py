@@ -134,6 +134,12 @@ class WiringMixin:
             fundamental_indexadores_provider=nucleo.fundamental_indexadores_provider,
             fundamental_history_store=nucleo.history_store,
             fundamental_resolver_fiagro=nucleo.resolver_fiagro,
+            fundamental_classificador_fundo=getattr(
+                nucleo, "resolver_classificacao_fundo", None
+            ),
+            fundamental_classificador_bdr=getattr(
+                nucleo, "resolver_classificacao_bdr", None
+            ),
             fundamental_bdr_provider=nucleo.fundamental_bdr_provider,
             fundamental_guidance_store=nucleo.guidance_store,
             fundamental_short_interest_provider=(

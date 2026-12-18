@@ -7,19 +7,25 @@ considerados avisos do BDR.
 """
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import date, timedelta
 
 from flowscope.domain.bdr import AvisoBdr
 from flowscope.infrastructure.b3.bdr.constants import (
     AGENCIA,
+    CHAVE_AVISOS,
     MESES_JANELA,
-    TERMO_AVISO,
+    PARSER_VERSION,
     TTL_AVISOS_DIAS,
 )
 from flowscope.infrastructure.cache import CacheManager
 
 logger = logging.getLogger("flowscope")
+
+_TERMO_AVISO_RE = re.compile(r"\bavisos?\s+aos?\s+acionistas\b", re.IGNORECASE)
+_GRUPO_PARENTESES_RE = re.compile(r"\(([^()]+)\)")
+_TOKEN_RAIZ_RE = re.compile(r"([A-Za-z]+)\d*")
 
 _UM_DIA = timedelta(days=1)
 
@@ -83,24 +89,36 @@ def data_publicacao_item(item: dict) -> str:
 
 
 def titulo_e_aviso(titulo: str, raiz: str) -> bool:
-    """Indica se o título identifica um aviso aos acionistas do BDR."""
-    if TERMO_AVISO.lower() not in titulo.lower():
+    """Indica se o título identifica um aviso aos acionistas do BDR.
+
+    Aceita ``Aviso``/``Avisos aos Acionistas`` e a raiz entre parênteses com
+    ou sem sufixo numérico, rejeitando raízes embutidas em outra palavra.
+    """
+    if not _TERMO_AVISO_RE.search(titulo or ""):
         return False
-    return f"({raiz.upper()})" in titulo.upper()
+    alvo = raiz.strip().upper()
+    for match in _GRUPO_PARENTESES_RE.finditer(titulo or ""):
+        token = match.group(1).strip()
+        partes = _TOKEN_RAIZ_RE.fullmatch(token)
+        if partes is not None and partes.group(1).upper() == alvo:
+            return True
+    return False
 
 
 def filtrar_avisos(itens: list[dict], ticker: str) -> list[AvisoBdr]:
     """Filtra os itens de notícia dos avisos aos acionistas do ticker."""
     raiz = raiz_ticker(ticker)
     avisos: list[AvisoBdr] = []
+    vistos: set[str] = set()
     for bruto in itens:
         item = _desembrulhar(bruto)
         titulo = titulo_item(item)
         if not titulo_e_aviso(titulo, raiz):
             continue
         identificador = id_noticia(item)
-        if identificador is None:
+        if identificador is None or identificador in vistos:
             continue
+        vistos.add(identificador)
         avisos.append(
             AvisoBdr(
                 ticker=ticker.strip().upper(),
@@ -164,7 +182,10 @@ def _coletar_janela(
     if cache is None:
         return _tentar_coletar(coletar, raiz, inicio, fim)
 
-    chave = f"bdr_noticias_{AGENCIA}_{raiz}_{inicio.isoformat()}_{fim.isoformat()}"
+    chave = (
+        f"{CHAVE_AVISOS}_{PARSER_VERSION}_{AGENCIA}_{raiz}_"
+        f"{inicio.isoformat()}_{fim.isoformat()}"
+    )
 
     def _fetch() -> dict[str, object]:
         return {"itens": coletar(AGENCIA, raiz, inicio, fim)}

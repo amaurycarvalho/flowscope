@@ -17,7 +17,8 @@ from flowscope.application.fundamental_ports import (
     ObservacaoFundamental,
     observacao_completa,
 )
-from flowscope.domain.fii import AnaliseFundamental
+from flowscope.domain.fii import AnaliseFundamental, TipoAtivo
+from flowscope.infrastructure.b3.bdr import constants as bdr_constants
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
 
@@ -44,6 +45,7 @@ class JsonFundamentalHistoryStore:
         now: Callable[[], datetime] | None = None,
         schema_version: int = SCHEMA_VERSION_FUNDAMENTOS,
         retention_days: int = RETENCAO_PADRAO_DIAS,
+        bdr_parser_version: str | None = None,
     ) -> None:
         """Inicializa o store com o diretório, o relógio e a política de retenção."""
         base = cache_dir if cache_dir is not None else CacheManager().get_cache_dir()
@@ -51,6 +53,7 @@ class JsonFundamentalHistoryStore:
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._schema_version = schema_version
         self._retention = timedelta(days=retention_days)
+        self._bdr_parser_version = bdr_parser_version
 
     def obter(
         self: "JsonFundamentalHistoryStore", ticker: str, data: date
@@ -63,7 +66,10 @@ class JsonFundamentalHistoryStore:
             return None
         if registro.get("schema_version") != self._schema_version:
             return None
-        return self._analise_do_registro(registro)
+        analise = self._analise_do_registro(registro)
+        if analise is None or not self._versao_bdr_valida(registro, analise):
+            return None
+        return analise
 
     def historico(
         self: "JsonFundamentalHistoryStore", ticker: str, inicio: date, fim: date
@@ -136,16 +142,44 @@ class JsonFundamentalHistoryStore:
         return {
             "schema_version": self._schema_version,
             "completa": observacao_completa(analise),
+            "parser_version": self._versao_bdr_atual(analise),
             "fetched_at": self._now().isoformat(),
             "analise": analise_para_dict(analise),
         }
 
     def _imutavel(self: "JsonFundamentalHistoryStore", registro: dict) -> bool:
         """Indica se o registro é completo e está na versão atual do schema."""
-        return (
+        if not (
             registro.get("schema_version") == self._schema_version
             and bool(registro.get("completa"))
-        )
+        ):
+            return False
+        analise = self._analise_do_registro(registro)
+        if analise is None:
+            return False
+        return self._versao_bdr_valida(registro, analise)
+
+    def _versao_bdr_atual(
+        self: "JsonFundamentalHistoryStore", analise: AnaliseFundamental
+    ) -> str | None:
+        """Retorna a versão do parser BDR para análises de BDR."""
+        if analise.classificacao.tipo is TipoAtivo.BDR:
+            return self._versao_bdr()
+        return None
+
+    def _versao_bdr(self: "JsonFundamentalHistoryStore") -> str:
+        """Retorna a versão do parser BDR vigente."""
+        return self._bdr_parser_version or bdr_constants.PARSER_VERSION
+
+    def _versao_bdr_valida(
+        self: "JsonFundamentalHistoryStore",
+        registro: dict,
+        analise: AnaliseFundamental,
+    ) -> bool:
+        """Indica se a observação de BDR está na versão atual do parser."""
+        if analise.classificacao.tipo is not TipoAtivo.BDR:
+            return True
+        return registro.get("parser_version") == self._versao_bdr()
 
     def _analise_do_registro(
         self: "JsonFundamentalHistoryStore", registro: dict

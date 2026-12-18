@@ -33,6 +33,8 @@ class FlowScopeController(DataLoadMixin, FundamentalMixin, PerformanceMixin):
         fundamental_indexadores_provider: object | None = None,
         fundamental_history_store: object | None = None,
         fundamental_resolver_fiagro: object | None = None,
+        fundamental_classificador_fundo: object | None = None,
+        fundamental_classificador_bdr: object | None = None,
         fundamental_bdr_provider: object | None = None,
         fundamental_guidance_store: object | None = None,
         fundamental_short_interest_provider: object | None = None,
@@ -57,6 +59,8 @@ class FlowScopeController(DataLoadMixin, FundamentalMixin, PerformanceMixin):
         self._fundamental_indexadores_provider = fundamental_indexadores_provider
         self._fundamental_history_store = fundamental_history_store
         self._fundamental_resolver_fiagro = fundamental_resolver_fiagro
+        self._fundamental_classificador_fundo = fundamental_classificador_fundo
+        self._fundamental_classificador_bdr = fundamental_classificador_bdr
         self._fundamental_bdr_provider = fundamental_bdr_provider
         self._fundamental_guidance_store = fundamental_guidance_store
         self._fundamental_short_interest_provider = (

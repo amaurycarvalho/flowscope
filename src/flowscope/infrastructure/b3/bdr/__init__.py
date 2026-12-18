@@ -19,7 +19,11 @@ from flowscope.infrastructure.b3.bdr.news import (
     listar_avisos,
     raiz_ticker,
 )
-from flowscope.infrastructure.b3.bdr.parser import parse_dividendo
+from flowscope.infrastructure.b3.bdr.parser import (
+    parse_dividendo,
+    parse_dividendos,
+    parse_identidade,
+)
 from flowscope.infrastructure.b3.bdr.provider import BdrDividendProvider
 from flowscope.infrastructure.b3.bdr.text import extrair_texto
 
@@ -38,6 +42,8 @@ __all__ = [
     "janelas_mensais",
     "listar_avisos",
     "parse_dividendo",
+    "parse_dividendos",
+    "parse_identidade",
     "raiz_ticker",
     "resolver_url_documento",
 ]

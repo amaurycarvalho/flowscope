@@ -19,8 +19,8 @@ from flowscope.domain.fii.fundamentus import (
 
 _PADRAO_TICKER = re.compile(r"^([A-Z]+)(\d+)$")
 
-#: Sufixos de dois dígitos reservados a BDRs (níveis I/II/III e programas 2x/3x).
-_SUFIXOS_BDR = frozenset(str(numero) for numero in range(32, 40))
+#: Sufixos de dois dígitos candidatos a BDR (heurístico ampliado 31..39).
+_SUFIXOS_BDR = frozenset(str(numero) for numero in range(31, 40))
 
 #: Fonte utilizada para registrar a origem de uma classificação.
 class FonteClassificacao(Enum):
@@ -29,8 +29,12 @@ class FonteClassificacao(Enum):
     TAXONOMIA_FII = "taxonomia_fii"
     TAXONOMIA_ETF = "taxonomia_etf"
     SINTAXE = "sintaxe"
+    HEURISTICA = "heuristica"
     CODE_CVM = "code_cvm"
     FIAGRO = "fiagro"
+    CVM = "cvm"
+    B3 = "b3"
+    VALIDADA = "validada"
     NAO_CLASSIFICAVEL = "nao_classificavel"
 
 
@@ -159,6 +163,9 @@ class ClassificacaoAtivo:
 
 ResolverCodeCvm = Callable[[str], str | None]
 ResolverFiagro = Callable[[str], bool]
+ResolverCnpjFundo = Callable[[str], str | None]
+ResolverClassificacaoFundo = Callable[[str], object]
+ResolverClassificacaoBdr = Callable[[str], object]
 
 
 def _classificar_sufixo_acao(
@@ -197,48 +204,54 @@ def classificar_ticker(
     resolver_code_cvm: ResolverCodeCvm | None = None,
     resolver_fiagro: ResolverFiagro | None = None,
     etfs: Collection[str] = ETFS_CONHECIDOS,
+    resolver_cnpj: ResolverCnpjFundo | None = None,
+    resolver_cvm: ResolverClassificacaoFundo | None = None,
+    resolver_registro_fundo: ResolverClassificacaoFundo | None = None,
+    resolver_fundo_cvm: ResolverClassificacaoFundo | None = None,
+    resolver_bdr: ResolverClassificacaoBdr | None = None,
 ) -> ClassificacaoAtivo:
     """Classifica o tipo e o sub-tipo de um ticker de forma determinística.
 
     A decisão combina o sufixo numérico do ticker (sintaxe) com a resolução
-    ``code-cvm-resolution`` (identidade CVM), a resolução de FIAGRO na B3 e,
-    para fundos, taxonomias versionadas. Tickers sem classificação
+    ``code-cvm-resolution`` (identidade CVM), a resolução de FIAGRO na B3,
+    taxonomias versionadas e os fallbacks de identidade/registro CVM para
+    fundos e de validação B3/CVM para BDRs. Tickers sem classificação
     determinística retornam ``TipoAtivo.DESCONHECIDO`` sem inferência a partir
     do nome.
     """
     normalizado = normalizar_ticker(ticker)
     corresponde = _PADRAO_TICKER.match(normalizado)
     if corresponde is None:
-        return ClassificacaoAtivo(
-            ticker=normalizado,
-            tipo=TipoAtivo.DESCONHECIDO,
-            sub_tipo=None,
-            fonte=FonteClassificacao.NAO_CLASSIFICAVEL,
-        )
+        return _nao_classificavel(normalizado)
     prefixo, sufixo = corresponde.groups()
     if not prefixo or not sufixo:
-        return ClassificacaoAtivo(
-            ticker=normalizado,
-            tipo=TipoAtivo.DESCONHECIDO,
-            sub_tipo=None,
-            fonte=FonteClassificacao.NAO_CLASSIFICAVEL,
-        )
+        return _nao_classificavel(normalizado)
     resolver = resolver_code_cvm
     if sufixo in _SUFIXOS_BDR:
-        return ClassificacaoAtivo(
-            ticker=normalizado,
-            tipo=TipoAtivo.BDR,
-            sub_tipo=None,
-            fonte=FonteClassificacao.SINTAXE,
-        )
+        return _classificar_bdr(normalizado, resolver_bdr)
     if sufixo == "11":
+        resolvers = {
+            "cnpj": resolver_cnpj,
+            "cvm": resolver_cvm or resolver_registro_fundo,
+            "fundo_cvm": resolver_fundo_cvm,
+        }
         return _classificar_sufixo_onze(
-            normalizado, resolver, taxonomia_fii, etfs, resolver_fiagro
+            normalizado,
+            resolver,
+            taxonomia_fii,
+            etfs,
+            resolver_fiagro,
+            resolvers,
         )
     if 3 <= int(sufixo) <= 9:
         return _classificar_sufixo_acao(sufixo, normalizado, resolver)
+    return _nao_classificavel(normalizado)
+
+
+def _nao_classificavel(ticker: str) -> ClassificacaoAtivo:
+    """Monta a classificação de ticker sem classificação determinística."""
     return ClassificacaoAtivo(
-        ticker=normalizado,
+        ticker=ticker,
         tipo=TipoAtivo.DESCONHECIDO,
         sub_tipo=None,
         fonte=FonteClassificacao.NAO_CLASSIFICAVEL,
@@ -251,6 +264,7 @@ def _classificar_sufixo_onze(
     taxonomia_fii: TaxonomiaFii | None,
     etfs: Collection[str],
     resolver_fiagro: ResolverFiagro | None = None,
+    resolvers: Mapping[str, object] | None = None,
 ) -> ClassificacaoAtivo:
     """Classifica tickers com sufixo ``11`` (fundos ou unidades de ação)."""
     taxonomia = taxonomia_fii or TAXONOMIA_FII_PADRAO
@@ -275,6 +289,9 @@ def _classificar_sufixo_onze(
             sub_tipo=SubTipoFii.FIAGRO,
             fonte=FonteClassificacao.FIAGRO,
         )
+    cvm = _classificar_fundo_cvm(ticker, resolvers or {})
+    if cvm is not None:
+        return cvm
     if resolver is not None and resolver(ticker) is not None:
         return ClassificacaoAtivo(
             ticker=ticker,
@@ -282,12 +299,15 @@ def _classificar_sufixo_onze(
             sub_tipo=SubTipoAcao.ORDINARIA,
             fonte=FonteClassificacao.CODE_CVM,
         )
-    return ClassificacaoAtivo(
-        ticker=ticker,
-        tipo=TipoAtivo.DESCONHECIDO,
-        sub_tipo=None,
-        fonte=FonteClassificacao.NAO_CLASSIFICAVEL,
-    )
+    return _nao_classificavel(ticker)
+
+
+from flowscope.domain.fii.classification_bdr import (
+    classificar_bdr as _classificar_bdr,
+)
+from flowscope.domain.fii.classification_fundo_cvm import (
+    classificar_fundo_cvm as _classificar_fundo_cvm,
+)
 
 
 def elegivel_ffo(classificacao: ClassificacaoAtivo) -> bool:

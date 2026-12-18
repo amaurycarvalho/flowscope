@@ -44,6 +44,12 @@ class FundamentalMixin:
             indexadores_provider=self._fundamental_indexadores_provider,
             historico_store=self._fundamental_history_store,
             resolver_fiagro=self._fundamental_resolver_fiagro,
+            resolver_classificacao_fundo=getattr(
+                self, "_fundamental_classificador_fundo", None
+            ),
+            resolver_classificacao_bdr=getattr(
+                self, "_fundamental_classificador_bdr", None
+            ),
             bdr_provider=self._fundamental_bdr_provider,
             guidance_store=self._fundamental_guidance_store,
         )

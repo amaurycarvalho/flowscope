@@ -1,61 +1,44 @@
 """Parser do texto de avisos aos acionistas de BDR.
 
-Extrai, quando presentes, o valor do dividendo por BDR em reais, a data-com, a
-data de pagamento e o tipo do evento (dividendo ou juros sobre capital próprio),
-além do código ISIN, do nome do depositário e do nome da empresa. Avisos cujo
-texto não permita extrair valor e data-com são descartados.
+Extrai identidade (ISIN, depositário, empresa, nível e observação fiscal) de
+qualquer texto legível e eventos de dividendo com valor por BDR, data-com,
+data de pagamento e tipo. Suporta múltiplos eventos por aviso e variantes de
+redação em português e inglês, incluindo datas com mês por extenso.
 """
 
 import re
-from datetime import date
-from decimal import Decimal
 
 from flowscope.domain.bdr import DividendoBdr
-from flowscope.infrastructure.fii.fundamentus.normalizers import (
-    para_data,
-    para_decimal,
+from flowscope.infrastructure.b3.bdr.parser_eventos import (
+    data_pagamento_do_evento,
+    pares_eventos,
 )
 
-_VALOR_POR_BDR = re.compile(
-    r"R\$\s*([\d.]+,\d+)\s*(?:por|/)\s*BDR", re.IGNORECASE
-)
-_DATA_COM = (
-    re.compile(r"titulares de BDRs? em\s+(\d{2}/\d{2}/\d{4})", re.IGNORECASE),
-    re.compile(
-        r"entitled BDR Shareholders on\s+(\d{2}/\d{2}/\d{4})", re.IGNORECASE
-    ),
-)
-_DATA_PAGAMENTO = (
-    re.compile(
-        r"data de pagamento\s*[:\-]?\s*(\d{2}/\d{2}/\d{4})", re.IGNORECASE
-    ),
-    re.compile(r"pago no dia\s+(\d{2}/\d{2}/\d{4})", re.IGNORECASE),
-    re.compile(
-        r"payment will be completed on\s+(\d{2}/\d{2}/\d{4})", re.IGNORECASE
-    ),
+_ISIN_ANCORADO = (
+    re.compile(r"c[óo]digo\s+ISIN\s*[:\-]?\s*([A-Z]{2}[A-Z0-9]{9}\d)", re.IGNORECASE),
+    re.compile(r"ISIN\s+code\s*[:\-]?\s*([A-Z]{2}[A-Z0-9]{9}\d)", re.IGNORECASE),
 )
 _ISIN = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}\d)\b")
 _TIPO_JCP = re.compile(r"juros sobre capital", re.IGNORECASE)
 _TIPO_DIVIDENDO = re.compile(r"dividendo", re.IGNORECASE)
 
-#: Nível do programa de BDR informado no aviso (PT e EN).
 _NIVEL_PROGRAMA = (
     re.compile(r"Programa de BDR\s+(Nível\s+[^,]+?)\s+da", re.IGNORECASE),
     re.compile(
         r"(Unsponsored\s+Level\s+[^,]+?)\s+BDR Program", re.IGNORECASE
     ),
 )
-#: Observação fiscal do aviso (dedução de IR/IOF/tarifa).
 _OBSERVACAO = (
     re.compile(r"Obs\.:\s*(.+?)\.(?:\s|$)", re.IGNORECASE),
     re.compile(r"PS:\s*(.+?)\.(?:\s|$)", re.IGNORECASE),
 )
-
-#: Padrões rotulados (``Depositário: X``), aplicados no texto original.
 _DEPOSITARIO_ROTULO = (
-    re.compile(r"deposit[aá]rio\s*[:\-]\s*([^\n:]+)", re.IGNORECASE),
+    re.compile(
+        r"deposit[aá]rio\s*[:\-]\s*([^\n:]+?)"
+        r"(?=\s+(?:Empresa|Gestor|Programa|CNPJ|ISIN)\b|$)",
+        re.IGNORECASE,
+    ),
 )
-#: Padrões em prosa usados nos avisos reais da CVM.
 _DEPOSITARIO_REAL = (
     re.compile(
         r"(?:O|A|Os|As)\s+([A-ZÀ-Ú][^,]{1,60}?)\s*,\s*"
@@ -68,37 +51,34 @@ _DEPOSITARIO_REAL = (
     ),
 )
 _EMPRESA_ROTULO = (
-    re.compile(r"empresa\s*[:\-]\s*([^\n:]+)", re.IGNORECASE),
+    re.compile(
+        r"empresa\s*[:\-]\s*([^\n:]+?)"
+        r"(?=\s+(?:Deposit[aá]rio|Gestor|Programa|CNPJ|ISIN)\b|$)",
+        re.IGNORECASE,
+    ),
 )
 _EMPRESA_REAL = (
     re.compile(
         r"\bda\s+([A-ZÀ-Ú][^,]{1,60}?)\s*,\s*c[óo]digo\s+ISIN",
         re.IGNORECASE,
     ),
-    re.compile(
-        r"\bof\s+([A-ZÀ-Ú][^,]{1,60}?)\s*\(Company\)", re.IGNORECASE
-    ),
+    re.compile(r"\bof\s+([A-ZÀ-Ú][^,]{1,60}?)\s*\(Company\)", re.IGNORECASE),
 )
 
 _TIPO_DIVIDENDOS = "Dividendos"
 _TIPO_JCP_TEXTO = "Juros sobre Capital Próprio"
 
 
-def parse_dividendo(texto: str) -> DividendoBdr | None:
-    """Extrai um dividendo do texto do aviso, ou ``None`` sem valor/data-com."""
-    if not texto:
+def parse_identidade(texto: str) -> DividendoBdr | None:
+    """Extrai a identidade fiscal/programa de qualquer texto legível de aviso."""
+    if not texto or not texto.strip():
         return None
     plano = _achatar(texto)
-    valor = _valor_por_bdr(plano)
-    data_com = _primeira_data(_DATA_COM, plano)
-    if valor is None or data_com is None:
-        return None
     return DividendoBdr(
-        valor=valor,
-        data_com=data_com,
-        data_pagamento=_primeira_data(_DATA_PAGAMENTO, plano),
+        valor=None,
+        data_com=None,
         tipo=_tipo(plano),
-        isin=_primeiro_texto(_ISIN, plano),
+        isin=_isin(plano),
         depositario=_depositario(texto, plano),
         empresa=_empresa(texto, plano),
         nivel_programa=_primeiro_texto_grupos(_NIVEL_PROGRAMA, plano),
@@ -106,39 +86,68 @@ def parse_dividendo(texto: str) -> DividendoBdr | None:
     )
 
 
+def parse_dividendos(texto: str) -> list[DividendoBdr]:
+    """Extrai todos os eventos de dividendo reconhecíveis do texto do aviso."""
+    if not texto or not texto.strip():
+        return []
+    plano = _achatar(texto)
+    identidade = parse_identidade(texto)
+    resultados: list[DividendoBdr] = []
+    for evento in pares_eventos(plano):
+        dividendo = _evento_dividendo(identidade, plano, evento)
+        if dividendo is not None:
+            resultados.append(dividendo)
+    return resultados
+
+
+def _evento_dividendo(
+    identidade: DividendoBdr | None,
+    plano: str,
+    evento: tuple[object, object, str],
+) -> DividendoBdr | None:
+    """Monta um evento de dividendo, ou ``None`` sem valor/data-com."""
+    valor, data_com, trecho = evento
+    if valor is None or data_com is None:
+        return None
+    return DividendoBdr(
+        valor=valor,
+        data_com=data_com,
+        data_pagamento=data_pagamento_do_evento(trecho, plano),
+        tipo=_tipo(trecho) or _tipo(plano),
+        **_campos_identidade(identidade),
+    )
+
+
+def _campos_identidade(
+    identidade: DividendoBdr | None,
+) -> dict[str, str | None]:
+    """Extrai os campos de identidade do aviso para reutilizar nos eventos."""
+    if identidade is None:
+        return {
+            "isin": None,
+            "depositario": None,
+            "empresa": None,
+            "nivel_programa": None,
+            "observacao": None,
+        }
+    return {
+        "isin": identidade.isin,
+        "depositario": identidade.depositario,
+        "empresa": identidade.empresa,
+        "nivel_programa": identidade.nivel_programa,
+        "observacao": identidade.observacao,
+    }
+
+
+def parse_dividendo(texto: str) -> DividendoBdr | None:
+    """Extrai o primeiro dividendo do texto, ou ``None`` sem valor/data-com."""
+    eventos = parse_dividendos(texto)
+    return eventos[0] if eventos else None
+
+
 def _achatar(texto: str) -> str:
     """Colapsa espaços e quebras de linha para simplificar as expressões."""
     return re.sub(r"\s+", " ", texto).strip()
-
-
-def _valor_por_bdr(texto: str) -> Decimal | None:
-    """Extrai o valor por BDR do texto."""
-    match = _VALOR_POR_BDR.search(texto)
-    if match is None:
-        return None
-    return para_decimal(match.group(1))
-
-
-def _primeira_data(
-    padroes: tuple[re.Pattern[str], ...], texto: str
-) -> date | None:
-    """Retorna a primeira data capturada por qualquer um dos padrões."""
-    for padrao in padroes:
-        match = padrao.search(texto)
-        if match is not None:
-            data = para_data(match.group(1))
-            if data is not None:
-                return data
-    return None
-
-
-def _primeiro_texto(padrao: re.Pattern[str], texto: str) -> str | None:
-    """Retorna o primeiro grupo textual capturado pelo padrão."""
-    match = padrao.search(texto)
-    if match is None:
-        return None
-    valor = match.group(1).strip()
-    return valor or None
 
 
 def _primeiro_texto_grupos(
@@ -146,10 +155,25 @@ def _primeiro_texto_grupos(
 ) -> str | None:
     """Retorna o primeiro grupo textual capturado por qualquer padrão."""
     for padrao in padroes:
-        valor = _primeiro_texto(padrao, texto)
-        if valor:
-            return valor
+        match = padrao.search(texto)
+        if match is not None:
+            valor = match.group(1).strip()
+            if valor:
+                return valor
     return None
+
+
+def _isin(texto: str) -> str | None:
+    """Extrai o ISIN ancorado em 'código ISIN', com fallback genérico."""
+    for padrao in _ISIN_ANCORADO:
+        match = padrao.search(texto)
+        if match is not None:
+            return match.group(1).strip() or None
+    match = _ISIN.search(texto)
+    if match is None:
+        return None
+    valor = match.group(1).strip()
+    return valor or None
 
 
 def _depositario(texto: str, plano: str) -> str | None:

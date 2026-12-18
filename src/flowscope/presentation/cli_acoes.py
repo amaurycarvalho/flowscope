@@ -79,6 +79,12 @@ def _montar_caso_fundamental(
         resolver_fiagro=nucleo.resolver_fiagro,
         bdr_provider=nucleo.fundamental_bdr_provider,
         guidance_store=nucleo.guidance_store,
+        resolver_classificacao_fundo=getattr(
+            nucleo, "resolver_classificacao_fundo", None
+        ),
+        resolver_classificacao_bdr=getattr(
+            nucleo, "resolver_classificacao_bdr", None
+        ),
     )
 
 

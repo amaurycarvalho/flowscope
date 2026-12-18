@@ -4,6 +4,7 @@ import logging
 
 import requests
 
+from flowscope.domain.cvm import normalizar_cnpj
 from flowscope.infrastructure.b3.funds_client.constants import TTL_CODIGO_CVM_DIAS
 from flowscope.infrastructure.b3.funds_client.cvm import _normalizar_code_cvm
 
@@ -19,17 +20,89 @@ def _raiz_ticker(ticker: str) -> str:
     return raiz or ticker.strip().upper()
 
 
-def _registro_da_raiz(dados: object, raiz: str) -> dict | None:
-    """Retorna o registro cujo ``issuingCompany`` é a raiz do ticker."""
+def _registro_da_raiz(
+    dados: object, raiz: str, ticker: str | None = None
+) -> dict | None:
+    """Retorna o registro cuja raiz/identificador corresponde ao ticker."""
     if not isinstance(dados, dict):
         return None
     for item in dados.get("results", []):
         if not isinstance(item, dict):
             continue
-        emissor = str(item.get("issuingCompany") or "").strip().upper()
-        if emissor == raiz:
+        if _registro_coincide(item, raiz, ticker):
             return item
     return None
+
+
+def _registro_coincide(item: dict, raiz: str, ticker: str | None) -> bool:
+    """Indica se o item da B3 representa a raiz/ticker consultado."""
+    emissor = str(item.get("issuingCompany") or "").strip().upper()
+    alvo = ticker.strip().upper() if ticker else raiz
+    if emissor in {raiz, alvo}:
+        return True
+    for chave in ("ticker", "codigoNegociacao", "symbol", "codigo"):
+        valor = str(item.get(chave) or "").strip().upper()
+        if valor and valor in {raiz, alvo}:
+            return True
+    return False
+
+
+def _campo_texto(item: dict, chaves: tuple[str, ...]) -> str | None:
+    """Retorna o primeiro campo textual não vazio do item."""
+    for chave in chaves:
+        valor = item.get(chave)
+        if valor is not None and str(valor).strip():
+            return str(valor).strip()
+    return None
+
+
+def _identidade_item(
+    item: dict | None, disponivel: bool = True
+) -> dict[str, object]:
+    """Normaliza os campos de identidade/validação de um item da B3."""
+    if item is None:
+        return {
+            "codeCVM": None,
+            "nome": None,
+            "typeBDR": None,
+            "cnpj": None,
+            "segmento": None,
+            "isin": None,
+            "disponivel": disponivel,
+            "encontrado": False,
+        }
+    codigo = item.get("codeCVM")
+    cnpj_texto = _campo_texto(
+        item, ("cnpj", "CNPJ", "cnpjCompany", "cnpjCompanhia")
+    )
+    cnpj = normalizar_cnpj(cnpj_texto) if cnpj_texto else None
+    return {
+        "codeCVM": (
+            _normalizar_code_cvm(str(codigo))
+            if codigo is not None and str(codigo).strip()
+            else None
+        ),
+        "nome": _nome_do_registro(item),
+        "typeBDR": _campo_texto(
+            item, ("typeBDR", "typeBdr", "tipoBDR", "tipo_bdr", "bdrType")
+        ),
+        "cnpj": cnpj or None,
+        "segmento": _campo_texto(
+            item,
+            (
+                "segment",
+                "segmento",
+                "sector",
+                "setor",
+                "segmentoAtuacao",
+            ),
+        ),
+        "isin": _campo_texto(
+            item, ("isin", "codigoISIN", "codigoIsin", "ISIN")
+        ),
+        "disponivel": disponivel,
+        "encontrado": True,
+    }
 
 
 def _nome_do_registro(item: dict) -> str | None:
@@ -48,7 +121,7 @@ def _total_paginas(dados: object) -> int:
 
 
 def _identidade_de(dados: dict) -> dict[str, object]:
-    """Normaliza ``codeCVM``/``nome`` de um payload persistido ou remoto."""
+    """Normaliza a identidade de um payload persistido ou remoto."""
     codigo = dados.get("codeCVM")
     codigo = (
         _normalizar_code_cvm(str(codigo))
@@ -56,10 +129,25 @@ def _identidade_de(dados: dict) -> dict[str, object]:
         else None
     )
     nome = dados.get("nome")
-    return {
+    cnpj_texto = dados.get("cnpj")
+    cnpj = normalizar_cnpj(str(cnpj_texto)) if cnpj_texto else None
+    resultado = {
         "codeCVM": codigo,
         "nome": nome if isinstance(nome, str) else None,
+        "typeBDR": dados.get("typeBDR"),
+        "cnpj": cnpj or None,
+        "segmento": dados.get("segmento"),
+        "isin": dados.get("isin"),
+        "disponivel": dados.get("disponivel", True),
+        "encontrado": dados.get("encontrado"),
     }
+    if resultado["encontrado"] is None:
+        resultado["encontrado"] = any(
+            valor is not None
+            for chave, valor in resultado.items()
+            if chave not in {"disponivel", "encontrado"}
+        )
+    return resultado
 
 
 class FundosCodeCvmMixin:
@@ -85,6 +173,26 @@ class FundosCodeCvmMixin:
         usada pela resolução de codeCVM, sem nova fonte de dados.
         """
         return self._identidade_empresa(ticker).get("nome")
+
+    def obter_empresa_listada(
+        self: "FundosCodeCvmMixin", ticker: str
+    ) -> dict[str, object]:
+        """Retorna a identidade da empresa listada, incluindo ``typeBDR``/CNPJ."""
+        return self._identidade_empresa(ticker)
+
+    def obter_type_bdr(
+        self: "FundosCodeCvmMixin", ticker: str
+    ) -> str | None:
+        """Retorna o ``typeBDR`` da empresa listada, ou ``None``."""
+        valor = self._identidade_empresa(ticker).get("typeBDR")
+        return str(valor) if valor else None
+
+    def obter_cnpj_listada(
+        self: "FundosCodeCvmMixin", ticker: str
+    ) -> str | None:
+        """Retorna o CNPJ normalizado da empresa listada, ou ``None``."""
+        valor = self._identidade_empresa(ticker).get("cnpj")
+        return str(valor) if valor else None
 
     def _identidade_empresa(
         self: "FundosCodeCvmMixin", ticker: str
@@ -117,7 +225,7 @@ class FundosCodeCvmMixin:
             logger.warning(
                 "Falha ao resolver identidade do ticker %s", ticker, exc_info=True
             )
-            return {"codeCVM": None, "nome": None}
+            return _identidade_item(None, disponivel=False)
         return _identidade_de(payload)
 
     def _consultar_empresa_por_api(
@@ -133,15 +241,11 @@ class FundosCodeCvmMixin:
         page_number = 1
         while True:
             dados = self._consultar_empresas(raiz, page_number)
-            item = _registro_da_raiz(dados, raiz)
+            item = _registro_da_raiz(dados, raiz, ticker)
             if item is not None:
-                codigo = item.get("codeCVM")
-                return {
-                    "codeCVM": _normalizar_code_cvm(str(codigo)) if codigo else None,
-                    "nome": _nome_do_registro(item),
-                }
+                return _identidade_item(item, disponivel=True)
             if page_number >= _total_paginas(dados):
-                return {"codeCVM": None, "nome": None}
+                return _identidade_item(None, disponivel=True)
             page_number += 1
 
     def _consultar_empresas(

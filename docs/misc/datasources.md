@@ -282,8 +282,26 @@ GET https://sistemaswebb3-listados.b3.com.br/fundsListedProxy/Search/
 }
 ```
 
-`typeFund` é tentado em `FII`, `FIAGRO`, `FIP` e `FIDC`. `pageSize=120` é o
-maior valor aceito pela API; acima disso a resposta vem vazia.
+`typeFund` é tentado em `FII`, `FIAGRO`, `FIP` e `FIDC`. Para tickers com
+sufixo `11`, quando nenhum desses tipos encontra a raiz do ticker, a resolução
+itera ainda as seis categorias versionadas de ETF da B3:
+
+| Categoria | Exemplo de CNPJ de classe |
+| --- | --- |
+| `ETF` | `BOVA11` |
+| `ETF-RF` | — |
+| `ETF-FII` | — |
+| `ETF-CRIPTO` | `HASH11` (`38.314.708/0001-90`), `BITH11` (`41.256.573/0001-68`), `ETHE11` (`41.907.631/0001-76`), `QBTC11` (`39.979.022/0001-80`) |
+| `ETF-INT-RF` | — |
+| `ETF-MOEDA` | — |
+
+A lista de categorias é versionada em `CATEGORIAS_ETF_VERSAO`
+(`infrastructure/b3/funds_client/constants.py`), sem consultar
+`assets/funds.json` em runtime. A raiz do ticker é comparada com o `acronym`
+da listagem e a classe selecionada é a que possui `idMain` não nulo; o fluxo
+ticker → `GetListFunds` → `GetListClassFund` → `idFNET`/CNPJ da classe é o
+mesmo dos demais fundos. `pageSize=120` é o maior valor aceito pela API; acima
+disso a resposta vem vazia.
 
 **Saída**
 
@@ -411,7 +429,27 @@ GET https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/
 
 **Normalização:** `codeCVM` sem zeros à esquerda e nome de exibição
 (`tradingName`, com fallback para `companyName`). O resultado é cacheado por
-30 dias.
+30 dias. O mesmo registro expõe ainda `typeBDR`, `cnpj`, `segmento` e `isin`
+quando presentes, reutilizados na validação de BDRs.
+
+#### Validação de BDR e fallback heurístico
+
+**Módulos:** `infrastructure/fii/bdr_classification.py`,
+`infrastructure/cvm/companhias_estrangeiras.py`
+
+Tickers com sufixo `31..39` são candidatos a BDR. A classificação determinística
+valida o candidato com `GetInitialCompanies`/`typeBDR` da B3 (`DR2`, `DR3`,
+`DRE`) e com o cadastro CVM de companhias estrangeiras
+(`cad_cia_estrang.csv`) pelo CNPJ normalizado. Quando a consulta disponível
+identifica um instrumento não-BDR (por exemplo, derivativo com segmento
+financeiro e ISIN `BRBMEF...`), o heurístico **não** é aplicado.
+
+Somente quando B3 e CVM falham ou são inconclusivos o sistema cai no
+heurístico de sufixo `31..39`, registrando a origem `heuristica`/`sintaxe`;
+quando validado, registra a origem `validada`. **Risco aceito:** no modo
+heurístico offline, derivativos com sufixo `31..39` podem ser classificados
+como BDR; a validação B3/CVM é sempre tentada antes para reduzir falsos
+positivos.
 
 ### 3.3 Relatórios estruturados (`GetStructuredReports`)
 
@@ -744,12 +782,35 @@ registro como conteúdo.
 **Módulos:** `infrastructure/b3/bdr/`
 
 O mesmo Plantão é consultado mês a mês por até 12 meses, usando a raiz do
-ticker como `palavra`. São mantidos apenas títulos que contenham
-`Aviso aos Acionistas` e `(<RAIZ>)`. A página `Detail` é baixada e o link do
-documento é resolvido para o visualizador da CVM RAD, cujo PDF é baixado e
-interpretado como dividendo/identidade do BDR.
+ticker como `palavra`. São mantidos títulos com `Aviso`/`Avisos aos
+Acionistas` e a raiz entre parênteses com ou sem sufixo numérico
+(`(EXXO)` ou `(EXXO34)`), rejeitando raízes embutidas em outra palavra e
+deduplicando itens por identificador de notícia. A página `Detail` é baixada e
+o link do documento é resolvido para o visualizador da CVM RAD, cujo PDF é
+baixado e interpretado.
 
-**Cache:** listagem de avisos por 1 dia; PDFs em `<cache>/bdr/`.
+**Identidade e eventos:** a identidade (depositário, empresa, ISIN, nível do
+programa e observação fiscal) é extraída de todo aviso com texto legível,
+mesmo sem dividendo reconhecível, preferindo o aviso mais recente com dado
+válido sem descartar campos de avisos anteriores. Cada aviso pode produzir
+múltiplos eventos de dividendo; o parser reconhece valores por BDR em
+variações PT/EN e datas-com/data-pagamento numéricas ou por extenso, incluindo
+`record date` e meses em português/inglês. Eventos sem valor ou data-com são
+ignorados isoladamente.
+
+**Enriquecimento CVM:** quando o CNPJ do BDR é resolvido pela B3
+(`GetInitialCompanies`, inclusive por cache persistido), o cadastro CVM de
+companhias estrangeiras (`cad_cia_estrang.csv`) enriquece nome da empresa,
+país de origem, setor, situação cadastral e auditor; falhas ou ausências da
+CVM preservam depositário, empresa e ISIN extraídos dos avisos e deixam os
+campos CVM ausentes como `N/A`.
+
+**Cache:** listagem de avisos por 1 dia, com chave versionada por
+`PARSER_VERSION` (`bdr_avisos_<PARSER_VERSION>_...`); PDFs em `<cache>/bdr/`
+(conteúdo bruto histórico, não versionado). A observação persistida de BDR no
+histórico de fundamentos registra `parser_version`; uma mudança de versão
+impede reutilizá-la como definitiva e força o recomputo. O `PARSER_VERSION`
+atual é `bdr-2`.
 
 ### 4.2 Censuras públicas e condições excepcionais
 
@@ -928,7 +989,50 @@ Colunas relevantes:
 _short interest_. O mapa normalizado é cacheado por hash do arquivo e versão
 do parser.
 
-### 5.6 Visualizador RAD — PDF (`ExibirPDF`)
+### 5.6 Registro de fundos e classes (`registro_fundo_classe`)
+
+**Módulo:** `infrastructure/cvm/registro_fundo.py`
+
+```text
+GET https://dados.cvm.gov.br/dados/FI/DOC/REGISTRO_FUNDO/DADOS/
+    registro_fundo_classe.zip
+```
+
+**Saída:** ZIP snapshot corrente com `registro_classe.csv` e
+`registro_fundo.csv` (latin1, delimitador `;`). As classes são indexadas pelo
+`CNPJ_Classe` normalizado e combinadas com o fundo pelo `CNPJ_Fundo`; campos
+ausentes na classe são completados pelo registro do fundo.
+
+**Mapeamento de classificação (`Tipo_Classe`):**
+
+| `Tipo_Classe` | Situação | `TipoAtivo` |
+| --- | --- | --- |
+| `FIIM` | ativa | `ETF` |
+| `FII` | ativa | `FII` |
+| demais ou cancelada/inativa | — | sem classificação |
+
+Somente classes/fundos em situação ativa classificam; situações canceladas,
+inativas, em liquidação ou encerradas não alteram a classificação existente.
+O fallback CVM é consultado na classificação determinística de tickers com
+sufixo `11` depois da taxonomia de FIIs, da lista estática `ETFS_CONHECIDOS`
+e do resolvedor de FIAGRO, e antes de `codeCVM`/`DESCONHECIDO`; a identidade
+B3 fornece o CNPJ da classe.
+
+**Enriquecimento de ETF:** o registro fornece nome, CNPJ, administrador,
+gestor, patrimônio líquido e `Data_Patrimonio_Liquido`. A precedência é das
+fontes primárias (Fundamentus/B3): a CVM preenche apenas campos ausentes na
+composição de fundamentos. Quando a data vem somente do registro CVM, a data
+de referência do preço de fechamento é mantida se existir. Falhas de download,
+parse ou CNPJ ausente resultam em campos `N/A`, sem interromper a watchlist.
+
+**Limitações:** o registro é um snapshot corrente (não histórico) e não
+fornece VP/Cota, número de cotas, número de cotistas nem dividendos de ETF;
+esses campos continuam `N/A` para ETFs. O cache bruto fica em
+`<cache>/cvm/registro_fundo_classe/<ANO>/registro_fundo_classe.zip`, com hash,
+metadados e revalidação condicional a cada 6 horas, versionado por
+`PARSER_VERSION`.
+
+### 5.7 Visualizador RAD — PDF (`ExibirPDF`)
 
 **Módulo:** `infrastructure/cvm/pdf.py`
 
@@ -961,7 +1065,7 @@ BDR.
 
 ---
 
-### 5.7 Títulos de renda fixa (FRE, SECURIT e FII)
+### 5.8 Títulos de renda fixa (FRE, SECURIT e FII)
 
 **Módulos:** `infrastructure/cvm/renda_fixa_*.py`,
 `application/renda_fixa/` e `infrastructure/cvm/renda_fixa_cache.py`
@@ -1217,7 +1321,7 @@ Além dos caches por data, a aplicação mantém:
 | `<cache>/document-summaries/...` | Resumos de documentos/notícias |
 | `<cache>/document-texts/...` | Textos extraídos de documentos/notícias |
 | `<cache>/guidance/...` | Guidance de distribuição por FII |
-| `<cache>/cvm/<DATASET>/<ANO>/` | ZIPs/CSVs brutos, hash e metadados da CVM |
+| `<cache>/cvm/<DATASET>/<ANO>/` | ZIPs/CSVs brutos, hash e metadados da CVM (inclui `registro_fundo_classe` e `cad_cia_estrang`) |
 | `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência |
 | `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt |
 | `<cache>/calendar/holidays/<ANO>.json` | Feriados anuais normalizados, TTL e metadados de origem |
@@ -1237,11 +1341,13 @@ disponível para cada campo é usado.
 | Dado | Fonte primária | Fallbacks |
 | --- | --- | --- |
 | Nome, identidade e classificação de FII | Fundamentus | B3 (fundos/informe mensal), CVM (INF_ANUAL) |
+| Classificação e identidade de ETF | B3 (categorias de ETF/CNPJ) + CVM (registro de fundos, `FIIM`/`FII`) | `ETFS_CONHECIDOS` (fallback offline) |
+| Enriquecimento de ETF (nome, CNPJ, administrador, gestor, patrimônio e data do patrimônio) | Fundamentus/B3 | CVM (registro de fundos); falha vira `N/A` |
 | CNPJ de companhia aberta | Fundamentus | B3 (empresas listadas), CVM (FCA) |
 | Cotação e preço de fechamento | B3 (dados de negociação) | — |
 | Patrimônio, cotas, cotistas e VP/Cota | B3 (informe mensal) | CVM (INF_MENSAL) |
 | Proventos e dividendos | B3 (relatórios estruturados) | Fundamentus; BDR para ativos BDR |
-| Dividendos de BDR | B3 (Plantão + CVM RAD) | — |
+| Dividendos e identidade de BDR | B3 (Plantão + CVM RAD), B3 (`GetInitialCompanies`) | CVM (`cad_cia_estrang.csv`) para enriquecimento; avisos para BDRs não registrados |
 | FFO | Fundamentus (reportado) | CVM (INF_TRIMESTRAL + motor determinístico) |
 | Número de acionistas e free float | CVM (FCA/FRE) | — |
 | Ações alugadas (_short interest_) | B3 (BDI) | — |

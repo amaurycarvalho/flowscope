@@ -16,14 +16,20 @@ from flowscope.application.fundamental_ports import (
     CAMPO_CNPJ,
     CAMPO_CNPJ_ADMINISTRADOR,
     CAMPO_CNPJ_GESTOR,
+    CAMPO_DATA_REFERENCIA,
     CAMPO_GESTOR,
+    CAMPO_NOME,
+    CAMPO_PATRIMONIO,
     CAMPO_RAZAO_SOCIAL,
     CampoFundamental,
 )
-from flowscope.domain.cvm import AnnualReport, FundIdentity
+from flowscope.domain.cvm import AnnualReport, FundIdentity, normalizar_cnpj
 from flowscope.infrastructure.cvm.annual import CvmAnnualRepository
 from flowscope.infrastructure.cvm.identity import resolver_identidade
 from flowscope.infrastructure.cvm.quarterly import CvmQuarterlyRepository
+from flowscope.infrastructure.cvm.registro_fundo import (
+    CvmRegistroFundoRepository,
+)
 
 logger = logging.getLogger("flowscope")
 
@@ -156,6 +162,88 @@ class CvmIndexadoresProvider:
                 "Falha ao obter indexadores CVM de %s", ticker, exc_info=True
             )
             return {}
+
+
+class CvmRegistroFundDataProvider:
+    """Enriquece ETFs com nome, patrimônio e administração do registro CVM."""
+
+    def __init__(
+        self: "CvmRegistroFundDataProvider",
+        repository: CvmRegistroFundoRepository | None = None,
+        resolver: Callable[[str], object] | None = None,
+    ) -> None:
+        """Inicializa o provedor com o repositório do registro e o resolvedor."""
+        self._repository = repository or CvmRegistroFundoRepository()
+        self._resolver = resolver or resolver_identidade
+
+    def obter(
+        self: "CvmRegistroFundDataProvider", ticker: str, reference_date: date
+    ) -> dict[str, CampoFundamental]:
+        """Retorna os campos disponíveis no registro CVM, tolerando falhas."""
+        try:
+            cnpj = self._resolver_cnpj(ticker)
+            if not cnpj:
+                return {}
+            registro = self._repository.get(cnpj, reference_date)
+            if registro is None or not registro.ativo:
+                return {}
+        except Exception:  # aquisição tolerante por ticker
+            logger.warning(
+                "Falha ao obter registro CVM de %s", ticker, exc_info=True
+            )
+            return {}
+        return _campos_do_registro(registro)
+
+    def _resolver_cnpj(
+        self: "CvmRegistroFundDataProvider", ticker: str
+    ) -> str | None:
+        """Resolve o CNPJ do fundo a partir da identidade retornada."""
+        identidade = self._resolver(ticker)
+        if identidade is None:
+            return None
+        if isinstance(identidade, str):
+            return normalizar_cnpj(identidade) or None
+        for atributo in ("cnpj_fundo_classe", "cnpj", "trading_name"):
+            valor = getattr(identidade, atributo, None)
+            if isinstance(valor, str) and valor.strip():
+                cnpj = normalizar_cnpj(valor)
+                if cnpj:
+                    return cnpj
+        return None
+
+
+def _campos_do_registro(
+    registro: object,
+) -> dict[str, CampoFundamental]:
+    """Mapeia a classe/registro CVM para os campos fundamentalistas."""
+    campos: dict[str, CampoFundamental] = {}
+    _adicionar(campos, CAMPO_NOME, getattr(registro, "nome", None))
+    _adicionar(campos, CAMPO_CNPJ, getattr(registro, "cnpj", None))
+    _adicionar(
+        campos, CAMPO_ADMINISTRADOR, getattr(registro, "administrador", None)
+    )
+    _adicionar(
+        campos,
+        CAMPO_CNPJ_ADMINISTRADOR,
+        getattr(registro, "cnpj_administrador", None),
+    )
+    _adicionar(campos, CAMPO_GESTOR, getattr(registro, "gestor", None))
+    _adicionar(campos, CAMPO_CNPJ_GESTOR, getattr(registro, "cnpj_gestor", None))
+    _adicionar(
+        campos,
+        CAMPO_PATRIMONIO,
+        getattr(registro, "patrimonio_liquido", None),
+    )
+    _adicionar(
+        campos,
+        CAMPO_DATA_REFERENCIA,
+        getattr(registro, "data_patrimonio", None),
+    )
+    return campos
+
+
+#: Alias de compatibilidade para o provedor do registro de fundos CVM.
+CvmFundRegistryDataProvider = CvmRegistroFundDataProvider
 
 
 def _adicionar(

@@ -29,7 +29,10 @@ from flowscope.infrastructure.b3.funds_client.constants import (
     _PROGRAMAS_URL,
     _TIPO_PROVENTOS,
     _URL_DOCUMENTO_PDF,
+    CATEGORIAS_ETF,
+    CATEGORIAS_ETF_VERSAO,
     PARSER_VERSION,
+    TIPOS_ETF,
     TIPOS_FUNDO,
     TTL_CODIGO_CVM_DIAS,
     TTL_DOCUMENTO_HTML_DIAS,
@@ -105,7 +108,10 @@ class B3FundosClient(
 
 
 __all__ = [
+    "CATEGORIAS_ETF",
+    "CATEGORIAS_ETF_VERSAO",
     "PARSER_VERSION",
+    "TIPOS_ETF",
     "TIPOS_FUNDO",
     "TTL_CODIGO_CVM_DIAS",
     "TTL_DOCUMENTOS_LISTA_DIAS",

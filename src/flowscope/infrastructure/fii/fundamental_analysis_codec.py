@@ -375,6 +375,10 @@ def analise_para_dict(analise: AnaliseFundamental) -> dict:
         "nome_depositario": analise.nome_depositario,
         "nome_empresa_bdr": analise.nome_empresa_bdr,
         "isin": analise.isin,
+        "pais_origem": analise.pais_origem,
+        "setor": analise.setor,
+        "situacao_cadastral": analise.situacao_cadastral,
+        "auditor": analise.auditor,
         "avisos": list(analise.avisos),
         "erro": analise.erro,
     }
@@ -421,6 +425,10 @@ def analise_de_dict(dados: Mapping) -> AnaliseFundamental:
         nome_depositario=dados.get("nome_depositario"),
         nome_empresa_bdr=dados.get("nome_empresa_bdr"),
         isin=dados.get("isin"),
+        pais_origem=dados.get("pais_origem"),
+        setor=dados.get("setor"),
+        situacao_cadastral=dados.get("situacao_cadastral"),
+        auditor=dados.get("auditor"),
         avisos=tuple(str(aviso) for aviso in (dados.get("avisos") or [])),
         erro=dados.get("erro"),
     )

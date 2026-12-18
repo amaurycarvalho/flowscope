@@ -257,17 +257,52 @@ def _itens_fiscais(
     itens: list[str] = []
     if analise.cnpj:
         itens.append(f"CNPJ {formatar_cnpj(analise.cnpj)}")
-    if (
-        analise.razao_social
-        and exibicao.tipo != TIPO_EXIBICAO_FII
-        and exibicao.sub_tipo != SUBTIPO_EXIBICAO_BDR
-    ):
+    if analise.razao_social and exibicao.tipo != TIPO_EXIBICAO_FII:
         itens.append(f"Razão social {analise.razao_social}")
-    if exibicao.tipo == TIPO_EXIBICAO_FII:
+    if exibicao.tipo == TIPO_EXIBICAO_FII or _e_etf(analise, exibicao):
         itens.extend(_itens_administracao(analise))
-    if not _tem_dados_fiscais(analise):
-        itens.extend(_itens_identidade_bdr(analise))
+    if _e_bdr(analise, exibicao):
+        itens.extend(_itens_cvm_bdr(analise))
+    itens.extend(_itens_identidade_bdr(analise))
     return itens
+
+
+def _e_bdr(
+    analise: AnaliseFundamental, exibicao: ClassificacaoExibicao
+) -> bool:
+    """Indica se a análise representa um BDR."""
+    from flowscope.domain.fii import TipoAtivo
+
+    return (
+        analise.classificacao.tipo is TipoAtivo.BDR
+        or (exibicao.sub_tipo or "").strip().upper() == SUBTIPO_EXIBICAO_BDR
+    )
+
+
+def _itens_cvm_bdr(analise: AnaliseFundamental) -> list[str]:
+    """Monta os itens de enriquecimento CVM do BDR."""
+    itens: list[str] = []
+    if analise.pais_origem:
+        itens.append(f"País de origem {analise.pais_origem}")
+    if analise.setor:
+        itens.append(f"Setor {analise.setor}")
+    if analise.situacao_cadastral:
+        itens.append(f"Situação cadastral {analise.situacao_cadastral}")
+    if analise.auditor:
+        itens.append(f"Auditor {analise.auditor}")
+    return itens
+
+
+def _e_etf(
+    analise: AnaliseFundamental, exibicao: ClassificacaoExibicao
+) -> bool:
+    """Indica se a análise representa um ETF."""
+    from flowscope.domain.fii import TipoAtivo
+
+    return (
+        analise.classificacao.tipo is TipoAtivo.ETF
+        or (exibicao.sub_tipo or "").strip().upper() == "ETF"
+    )
 
 
 def _itens_administracao(analise: AnaliseFundamental) -> list[str]:
