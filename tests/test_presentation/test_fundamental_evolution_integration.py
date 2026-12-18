@@ -161,6 +161,30 @@ class TestDoubleClickTabela:
 
             assert painel._on_row_double_click(_Evento()) == "break"
             assert registros == ["HGBS11"]
+
+            painel.frame.pack(fill="both", expand=True)
+            root.geometry("400x200")
+            root.update()
+            bbox = painel._tree_fixo.bbox("HGBS11")
+            assert bbox
+
+            class _EventoCelula:
+                widget = painel._tree_fixo
+                x = bbox[0] + 5
+                y = bbox[1] + bbox[3] // 2
+
+            registros.clear()
+            assert painel._on_row_double_click(_EventoCelula()) == "break"
+            assert registros == ["HGBS11"]
+
+            class _EventoHeading:
+                widget = painel._tree_fixo
+                x = 10
+                y = 5
+
+            registros.clear()
+            assert painel._on_row_double_click(_EventoHeading()) == "break"
+            assert registros == []
         finally:
             root.destroy()
 
@@ -211,6 +235,8 @@ class TestHandlerDuploClique:
             host._ticker_notebook.add(
                 ttk.Frame(root), text="Evolução dos Fundamentos"
             )
+            host._ticker_notebook.add(ttk.Frame(root), text="Documentos")
+            host._ticker_notebook.select(2)
 
             host._on_fundamental_row_activated("HGBS11")
 
@@ -220,7 +246,14 @@ class TestHandlerDuploClique:
             ) == "Análise do Ticker"
             assert host._ticker_notebook.tab(
                 host._ticker_notebook.select(), "text"
-            ) == "Evolução dos Fundamentos"
+            ) == "Documentos"
+
+            host._ticker_notebook.select(0)
+            host._on_fundamental_row_activated("PETR4")
+            assert host._ticker_selecionado == "PETR4"
+            assert host._ticker_notebook.tab(
+                host._ticker_notebook.select(), "text"
+            ) == "Evolução da Dominância"
         finally:
             root.destroy()
 
@@ -229,6 +262,20 @@ class TestHandlerDuploClique:
         host._main_notebook = MagicMock()
         host._on_fundamental_row_activated("")
         host._main_notebook.select.assert_not_called()
+
+    def test_nao_forca_selecao_no_ticker_notebook(self):
+        host = _Host()
+        host._main_notebook = MagicMock()
+        host._ticker_notebook = MagicMock()
+        host._select_tab = MagicMock(return_value=True)
+
+        host._on_fundamental_row_activated("HGBS11")
+
+        host._select_tab.assert_called_once_with(
+            host._main_notebook, "Análise do Ticker"
+        )
+        host._ticker_notebook.select.assert_not_called()
+        assert host._ticker_selecionado == "HGBS11"
 
 
 class TestUpdateFundamentalEvolution:

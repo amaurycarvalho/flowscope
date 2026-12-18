@@ -205,12 +205,11 @@ class TabActionsMixin:
             painel.avaliar_estado()
 
     def _on_fundamental_row_activated(self: "TabActionsMixin", ticker: str) -> None:
-        """Ativa a sub-aba de evolução dos fundamentos para o ticker."""
+        """Abre a Análise do Ticker mantendo a sub-aba nela ativa."""
         if not ticker:
             return
         self._ticker_selecionado = ticker
-        if self._select_tab(self._main_notebook, "Análise do Ticker"):
-            self._select_tab(self._ticker_notebook, "Evolução dos Fundamentos")
+        self._select_tab(self._main_notebook, "Análise do Ticker")
 
     def _show_summary(self: "TabActionsMixin", main_tab: str, sub_tab: str,
                       expected_main: str, expected_sub: str,

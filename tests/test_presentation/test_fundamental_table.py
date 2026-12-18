@@ -1,5 +1,6 @@
 import os
 import tkinter as tk
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from tkinter import ttk
@@ -93,6 +94,66 @@ needs_display = pytest.mark.skipif(
 
 
 class TestFundamentalTablePanel:
+    @staticmethod
+    def _dados_ordenacao() -> dict:
+        return {
+            "ZZZ": replace(
+                _analise_hgbs11(),
+                ticker="ZZZ",
+                nome="Alpha",
+                cotacao=Decimal("5"),
+            ),
+            "AAA": replace(
+                _analise_acao(),
+                ticker="AAA",
+                nome="Zeta",
+                cotacao=Decimal("30"),
+            ),
+            "MMM": replace(
+                _analise_hgbs11(),
+                ticker="MMM",
+                nome="Mid",
+                cotacao=Decimal("20"),
+            ),
+        }
+
+    def _verificar_ordenacao(self, painel: FundamentalTablePanel) -> None:
+        dados = self._dados_ordenacao()
+        painel.update(dados)
+        assert painel._tree_fixo.get_children() == ("ZZZ", "AAA", "MMM")
+
+        painel._ordenar_por("p")
+        assert painel._tree_fixo.get_children() == ("ZZZ", "MMM", "AAA")
+        assert painel._tree_rolavel.get_children() == ("ZZZ", "MMM", "AAA")
+        assert painel._tree_rolavel.heading("p", "text") == "P (Cotação) ▲"
+        assert painel._tree_fixo.heading("ticker", "text") == "Ticker"
+
+        painel._ordenar_por("p")
+        assert painel._tree_fixo.get_children() == ("AAA", "MMM", "ZZZ")
+        assert painel._tree_rolavel.heading("p", "text") == "P (Cotação) ▼"
+
+        painel._ordenar_por("nome")
+        assert painel._tree_fixo.get_children() == ("ZZZ", "MMM", "AAA")
+        assert painel._tree_rolavel.get_children() == ("ZZZ", "MMM", "AAA")
+        assert painel._tree_fixo.heading("nome", "text") == "Nome ▲"
+        assert painel._tree_rolavel.heading("p", "text") == "P (Cotação)"
+
+        painel.update(
+            {
+                "MMM": dados["MMM"],
+                "ZZZ": dados["ZZZ"],
+                "AAA": dados["AAA"],
+            }
+        )
+        assert painel._tree_fixo.get_children() == ("ZZZ", "MMM", "AAA")
+        assert painel._tree_rolavel.get_children() == ("ZZZ", "MMM", "AAA")
+
+        painel.reset()
+        assert painel._tree_fixo.get_children() == ()
+        assert painel._tree_fixo.heading("nome", "text") == "Nome ▲"
+        painel.update(dados)
+        assert painel._tree_fixo.get_children() == ("ZZZ", "MMM", "AAA")
+
     @needs_display
     def test_painel_expoe_dois_treeviews(self):
         root = tk.Tk()
@@ -100,6 +161,10 @@ class TestFundamentalTablePanel:
             painel = FundamentalTablePanel(root)
             assert tuple(painel._tree_fixo.cget("columns")) == ("ticker", "nome")
             assert len(painel._tree_rolavel.cget("columns")) == 32
+            for coluna_id in painel._columns_fixas:
+                assert painel._tree_fixo.heading(coluna_id, "command")
+            for coluna_id in painel._columns_rolantes:
+                assert painel._tree_rolavel.heading(coluna_id, "command")
         finally:
             root.destroy()
 
@@ -117,6 +182,7 @@ class TestFundamentalTablePanel:
             assert valores[1] == "CSHG Renda Urbana"
             rolavel = painel._tree_rolavel.item(fixos[0], "values")
             assert rolavel[17] == "87,3%"
+            self._verificar_ordenacao(painel)
         finally:
             root.destroy()
 
@@ -388,6 +454,13 @@ class TestFundamentalTablePanel:
 
             painel._tree_rolavel.selection_set("AAA04")
             root.update()
+            assert registros == ["AAA02", "AAA04"]
+
+            painel._ordenar_por("ticker")
+            painel._ordenar_por("ticker")
+            root.update()
+            assert painel._tree_fixo.selection() == ("AAA04",)
+            assert painel._tree_rolavel.selection() == ("AAA04",)
             assert registros == ["AAA02", "AAA04"]
         finally:
             root.destroy()

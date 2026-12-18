@@ -43,6 +43,9 @@ from flowscope.application.fundamental.linhas import (
     montar_csv,
     montar_linhas,
 )
+from flowscope.presentation.gui.charts.fundamental_table_sorting import (
+    OrdenadorTabelaFundamental,
+)
 from flowscope.presentation.gui.widgets.mousewheel import (
     passo_da_roda,
     vincular_roda,
@@ -130,6 +133,11 @@ class FundamentalTablePanel:
                 self._tree_rolavel, coluna_id, cabecalho, widths
             )
         self._tree_rolavel.grid(row=0, column=0, sticky="nsew")
+        self._ordenador = OrdenadorTabelaFundamental(
+            self._tree_fixo,
+            self._tree_rolavel,
+            frozenset(self._columns_fixas),
+        )
 
         self._scrollbar_v = ttk.Scrollbar(
             self.frame, orient="vertical", command=self._on_vscroll
@@ -181,15 +189,19 @@ class FundamentalTablePanel:
         self._last_widths = self.get_column_widths()
         self._ajustar_largura_fixo(self._last_widths)
 
-    @staticmethod
     def _configurar_coluna(
+        self: "FundamentalTablePanel",
         tree: ttk.Treeview,
         coluna_id: str,
         cabecalho: str,
         widths: Mapping[str, object] | None,
     ) -> None:
-        """Configura cabeçalho, largura e alinhamento de uma coluna."""
-        tree.heading(coluna_id, text=cabecalho)
+        """Configura cabeçalho, largura, alinhamento e ordenação da coluna."""
+        tree.heading(
+            coluna_id,
+            text=cabecalho,
+            command=lambda coluna_id=coluna_id: self._ordenar_por(coluna_id),
+        )
         tree.column(
             coluna_id,
             width=_largura_coluna(widths, coluna_id),
@@ -197,6 +209,12 @@ class FundamentalTablePanel:
             stretch=False,
             anchor="e" if coluna_id in _COLUNAS_DIREITA else "w",
         )
+
+    def _ordenar_por(
+        self: "FundamentalTablePanel", coluna_id: str
+    ) -> None:
+        """Encaminha o clique no título para o ordenador da tabela."""
+        self._ordenador.ordenar_por(coluna_id)
 
     def _on_vscroll(self: "FundamentalTablePanel", *args: object) -> None:
         """Move os dois ``Treeview`` conforme o comando da barra vertical."""
@@ -268,10 +286,18 @@ class FundamentalTablePanel:
     def _on_row_double_click(
         self: "FundamentalTablePanel", event: object = None
     ) -> str:
-        """Aciona o callback com o ticker da linha clicada."""
+        """Aciona o callback com o ticker da linha clicada em uma célula."""
         tree = getattr(event, "widget", None)
         if tree is None:
             return "break"
+        x = getattr(event, "x", None)
+        y = getattr(event, "y", None)
+        if x is not None and y is not None:
+            try:
+                if tree.identify_region(x, y) == "heading":
+                    return "break"
+            except tk.TclError:
+                return "break"
         selecionados = tree.selection()
         if selecionados and callable(self._on_row_activated):
             self._on_row_activated(selecionados[0])
@@ -362,7 +388,7 @@ class FundamentalTablePanel:
         for tree in (self._tree_fixo, self._tree_rolavel):
             for item in tree.get_children():
                 tree.delete(item)
-        linhas = montar_linhas(data)
+        linhas = self._ordenador.preparar(montar_linhas(data))
         for linha in linhas:
             iid = linha[0]
             self._tree_fixo.insert("", "end", iid=iid, values=linha[:2])
