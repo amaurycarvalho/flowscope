@@ -11,9 +11,11 @@ compatibilidade com os imports existentes.
 from flowscope.infrastructure.feature_flags import feature_flag
 from flowscope.presentation.composicao import (
     AdaptadoresDocumentos,
+    AdaptadoresMapaMental,
     AdaptadoresNoticias,
     AdaptadoresRendaFixa,
     montar_adaptadores_documentos,
+    montar_adaptadores_mapa_mental,
     montar_adaptadores_noticias,
     montar_adaptadores_renda_fixa,
     montar_nucleo,
@@ -27,10 +29,12 @@ from flowscope.presentation.gui.presenter import FlowScopePresenter
 
 __all__ = [
     "AdaptadoresDocumentos",
+    "AdaptadoresMapaMental",
     "AdaptadoresNoticias",
     "AdaptadoresRendaFixa",
     "WiringMixin",
     "montar_adaptadores_documentos",
+    "montar_adaptadores_mapa_mental",
     "montar_adaptadores_noticias",
     "montar_adaptadores_renda_fixa",
     "montar_nucleo",
@@ -102,6 +106,7 @@ class WiringMixin:
 
         self._documentos_adapters = nucleo.documentos
         self._noticias_adapters = nucleo.noticias
+        self._mapa_mental_adapters = nucleo.mapa_mental
         self._renda_fixa_adapters = nucleo.renda_fixa
         self._aquisicao_documentos = nucleo.aquisicao_documentos
         self._aquisicao_titulos = (

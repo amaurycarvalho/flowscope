@@ -24,6 +24,9 @@ from flowscope.presentation.gui.documentos_job import (
     executar_atualizacao,
     executar_documentos,
 )
+from flowscope.presentation.gui.documentos_watchlist_mapas import (
+    executar_mapas_watchlist,
+)
 from flowscope.presentation.gui.documentos_watchlist_resultado import (
     ResultadoLoteDocumentos,
     ResultadoResumoTicker,
@@ -52,6 +55,7 @@ class RecursosResumoWatchlist:
     detectar_pendencias: Callable[[str], PendenciasDocumentos]
     painel: object
     inferencia: object | None = None
+    mapa: object | None = None
 
 
 class _ContextoProgressoWatchlist:
@@ -377,4 +381,5 @@ def executar_atualizacao_watchlist(
         aquisicao_titulos,
         deduplicar,
     )
-    return _executar_resumos_watchlist(ctx, alvos, atualizacoes, resumo)
+    resultado = _executar_resumos_watchlist(ctx, alvos, atualizacoes, resumo)
+    return executar_mapas_watchlist(ctx, alvos, resultado, resumo)

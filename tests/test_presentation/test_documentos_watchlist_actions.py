@@ -281,3 +281,30 @@ class TestWiringAcoesWatchlist:
             ("btn_fundamentos", False),
             ("btn_fundamentos", True),
         ]
+
+
+class TestMapaMentalNoLoteWatchlist:
+    def test_recursos_incluem_caso_de_uso_do_mapa(self):
+        host = _Host()
+        adaptadores = SimpleNamespace(
+            catalogo_use_case=MagicMock(),
+            summary_service=SimpleNamespace(disponivel=lambda: True),
+            text_store=MagicMock(),
+            guidance_service=MagicMock(),
+            llm_available=lambda: True,
+        )
+        caso = object()
+        host._documentos_adapters = adaptadores
+        host._renda_fixa_adapters = SimpleNamespace(inferencia=None)
+        host._mapa_mental_adapters = SimpleNamespace(atualizar=caso)
+
+        recursos = host._recursos_resumo_watchlist()
+
+        assert recursos is not None
+        assert recursos.mapa is caso
+
+    def test_recarga_final_do_lote_rele_o_mapa_mental(self):
+        host = _Host()
+        host._mapa_mental_panel = MagicMock()
+        host._recarregar_painel_apos_lote_watchlist()
+        host._mapa_mental_panel.recarregar.assert_called_once_with()

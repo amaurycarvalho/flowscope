@@ -1,0 +1,191 @@
+# Spec Delta
+
+## Purpose
+
+Define a geração investigativa, o armazenamento incremental em cache e a apresentação do mapa mental de conhecimento financeiro de um ticker, com rastreabilidade das evidências e atualização disparada por ações explícitas do usuário.
+
+## ADDED Requirements
+
+### Requirement: Sub-aba Mapa Mental com toolbar própria
+
+O sistema DEVE oferecer a sub-aba "Mapa Mental" na aba "Análise do Ticker", posicionada imediatamente após "Documentos". A sub-aba DEVE conter uma treeview única com o ticker como raiz e uma toolbar com `Atualizar mapa`, `Copiar mapa` e o seletor/configuração de IA reutilizados de Documentos.
+
+#### Scenario: Sub-aba exibida após Documentos
+- **WHEN** o usuário seleciona a aba "Análise do Ticker"
+- **THEN** a sub-aba "Mapa Mental" DEVE existir imediatamente após "Documentos"
+
+#### Scenario: Treeview única enraizada no ticker
+- **WHEN** o usuário seleciona a sub-aba "Mapa Mental" com um ticker selecionado
+- **THEN** o sistema DEVE exibir os nós do mapa sob uma raiz identificada pelo ticker
+
+#### Scenario: Toolbar reutiliza seletor de IA
+- **WHEN** o usuário interage com o seletor de modelo ou a configuração de IA na sub-aba "Mapa Mental"
+- **THEN** o seletor e o diálogo de configuração DEVEM ser os mesmos utilizados em Documentos
+
+### Requirement: Estado vazio com orientação de geração
+
+Quando não houver mapa mental em cache para o ticker, a treeview DEVE exibir uma orientação textual informando como gerar o mapa pelo botão `Atualizar mapa` quando a IA estiver ativa.
+
+#### Scenario: Ticker sem mapa em cache
+- **WHEN** o usuário seleciona a sub-aba "Mapa Mental" para um ticker sem arquivo de mapa em cache
+- **THEN** a treeview DEVE exibir instrução de como gerar o mapa
+
+#### Scenario: Troca de ticker recarrega apenas o cache
+- **WHEN** o ticker selecionado muda na sub-aba "Mapa Mental"
+- **THEN** o sistema DEVE descartar a visualização anterior e carregar o mapa em cache do novo ticker sem gerar conteúdo
+
+### Requirement: Atualização do mapa por ações explícitas
+
+O mapa DEVE ser gerado ou atualizado pelo botão `Atualizar mapa` e, ao final do botão `Atualizar todos os documentos` da watchlist, para os tickers do lote, somente quando a IA estiver configurada. O botão `Resumir pendentes` e a árvore de Documentos NÃO DEVEM gerar, atualizar ou exibir item de mapa mental.
+
+#### Scenario: Clique em Atualizar mapa com IA ativa
+- **WHEN** o usuário clica em `Atualizar mapa` com IA configurada e há fontes elegíveis
+- **THEN** o sistema DEVE gerar ou atualizar o mapa em background com indicação de progresso
+
+#### Scenario: Final de Atualizar todos os documentos com IA ativa
+- **WHEN** o lote de `Atualizar todos os documentos` da watchlist termina com IA configurada
+- **THEN** o sistema DEVE gerar ou atualizar incrementalmente o mapa mental de cada ticker do lote com fontes elegíveis, reportando progresso e desfecho
+
+#### Scenario: Lote da watchlist sem IA
+- **WHEN** `Atualizar todos os documentos` é executado sem IA configurada
+- **THEN** a fase de mapas mentais NÃO DEVE ser executada e os caches existentes DEVEM permanecer inalterados
+
+#### Scenario: Falha isolada em ticker do lote
+- **WHEN** a atualização do mapa mental falha para um ticker da watchlist
+- **THEN** o mapa anterior desse ticker DEVE ser preservado e os demais tickers DEVEM continuar sendo processados
+
+#### Scenario: Cancelamento ou cota esgotada no lote
+- **WHEN** o lote é cancelado ou a cota da IA se esgota durante a fase de mapas mentais
+- **THEN** a fase DEVE ser interrompida sem sobrescrever os mapas anteriores
+
+#### Scenario: Botão desabilitado sem IA
+- **WHEN** a IA não está configurada
+- **THEN** o botão `Atualizar mapa` DEVE permanecer desabilitado e o mapa em cache DEVE continuar visível
+
+#### Scenario: Sem vínculo com Resumir pendentes
+- **WHEN** o usuário executa `Resumir pendentes` ou navega na árvore de Documentos
+- **THEN** nenhum mapa mental DEVE ser gerado ou atualizado e nenhum item "Mapa mental" DEVE ser inserido na árvore de Documentos
+
+#### Scenario: Mudança de IA não altera o cache
+- **WHEN** o usuário altera o provedor, modelo ou prompt de IA
+- **THEN** o mapa mental em cache NÃO DEVE ser modificado, invalidado ou regenerado automaticamente
+
+### Requirement: Atualização incremental e preservação em falha
+
+A atualização DEVE processar apenas fontes novas ou alteradas quando modelo e versão de prompt forem os mesmos, preservando o conhecimento consolidado anterior. Em caso de falha, cancelamento da execução ou troca de ticker, o mapa em cache anterior DEVE permanecer intacto e resultados obsoletos DEVEM ser descartados.
+
+#### Scenario: Nenhuma fonte alterada
+- **WHEN** o usuário clica em `Atualizar mapa` sem fontes novas ou alteradas e com mesmo modelo e prompt
+- **THEN** o sistema DEVE informar que o mapa já está atualizado, sem chamar a IA
+
+#### Scenario: Fonte nova é incorporada
+- **WHEN** documento ou notícia relevante nova ou alterada é detectada
+- **THEN** a atualização DEVE processar apenas as fontes pendentes e consolidá-las com o mapa anterior
+
+#### Scenario: Falha preserva mapa anterior
+- **WHEN** a geração falha após existir um mapa em cache
+- **THEN** o mapa anterior DEVE permanecer disponível para navegação e cópia
+
+#### Scenario: Troca de ticker durante execução
+- **WHEN** o ticker selecionado muda durante uma atualização em andamento
+- **THEN** o resultado da execução do ticker anterior NÃO DEVE sobrescrever o mapa exibido do novo ticker
+
+### Requirement: Cache JSON rastreável do mapa mental
+
+O mapa DEVE ser persistido em `~/.cache/flowscope/mind-maps/<TICKER>.json` com versão de schema, versão de prompt, modelo utilizado, datas de geração/atualização, hashes das fontes processadas, mapa consolidado, relações e evidências. A leitura DEVE tolerar arquivo ausente ou corrompido sem derrubar a aplicação.
+
+#### Scenario: Persistência por ticker
+- **WHEN** um mapa é gerado para PETR4
+- **THEN** o arquivo `~/.cache/flowscope/mind-maps/PETR4.json` DEVE ser gravado de forma atômica
+
+#### Scenario: Cache corrompido
+- **WHEN** o arquivo de mapa do ticker contém JSON inválido
+- **THEN** o sistema DEVE tratar o ticker como sem mapa gerado, registrar aviso e exibir a orientação de geração
+
+### Requirement: Coleta de fontes do ticker
+
+A geração DEVE considerar documentos em cache do ticker e notícias relacionadas ao ticker. Notícias candidatas DEVEM passar por pré-filtro determinístico pelo ticker e por triagem de relevância com IA, cacheada por hash do item; apenas fontes relevantes DEVEM alimentar os analistas.
+
+#### Scenario: Notícia sem relação com o ticker
+- **WHEN** uma notícia em cache não menciona o ticker e a triagem a classifica como irrelevante
+- **THEN** ela NÃO DEVE ser incluída no mapa mental do ticker
+
+#### Scenario: Triagem de notícia reutilizada
+- **WHEN** uma notícia candidata já foi triada e seu conteúdo não mudou
+- **THEN** a triagem anterior DEVE ser reutilizada sem nova chamada de IA
+
+#### Scenario: Sem fontes elegíveis
+- **WHEN** o ticker não possui documentos nem notícias relevantes em cache
+- **THEN** o sistema DEVE informar a ausência de fontes e não gerar mapa vazio
+
+### Requirement: Pipeline dos três analistas financeiros
+
+A geração DEVE operar em ciclo investigativo: cada fonte nova é analisada pelo Questionador (perguntas), seguida pelo Respondedor (respostas fundamentadas em evidências, incluindo investigação cruzada entre fontes) e consolidada incrementalmente pelo Consolidador. O ciclo DEVE ser limitado por tetos de fontes, perguntas e rodadas para evitar repetição e custo descontrolado.
+
+#### Scenario: Perguntas formuladas por fonte
+- **WHEN** uma fonte nova é processada
+- **THEN** o Questionador DEVE produzir perguntas específicas e estruturadas sobre fatos, impacto, oportunidades, riscos, relações, contexto, perspectivas e materialidade
+
+#### Scenario: Respostas com evidências e lacunas
+- **WHEN** o Respondedor recebe as perguntas
+- **THEN** cada resposta DEVE indicar classificação, evidências de origem, grau de confiança e eventuais lacunas ou novas perguntas
+
+#### Scenario: Consolidação incremental
+- **WHEN** novas descobertas são incorporadas a um mapa existente
+- **THEN** o Consolidador DEVE preservar a evolução do conhecimento, identificar redundâncias, contradições e relações com o conteúdo anterior
+
+#### Scenario: Limite de rodadas
+- **WHEN** o ciclo investigativo atinge o teto configurado de rodadas ou perguntas
+- **THEN** o sistema DEVE encerrar a investigação e consolidar o conhecimento obtido
+
+#### Scenario: Separação entre fato e inferência
+- **WHEN** uma conclusão resulta da combinação de evidências sem estar explícita em uma fonte isolada
+- **THEN** ela DEVE ser classificada como inferência analítica, com evidências, raciocínio, premissas, confiança e condições de invalidação
+
+### Requirement: Técnicas causais e estrutura A3 na consolidação
+
+O processo DEVE aplicar RCA, 5 Whys e Ishikawa apenas quando pertinentes a problemas ou acontecimentos, representando causas e consequências como relações explícitas e distinguindo causa comprovada, provável e hipotética. As dimensões do A3 DEVEM orientar contexto, situação atual, desvios, causas, objetivos, iniciativas, acompanhamento e aprendizado sem exigir ramo próprio.
+
+#### Scenario: Investigação causal de deterioração
+- **WHEN** uma descoberta indica deterioração de margem, endividamento ou resultado inesperado
+- **THEN** o processo DEVE investigar sintomas, causas imediatas, contribuintes e fundamentais, registrando evidências e incertezas
+
+#### Scenario: Causalidade não presumida
+- **WHEN** houver correlação ou sequência temporal sem evidência suficiente de causalidade
+- **THEN** a relação NÃO DEVE ser tratada como causa confirmada
+
+#### Scenario: A3 integrado ao mapa
+- **WHEN** o Consolidador organizar objetivos, iniciativas, resultados e indicadores acompanháveis
+- **THEN** essas informações DEVEM integrar os agrupamentos e relações do mapa, sem criar ramo A3 obrigatório
+
+### Requirement: Estrutura e rastreabilidade do mapa mental
+
+O mapa DEVE conter um nó raiz no ticker e os agrupamentos Empresa e contexto, Fatos relevantes, Fatos acessórios, Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. Cada elemento relevante DEVE preservar classificação epistemológica, materialidade, dimensão temporal, evidências e relações transversais quando existirem.
+
+#### Scenario: Agrupamentos padronizados
+- **WHEN** o mapa consolidado é exibido
+- **THEN** os agrupamentos previstos DEVEM estar disponíveis sob o ticker, ainda que algum deles esteja vazio
+
+#### Scenario: Relação transversal entre agrupamentos
+- **WHEN** um mesmo fato se relaciona com risco, entidade reguladora e questão em aberto
+- **THEN** o mapa DEVE expressar essas conexões com origem, destino, natureza, sentido, evidências e grau de certeza
+
+#### Scenario: Elemento sem evidência rastreável
+- **WHEN** um elemento relevante do mapa não possui fonte ou inferência rastreável
+- **THEN** ele DEVE ser descartado ou marcado explicitamente como hipótese sem confirmação
+
+#### Scenario: Distinção visual e navegação
+- **WHEN** o mapa é exibido na treeview
+- **THEN** fatos, interpretações, hipóteses, riscos e oportunidades DEVEM ser distinguíveis e os agrupamentos DEVEM poder ser expandidos e recolhidos
+
+### Requirement: Cópia do mapa em Markdown
+
+O botão `Copiar mapa` DEVE copiar a representação Markdown hierárquica do mapa em cache, incluindo agrupamentos, elementos, classificações, relações e referências de evidência. A cópia DEVE ser determinística, sem chamada de IA, e permanecer desabilitada quando não houver mapa.
+
+#### Scenario: Cópia com mapa em cache
+- **WHEN** o usuário clica em `Copiar mapa` com mapa disponível
+- **THEN** o conteúdo Markdown do mapa DEVE ser colocado na área de transferência
+
+#### Scenario: Cópia sem mapa
+- **WHEN** o ticker não possui mapa em cache
+- **THEN** o botão `Copiar mapa` DEVE permanecer desabilitado

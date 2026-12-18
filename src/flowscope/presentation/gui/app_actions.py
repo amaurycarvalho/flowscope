@@ -13,6 +13,9 @@ from flowscope.presentation.gui.app_documentos_watchlist_actions import (
     DocumentosWatchlistActionsMixin,
 )
 from flowscope.presentation.gui.app_filter_actions import FilterActionsMixin
+from flowscope.presentation.gui.app_mapa_mental_actions import (
+    MapaMentalActionsMixin,
+)
 from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
     CHAT_AI_TAB,
@@ -35,7 +38,10 @@ def _watchlist_em_edicao(host: object) -> bool:
 
 
 class ActionsMixin(
-    FilterActionsMixin, DocumentosWatchlistActionsMixin, DocumentosAquisicaoMixin
+    FilterActionsMixin,
+    DocumentosWatchlistActionsMixin,
+    DocumentosAquisicaoMixin,
+    MapaMentalActionsMixin,
 ):
     """Lida com eventos de seleção de período, amostragem e atualização dos gráficos."""
 

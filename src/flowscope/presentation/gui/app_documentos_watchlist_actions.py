@@ -51,6 +51,15 @@ class DocumentosWatchlistActionsMixin:
                 ticker=ticker,
             )
 
+        mapa_adaptadores = getattr(self, "_mapa_mental_adapters", None)
+        if mapa_adaptadores is None:
+            montar_mapa = getattr(self, "_adaptadores_mapa_mental", None)
+            if callable(montar_mapa):
+                try:
+                    mapa_adaptadores = montar_mapa()
+                except Exception:
+                    mapa_adaptadores = None
+        atualizar_mapa = getattr(mapa_adaptadores, "atualizar", None)
         return RecursosResumoWatchlist(
             disponivel=disponivel,
             detectar_pendencias=detectar,
@@ -58,6 +67,7 @@ class DocumentosWatchlistActionsMixin:
                 summary, text_store, guidance
             ),
             inferencia=inferencia,
+            mapa=atualizar_mapa,
         )
 
     def _on_atualizar_todos_documentos(
@@ -145,3 +155,6 @@ class DocumentosWatchlistActionsMixin:
         refresh = getattr(painel, "refresh_resumir_button", None)
         if callable(refresh):
             refresh()
+        painel_mapa = getattr(self, "_mapa_mental_panel", None)
+        if painel_mapa is not None:
+            painel_mapa.recarregar()

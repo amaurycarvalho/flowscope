@@ -13,9 +13,11 @@ from flowscope.presentation.gui.app_tabs import (
 )
 from flowscope.presentation.gui.app_wiring import (
     AdaptadoresDocumentos,
+    AdaptadoresMapaMental,
     AdaptadoresNoticias,
     AdaptadoresRendaFixa,
     montar_adaptadores_documentos,
+    montar_adaptadores_mapa_mental,
     montar_adaptadores_noticias,
     montar_adaptadores_renda_fixa,
 )
@@ -31,6 +33,7 @@ from flowscope.presentation.gui.charts.fundamental_evolution_panel import (
     FundamentalEvolutionPanel,
 )
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
+from flowscope.presentation.gui.charts.mapa_mental_panel import MapaMentalPanel
 from flowscope.presentation.gui.charts.noticias_panel import NoticiasPanel
 from flowscope.presentation.gui.charts.performance_panel import PerformancePanel
 from flowscope.presentation.gui.charts.price_range_panel import PriceRangePanel
@@ -195,6 +198,25 @@ class TabsLayoutMixin:
                     icon_loader=getattr(self, "_load_icon", None),
                 )
                 self._documents_panel.frame.pack(fill=tk.BOTH, expand=True)
+            elif name == "Mapa Mental":
+                mapa = self._adaptadores_mapa_mental()
+                self._mapa_mental_panel = MapaMentalPanel(
+                    frame,
+                    store=mapa.store,
+                    update_callback=getattr(
+                        self, "_atualizar_mapa_mental", None
+                    ),
+                    copy_callback=getattr(self, "_copiar_mapa_mental", None),
+                    llm_available=mapa.llm_available,
+                    config_callback=getattr(self, "_abrir_config_llm", None),
+                    config_port=getattr(self, "_llm_config", None),
+                    model_changed_callback=getattr(
+                        self, "_on_provider_changed", None
+                    ),
+                    status_callback=getattr(self, "_set_status", None),
+                    icon_loader=getattr(self, "_load_icon", None),
+                )
+                self._mapa_mental_panel.frame.pack(fill=tk.BOTH, expand=True)
 
     def _build_feriados_tab(self: "TabsLayoutMixin") -> None:
         """Registra a aba de topo ``Feriados``, sem sub-notebook."""
@@ -232,6 +254,19 @@ class TabsLayoutMixin:
             self._documentos_adapters = adaptadores
         return adaptadores
 
+    def _adaptadores_mapa_mental(
+        self: "TabsLayoutMixin",
+    ) -> AdaptadoresMapaMental:
+        """Retorna os adaptadores do mapa mental, montando-os se necessário."""
+        adaptadores = getattr(self, "_mapa_mental_adapters", None)
+        if adaptadores is None:
+            adaptadores = montar_adaptadores_mapa_mental(
+                documentos=self._adaptadores_documentos(),
+                noticias=self._adaptadores_noticias(),
+            )
+            self._mapa_mental_adapters = adaptadores
+        return adaptadores
+
     def _adaptadores_renda_fixa(
         self: "TabsLayoutMixin",
     ) -> AdaptadoresRendaFixa:
@@ -258,6 +293,7 @@ class TabsLayoutMixin:
         """Constrói o painel de chat ligado ao estado da janela principal."""
         documentos = self._adaptadores_documentos()
         renda_fixa = self._adaptadores_renda_fixa()
+        mapa = self._adaptadores_mapa_mental()
         painel = ChatPanel(
             parent,
             fundamental_data_provider=lambda: getattr(self, "_fundamental_data", {}),
@@ -271,6 +307,7 @@ class TabsLayoutMixin:
             titulos=renda_fixa.consulta,
             inferencias=renda_fixa.inferencias,
             titulos_paths=renda_fixa.paths,
+            mapa_mental=mapa,
             config_callback=getattr(self, "_abrir_config_llm", None),
             config_port=getattr(self, "_llm_config", None),
             model_changed_callback=getattr(self, "_on_provider_changed", None),

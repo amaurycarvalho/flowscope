@@ -209,6 +209,7 @@ class LayoutMixin:
             "Fluxo Financeiro": self._financial_flow_panel,
             "Evolução dos Fundamentos": self._fundamental_evolution_panel,
             "Documentos": self._documents_panel,
+            "Mapa Mental": self._mapa_mental_panel,
         }
         self._ticker_charts = set(self._TICKER.values())
         self._all_charts = [*self._GENERAL.values(), *self._TICKER.values()]

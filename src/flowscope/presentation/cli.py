@@ -225,6 +225,7 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
     from flowscope.application.chat.documentos import FonteDocumentos
     from flowscope.application.chat.fundamentos import FonteFundamentos
     from flowscope.application.chat.guidance import FonteGuidance
+    from flowscope.application.chat.mapa_mental import FonteMapaMental
     from flowscope.application.chat.montar import MontarArvore
     from flowscope.application.chat.noticias import FonteNoticias
     from flowscope.application.chat.performance import FontePerformance
@@ -245,6 +246,7 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
     documentos = nucleo.documentos
     noticias = nucleo.noticias
     renda_fixa = nucleo.renda_fixa
+    mapa_mental = nucleo.mapa_mental
     watchlist = _watchlist_config()
     referencia = reference_date or resolver_data_referencia()
     abas, subabas = estrutura_conhecimento(TAB_CONTENT)
@@ -278,10 +280,12 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         FontePerformance(
             JsonPerformanceSnapshotStore(cache_dir=nucleo.base).ler()
         ),
+        FonteMapaMental(mapa_mental.store),
     ]
     caminhos = [
         *_guidance_paths(documentos, watchlist),
         *_titulos_paths(renda_fixa, watchlist),
+        *mapa_mental.paths(),
     ]
     arvore = MontarArvore(fontes).montar(caminhos=caminhos, watchlist=watchlist)
     return NavegacaoCore(arvore)

@@ -20,6 +20,7 @@ TAB_CONFIGS = [
     ("Eficiência do Movimento", "daily_efficiency"),
     ("Resumo Geral", None),
     ("Documentos", None),
+    ("Mapa Mental", None),
 ]
 
 ENABLED_TABS = {
@@ -28,6 +29,7 @@ ENABLED_TABS = {
     "Fluxo Financeiro",
     "Evolução dos Fundamentos",
     "Documentos",
+    "Mapa Mental",
 }
 
 TAB_CONTENT = {
@@ -78,6 +80,7 @@ TAB_CONTENT = {
               "• Fundamentos da watchlist carregada em `/fundamentos`;\n"
               "• Documentos em cache do ticker em `/documentos`, com as folhas de resumo (curto e longo) e o texto integral lido sob demanda; documentos pendentes de resumo ou de extração são omitidos;\n"
               "• Guidance dos Relatórios Gerenciais em `/guidance` e Direitos e obrigações (títulos de renda fixa, agregados e `sem-fonte`) em `/direitos-obrigacoes`;\n"
+              "• Mapas mentais por ticker em `/mapa-mental`, somente leitura do cache, com meta, índice, agrupamentos, elementos, evidências e relações classificadas;\n"
               "• Notícias e informações regulatórias em `/noticias`, com um índice compacto por grupo e o resumo/texto de cada item.\n\n"), ""),
             ("Como interpretar: ", "bold"),
             (("Pressione Enter para enviar (Shift+Enter quebra a linha). Enquanto a I.A. responde, o botão ao lado de \"Enviar\" cancela o envio "
@@ -369,6 +372,22 @@ TAB_CONTENT = {
              "rótulos, textos de agrupamentos e guidance, resumos e o texto já em cache, sem baixar nem extrair documentos. "
              "Apague todo o conteúdo do campo de busca para limpar o filtro e restaurar a árvore completa. "
              "Somente a data de referência (caminho) e o id do arquivo identificam o documento; pastas expandem e recolhem, e apenas arquivos abrem."), ""),
+        ]
+    ),
+    ("Análise do Ticker", "Mapa Mental"): (
+        "Mapa Mental — Conhecimento Investigativo do Ticker",
+        [
+            ("Objetivo: ", "bold"),
+            ("Exibir o mapa mental de conhecimento construído sobre o ticker a partir dos documentos e notícias relacionadas em cache, preservando evidências, classificações e relações.\n\n", ""),
+            ("Responde a pergunta: ", "bold"),
+            ("\"Quais são os principais fatos, riscos, oportunidades, relações e questões em aberto sobre este ticker?\"\n\n", "italic"),
+            ("Como interpretar: ", "bold"),
+            (("A árvore tem o ticker como raiz e os agrupamentos Empresa e contexto, Fatos relevantes, Fatos acessórios, "
+              "Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. "
+              "Cada elemento traz descrição, premissas, evidências e conexões. A atualização é manual: use \"Atualizar mapa\" com a I.A. "
+              "configurada (o botão \"Atualizar todos os documentos\" também atualiza os mapas ao final, quando há I.A.). "
+              "Sem mapa em cache, a árvore mostra orientação de geração. \"Copiar mapa\" copia a representação em Markdown. "
+              "Fatos, declarações, interpretações, inferências e hipóteses são distinguidos visualmente; trate inferências e hipóteses como não confirmadas."), ""),
         ]
     ),
     ("Análise do Ticker", "Participação Institucional"): (

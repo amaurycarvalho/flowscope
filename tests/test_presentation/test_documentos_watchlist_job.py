@@ -459,3 +459,114 @@ class TestMensagemResultadoLote:
             "Nenhuma atualização de documentos realizada.",
             "ℹ",
         )
+
+
+class _MapaFake:
+    def __init__(self, resultados=None, erro_em: str | None = None) -> None:
+        from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
+
+        self.resultados = resultados or {}
+        self.erro_em = erro_em
+        self.chamadas: list[str] = []
+        self._Resultado = ResultadoMapa
+        self._Status = StatusMapa
+
+    def atualizar(self, ticker, cancel_token=None, progress=None):
+        self.chamadas.append(ticker)
+        if progress is not None:
+            progress("Investigando fontes")
+        if ticker == self.erro_em:
+            raise RuntimeError("falha")
+        return self.resultados.get(
+            ticker,
+            self._Resultado(ticker, self._Status.ATUALIZADO),
+        )
+
+
+def _recursos_com_mapa(mapa, disponivel=True):
+    return RecursosResumoWatchlist(
+        disponivel=lambda: disponivel,
+        detectar_pendencias=lambda ticker: PendenciasDocumentos(),
+        painel=MagicMock(),
+        mapa=mapa,
+    )
+
+
+class TestMapasMentaisNoLoteWatchlist:
+    def test_ia_ativa_atualiza_mapas_dos_tickers_do_lote(self):
+        from flowscope.application.mapa_mental.modelos import StatusMapa
+
+        ctx = _CtxFake()
+        mapa = _MapaFake(
+            {
+                "PETR4": __import__(
+                    "flowscope.application.mapa_mental.modelos",
+                    fromlist=["ResultadoMapa"],
+                ).ResultadoMapa("PETR4", StatusMapa.ATUALIZADO),
+                "VALE3": __import__(
+                    "flowscope.application.mapa_mental.modelos",
+                    fromlist=["ResultadoMapa"],
+                ).ResultadoMapa("VALE3", StatusMapa.JA_ATUALIZADO),
+            }
+        )
+        resultado = executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4", "VALE3"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=_recursos_com_mapa(mapa),
+        )
+        assert mapa.chamadas == ["PETR4", "VALE3"]
+        assert resultado.total_mapas_atualizados == 1
+        assert resultado.total_mapas_ja_atualizados == 1
+        assert any("Atualizando mapas mentais" in p["detalhe"] for p in ctx.progressos)
+
+    def test_ia_inativa_pula_fase_de_mapas(self):
+        mapa = _MapaFake()
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=_recursos_com_mapa(mapa, disponivel=False),
+        )
+        assert mapa.chamadas == []
+        assert resultado.mapas == {}
+
+    def test_falha_isolada_nao_interrompe_demais_tickers(self):
+        mapa = _MapaFake(erro_em="VALE3")
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4", "VALE3", "ITUB4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=_recursos_com_mapa(mapa),
+        )
+        assert mapa.chamadas == ["PETR4", "VALE3", "ITUB4"]
+        assert resultado.total_falhas_mapa == 1
+
+    def test_cota_esgotada_interrompe_fase_sem_sobrescrever(self):
+        from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
+
+        mapa = _MapaFake(
+            {"PETR4": ResultadoMapa("PETR4", StatusMapa.FALHA, detalhe="Cota da IA esgotada")}
+        )
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4", "VALE3"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=_recursos_com_mapa(mapa),
+        )
+        assert mapa.chamadas == ["PETR4"]
+        assert resultado.mapa_cota_esgotada is True
+
+    def test_mensagem_agregada_inclui_mapas(self):
+        from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
+
+        resultado = ResultadoLoteDocumentos(
+            mapas={"PETR4": ResultadoMapa("PETR4", StatusMapa.ATUALIZADO)}
+        )
+        mensagem, icone = mensagem_lote_documentos(resultado)
+        assert "Mapas mentais: 1 atualizado(s)" in mensagem
+        assert icone == "✓"

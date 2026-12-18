@@ -29,6 +29,8 @@ from flowscope.application.fundamental_fallback import (
     CompositeFundamentalProvider,
 )
 from flowscope.application.load_portfolio_use_case import LoadIndexPortfolioUseCase
+from flowscope.application.mapa_mental.atualizar import AtualizarMapaMentalUseCase
+from flowscope.application.mapa_mental.fontes import ColetorFontesMapa
 from flowscope.application.noticias.catalogo import ConsultarCatalogoNoticiasUseCase
 from flowscope.application.operation_guard import OperationGuard
 from flowscope.application.performance import AnalyzePerformanceUseCase
@@ -106,6 +108,7 @@ from flowscope.infrastructure.llm.config import llm_configurada, load_llm_config
 from flowscope.infrastructure.llm.config_adapter import InfrastructureLLMConfig
 from flowscope.infrastructure.llm.factory import create_llm_provider
 from flowscope.infrastructure.logging.python_log_adapter import PythonLogAdapter
+from flowscope.infrastructure.mind_map_store import JsonMindMapStore
 from flowscope.infrastructure.performance import (
     JsonPerformanceCache,
     JsonPerformanceSnapshotStore,
@@ -117,10 +120,12 @@ from flowscope.infrastructure.referencia import (
 
 __all__ = [
     "AdaptadoresDocumentos",
+    "AdaptadoresMapaMental",
     "AdaptadoresNoticias",
     "AdaptadoresRendaFixa",
     "Nucleo",
     "montar_adaptadores_documentos",
+    "montar_adaptadores_mapa_mental",
     "montar_adaptadores_noticias",
     "montar_adaptadores_renda_fixa",
     "montar_nucleo",
@@ -160,6 +165,18 @@ class AdaptadoresNoticias:
     baixar_vinculo: Callable[..., ExtracaoTexto | None]
     llm_factory: Callable[[], LLMPort]
     llm_available: Callable[[], bool]
+
+
+@dataclass(frozen=True)
+class AdaptadoresMapaMental:
+    """Store, coletor e caso de uso do mapa mental por ticker."""
+
+    store: JsonMindMapStore
+    coletor: ColetorFontesMapa
+    atualizar: AtualizarMapaMentalUseCase
+    llm_factory: Callable[[], LLMPort]
+    llm_available: Callable[[], bool]
+    paths: Callable[[], list[Path]]
 
 
 @dataclass(frozen=True)
@@ -265,6 +282,41 @@ def montar_adaptadores_noticias(
     )
 
 
+def montar_adaptadores_mapa_mental(
+    cache_dir: Path | None = None,
+    *,
+    documentos: AdaptadoresDocumentos | None = None,
+    noticias: AdaptadoresNoticias | None = None,
+) -> AdaptadoresMapaMental:
+    """Monta o grafo de dependências da fatia de Mapa Mental."""
+    base = Path(cache_dir) if cache_dir is not None else CacheManager().get_cache_dir()
+    documentos = documentos or montar_adaptadores_documentos(base)
+    noticias = noticias or montar_adaptadores_noticias(base)
+    store = JsonMindMapStore(cache_dir=base)
+    coletor = ColetorFontesMapa(
+        consultar_catalogo=documentos.catalogo_use_case,
+        base_dir=documentos.catalogo.base_dir,
+        text_store=documentos.text_store,
+        noticias_catalogo=noticias.catalogo,
+        noticias_text_store=noticias.text_store,
+    )
+    atualizar = AtualizarMapaMentalUseCase(
+        store,
+        coletor,
+        llm_factory=documentos.llm_factory,
+        llm_available=documentos.llm_available,
+        modelo_provider=lambda: str(load_llm_config().get("model", "") or ""),
+    )
+    return AdaptadoresMapaMental(
+        store=store,
+        coletor=coletor,
+        atualizar=atualizar,
+        llm_factory=documentos.llm_factory,
+        llm_available=documentos.llm_available,
+        paths=store.paths,
+    )
+
+
 def montar_adaptadores_renda_fixa(
     cache_dir: Path | None = None,
     *,
@@ -346,6 +398,7 @@ class Nucleo:
     base: Path
     documentos: AdaptadoresDocumentos
     noticias: AdaptadoresNoticias
+    mapa_mental: AdaptadoresMapaMental
     renda_fixa: AdaptadoresRendaFixa
     aquisicao_documentos: AquisicaoDocumentos
     aquisicao_noticias: AquisicaoNoticias
@@ -391,6 +444,9 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
     base = cache.get_cache_dir()
     documentos = montar_adaptadores_documentos(base)
     noticias = montar_adaptadores_noticias(base)
+    mapa_mental = montar_adaptadores_mapa_mental(
+        base, documentos=documentos, noticias=noticias
+    )
     calendar = build_calendar_services(cache_dir=base)
     lookup = calendar.lookup
     repo = B3DataRepository(
@@ -441,6 +497,7 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
         base=base,
         documentos=documentos,
         noticias=noticias,
+        mapa_mental=mapa_mental,
         renda_fixa=renda_fixa,
         aquisicao_documentos=AquisicaoDocumentos(cache=cache),
         aquisicao_noticias=AquisicaoNoticias(cache=cache),

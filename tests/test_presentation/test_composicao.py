@@ -120,3 +120,15 @@ class TestMontarNucleo:
         assert indexadores._resolver("ALZR11").cnpj_fundo_classe == (
             "28737771000185"
         )
+
+
+def test_nucleo_expoe_adaptadores_do_mapa_mental(tmp_path):
+    nucleo = montar_nucleo(CacheManager(cache_dir=tmp_path))
+    mapa = nucleo.mapa_mental
+    assert mapa.store is not None
+    assert mapa.coletor is not None
+    assert callable(mapa.atualizar.atualizar)
+    assert callable(mapa.llm_factory)
+    assert callable(mapa.llm_available)
+    assert callable(mapa.paths)
+    assert mapa.paths() == []

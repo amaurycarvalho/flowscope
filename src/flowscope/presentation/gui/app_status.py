@@ -243,7 +243,11 @@ class StatusMixin:
         for btn in self._ticker_list.all_buttons():
             self._button_states[btn] = _estado_original_para_carga(self, btn)
             btn.config(state=tk.DISABLED)
-        for nome in ("_documents_panel", "_noticias_panel"):
+        for nome in (
+            "_documents_panel",
+            "_noticias_panel",
+            "_mapa_mental_panel",
+        ):
             painel = getattr(self, nome, None)
             if painel is None:
                 continue
@@ -270,6 +274,9 @@ class StatusMixin:
             if painel is not None:
                 painel.refresh_open_button()
                 painel.refresh_resumir_button()
+        painel_mapa = getattr(self, "_mapa_mental_panel", None)
+        if painel_mapa is not None:
+            painel_mapa.refresh_button_state()
         reaplicar = getattr(self, "_reaplicar_trava_edicao_watchlist", None)
         if callable(reaplicar):
             reaplicar()

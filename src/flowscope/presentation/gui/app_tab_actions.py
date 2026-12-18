@@ -116,8 +116,11 @@ class TabActionsMixin:
             return
         em_documentos = (main_tab, sub_tab) == ("Análise do Ticker", "Documentos")
         em_noticias = (main_tab, sub_tab) == ("Análise Geral", "Notícias")
+        em_mapa = (main_tab, sub_tab) == ("Análise do Ticker", "Mapa Mental")
         em_chat = main_tab == CHAT_AI_TAB
-        if em_documentos or em_noticias or em_chat or getattr(self, "_current_data", None):
+        if em_mapa:
+            botao.config(state=tk.DISABLED)
+        elif em_documentos or em_noticias or em_chat or getattr(self, "_current_data", None):
             botao.config(state=tk.NORMAL)
         else:
             botao.config(state=tk.DISABLED)
@@ -145,6 +148,7 @@ class TabActionsMixin:
         return chart in (
             getattr(self, "_fundamental_evolution_panel", None),
             getattr(self, "_documents_panel", None),
+            getattr(self, "_mapa_mental_panel", None),
             getattr(self, "_noticias_panel", None),
             getattr(self, "_performance_panel", None),
         )
@@ -165,6 +169,9 @@ class TabActionsMixin:
         """Atualiza o ticker apresentado nas sub-abas da Análise do Ticker."""
         if ticker:
             self._ticker_selecionado = ticker
+            painel = getattr(self, "_mapa_mental_panel", None)
+            if painel is not None:
+                painel.carregar(ticker)
 
     def _abrir_config_llm(self: "TabActionsMixin") -> None:
         """Abre o diálogo de configuração de LLM, reavaliando ao salvar."""
@@ -189,10 +196,18 @@ class TabActionsMixin:
                 reabilitar()
             else:
                 painel.refresh_resumir_button()
+        painel_mapa = getattr(self, "_mapa_mental_panel", None)
+        if painel_mapa is not None:
+            painel_mapa.refresh_button_state()
 
     def _recarregar_seletores_modelo(self: "TabActionsMixin") -> None:
         """Recarrega o combobox de modelo ativo de cada painel."""
-        for nome in ("_chat_panel", "_documents_panel", "_noticias_panel"):
+        for nome in (
+            "_chat_panel",
+            "_documents_panel",
+            "_mapa_mental_panel",
+            "_noticias_panel",
+        ):
             painel = getattr(self, nome, None)
             seletor = getattr(painel, "_model_selector", None)
             if seletor is not None:

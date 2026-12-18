@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from flowscope.application.documentos.lote_execucao import ResultadoResumos
+from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
 from flowscope.presentation.gui.documentos_job import ResultadoAtualizacao
+from flowscope.presentation.gui.documentos_watchlist_mapas_msg import (
+    mensagem_mapas,
+)
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,9 @@ class ResultadoLoteDocumentos:
     resumos: dict[str, ResultadoResumoTicker] = field(default_factory=dict)
     resumo_cota_esgotada: bool = False
     resumo_cancelado: bool = False
+    mapas: dict[str, ResultadoMapa] = field(default_factory=dict)
+    mapa_cota_esgotada: bool = False
+    mapa_cancelado: bool = False
 
     @staticmethod
     def _teve_novidade(resultado: ResultadoAtualizacao) -> bool:
@@ -81,6 +88,36 @@ class ResultadoLoteDocumentos:
     def total_falhas_resumo(self: ResultadoLoteDocumentos) -> int:
         """Total de falhas registradas na fase de resumo automático."""
         return sum(resumo.falhas for resumo in self.resumos.values())
+
+    @property
+    def total_mapas_atualizados(self: ResultadoLoteDocumentos) -> int:
+        """Tickers com mapa mental gerado ou atualizado."""
+        return sum(
+            1 for r in self.mapas.values() if r.status is StatusMapa.ATUALIZADO
+        )
+
+    @property
+    def total_mapas_ja_atualizados(self: ResultadoLoteDocumentos) -> int:
+        """Tickers cujo mapa já estava atualizado."""
+        return sum(
+            1
+            for r in self.mapas.values()
+            if r.status is StatusMapa.JA_ATUALIZADO
+        )
+
+    @property
+    def total_mapas_sem_fontes(self: ResultadoLoteDocumentos) -> int:
+        """Tickers sem fontes elegíveis para o mapa mental."""
+        return sum(
+            1 for r in self.mapas.values() if r.status is StatusMapa.SEM_FONTES
+        )
+
+    @property
+    def total_falhas_mapa(self: ResultadoLoteDocumentos) -> int:
+        """Tickers com falha na atualização do mapa mental."""
+        return sum(
+            1 for r in self.mapas.values() if r.status is StatusMapa.FALHA
+        )
 
 
 def _mensagem_atualizacoes(
@@ -135,6 +172,7 @@ def mensagem_lote_documentos(
     for texto, icone_parte in (
         _mensagem_atualizacoes(resultado),
         _mensagem_resumos(resultado),
+        mensagem_mapas(resultado),
     ):
         if texto:
             partes.append(texto)
