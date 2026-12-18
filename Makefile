@@ -1,6 +1,8 @@
-.PHONY: venv install build test lint clean install-quality-tools update quality-gate complexity duplication mutation-run mutation-check mutation-results mutation-stats security security-all security-changed
+.PHONY: venv install build test test-ci lint clean install-quality-tools update quality-gate complexity duplication mutation-run mutation-check mutation-results mutation-stats security security-all security-changed
 
 VENV = .venv
+BASE_SHA ?=
+HEAD_SHA ?=
 
 ifeq ($(OS),Windows_NT)
 	PYTHON = $(VENV)/Scripts/python
@@ -57,6 +59,10 @@ build: $(ACTIVATE)
 test: $(ACTIVATE)
 	@echo "Testing and code coverage..."
 	@$(PYTHON) -m pytest --tb=short --cov --cov-report=xml:coverage.xml --cov-report=term-missing --cov-fail-under=85
+
+test-ci: $(ACTIVATE)
+	@echo "Testing changed files..."
+	@$(PYTHON) scripts/select_changed_tests.py --base "$(BASE_SHA)" --head "$(HEAD_SHA)" $(if $(DRY_RUN),--dry-run,)
 
 test-slow: $(ACTIVATE)
 	@echo "Testing (slow scenarios)..."
