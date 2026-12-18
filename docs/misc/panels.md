@@ -173,7 +173,11 @@ A interface é dividida em três grandes regiões:
 
 O ticker analisado é determinado pelo primeiro item selecionado na TickerList (painel direito). Se nenhum ticker estiver selecionado, usa o primeiro da lista. Se a lista estiver vazia, exibe "Selecione um ticker". Os dados são atualizados automaticamente ao trocar de ticker ou de sub-aba.
 
-### Sub-aba: Evolução da Dominância ✅
+### Sub-aba: Evolução
+
+A sub-aba **Evolução** é a primeira da **Análise do Ticker** e reúne, nesta ordem, as sub-abas internas **Fundamentos**, **Dominância**, **Amplitude de Preço** e **Fluxo Financeiro**. As seções abaixo descrevem cada painel interno.
+
+#### Sub-aba: Dominância ✅
 
 - **Objetivo:** Visualizar a evolução temporal da dominância compradora/vendedora para o ticker selecionado.
 - **Responde a pergunta:** _Quem venceu a disputa diária pelo preço?_
@@ -181,7 +185,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
 - **Indicadores envolvidos:** CLV (Close Location Value) nas barras, Daily Money Flow (traço horizontal), Eficiência (convicção no tooltip).
 - **Como interpretar:** Cada barra representa um pregão. Direita = compradores dominaram; Esquerda = vendedores dominaram. O traço horizontal indica o fluxo financeiro diário (intensidade codificada pela espessura/opacidade). O rodapé mostra a proporção de dias compradores vs. vendedores. Passe o mouse sobre as barras para ver detalhes da dominância e convicção do movimento.
 
-### Sub-aba: Amplitude de Preço ✅
+#### Sub-aba: Amplitude de Preço ✅
 
 - **Objetivo:** Visualizar como o preço percorreu sua faixa de negociação ao longo dos pregões, identificando se a oscilação resultou em movimento direcional convincente ou se compradores e vendedores permaneceram equilibrados.
 - **Responde a pergunta:** _O preço apenas oscilou ou houve um movimento direcional convincente durante o pregão? Como a posição do fechamento dentro do range evoluiu nos últimos dias?_
@@ -218,7 +222,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
   - Dias com barra de fundo verde consecutiva = sequência direcional forte.
   - Passe o mouse sobre os marcadores do timeline para ver valores detalhados de cada pregão.
 
-### Sub-aba: Fluxo Financeiro
+#### Sub-aba: Fluxo Financeiro
 
 - **Objetivo:** Mostrar se o movimento do preço foi acompanhado por fluxo financeiro suficiente para indicar convicção compradora ou vendedora.
 - **Responde a pergunta:** _O movimento de hoje foi sustentado por fluxo financeiro?_
@@ -249,7 +253,7 @@ O ticker analisado é determinado pelo primeiro item selecionado na TickerList (
   - `Range Percentual` — amplitude relativa do dia
 - **Como interpretar:** O DMF é o indicador principal. Score > 8% sugere fluxo forte. MFV acumulado mostra tendência multidia. CLV indica onde o preço fechou. Passe o mouse sobre o card para detalhes numéricos completos.
 
-### Sub-aba: Evolução dos Fundamentos
+#### Sub-aba: Fundamentos
 
 - **Objetivo:** Acompanhar como os fundamentos do ticker selecionado evoluíram ao longo das datas já observadas e retidas no cache histórico.
 - **Responde a pergunta:** _Os fundamentos do ativo melhoraram ou pioraram desde a observação mais antiga do cache?_

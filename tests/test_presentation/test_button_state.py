@@ -500,10 +500,10 @@ class TestCoberturaEstadoOcupado:
                 "Fundamentos": gui._fundamental_table,
             }
             gui._TICKER = {
-                "Evolução da Dominância": gui._dominance_timeline,
+                "Dominância": gui._dominance_timeline,
                 "Amplitude de Preço": gui._price_range_panel,
                 "Fluxo Financeiro": gui._financial_flow_panel,
-                "Evolução dos Fundamentos": gui._fundamental_evolution_panel,
+                "Fundamentos": gui._fundamental_evolution_panel,
                 "Documentos": gui._documents_panel,
             }
             gui.update()

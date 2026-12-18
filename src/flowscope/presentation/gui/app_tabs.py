@@ -9,10 +9,47 @@ CHAT_AI_TAB = "Chat AI"
 #: Texto da aba de nível superior do calendário de feriados.
 FERIADOS_TAB = "Feriados"
 
+#: Rótulo da sub-aba que agrupa os painéis de evolução temporal.
+EVOLUTION_TAB = "Evolução"
+
+#: Sub-abas internas de Evolução, na ordem exibida.
+EVOLUTION_SUBTABS = (
+    "Fundamentos",
+    "Dominância",
+    "Amplitude de Preço",
+    "Fluxo Financeiro",
+)
+
+#: Sub-abas de primeiro nível da Análise do Ticker, na ordem exibida.
+TICKER_TABS = (
+    EVOLUTION_TAB,
+    "Documentos",
+    "Mapa Mental",
+)
+
+#: Mapeamento de rótulos legados de sub-abas movidas/renomeadas.
+LEGACY_EVOLUTION_SUBTAB_NAMES = {
+    "Evolução dos Fundamentos": "Fundamentos",
+    "Evolução da Dominância": "Dominância",
+}
+
+
+def resolve_ticker_subtab(host: object) -> str:
+    """Retorna a folha ativa da Análise do Ticker, resolvendo Evolução."""
+    ticker_notebook = host._ticker_notebook
+    sub_tab = ticker_notebook.tab(ticker_notebook.select(), "text")
+    if sub_tab != EVOLUTION_TAB:
+        return sub_tab
+    evolution_notebook = getattr(host, "_evolution_notebook", None)
+    if evolution_notebook is None:
+        return sub_tab
+    return evolution_notebook.tab(evolution_notebook.select(), "text")
+
+
 TAB_CONFIGS = [
-    ("Evolução dos Fundamentos", "cotacao", "vp_cota", "p_vp", "dividend_yield",
+    ("Fundamentos", "cotacao", "vp_cota", "p_vp", "dividend_yield",
      "ultimo_dividendo", "cotistas", "cotas", "shorts_pct"),
-    ("Evolução da Dominância", "clv", "daily_efficiency", "dominance_score", "daily_money_flow"),
+    ("Dominância", "clv", "daily_efficiency", "dominance_score", "daily_money_flow"),
     ("Amplitude de Preço", "range", "range_percentual", "typical_price", "median_price", "weighted_close"),
     ("Fluxo Financeiro", "clv", "money_flow_multiplier", "money_flow_volume",
      "buying_pressure", "selling_pressure", "vwap_distance"),
@@ -24,10 +61,10 @@ TAB_CONFIGS = [
 ]
 
 ENABLED_TABS = {
-    "Evolução da Dominância",
+    "Dominância",
     "Amplitude de Preço",
     "Fluxo Financeiro",
-    "Evolução dos Fundamentos",
+    "Fundamentos",
     "Documentos",
     "Mapa Mental",
 }
@@ -245,7 +282,7 @@ TAB_CONTENT = {
              "a árvore completa. As notícias também são oferecidas como fonte adicional de contexto na aba \"Chat AI\"."), ""),
         ]
     ),
-    ("Análise do Ticker", "Evolução da Dominância"): (
+    ("Análise do Ticker", "Dominância"): (
         "Evolução da Dominância — Histórico de CLV por Pregão",
         [
             ("Objetivo: ", "bold"),
@@ -319,7 +356,7 @@ TAB_CONTENT = {
              "DMF e MFV acumulado são exibidos em milhões de reais."), ""),
         ]
     ),
-    ("Análise do Ticker", "Evolução dos Fundamentos"): (
+    ("Análise do Ticker", "Fundamentos"): (
         "Evolução dos Fundamentos — Série Histórica do Cache",
         [
             ("Objetivo: ", "bold"),

@@ -11,7 +11,7 @@ O sistema DEVE construir a evolução do ticker apenas a partir das observaçõe
 
 #### Scenario: Abertura sem aquisição
 
-- **WHEN** o usuário seleciona a sub-aba "Evolução dos Fundamentos" com o ticker selecionado
+- **WHEN** o usuário seleciona a sub-aba "Fundamentos" dentro de "Evolução" com o ticker selecionado
 - **THEN** o sistema DEVE montar as séries apenas com as observações do cache histórico, sem consultar Fundamentus, B3, CVM ou qualquer fonte remota
 
 #### Scenario: Apenas observações retidas
@@ -114,10 +114,10 @@ O sistema DEVE exibir, ao passar o mouse sobre um ponto de qualquer painel da ev
 
 ### Requirement: Leitura do cache histórico fora da thread da interface
 
-O sistema DEVE ler as observações do cache histórico e montar as séries da sub-aba "Evolução dos Fundamentos" fora da thread da interface, aplicando o resultado por evento na thread do Tk, com estado de carregamento durante a leitura. A origem continua sendo exclusivamente o cache histórico, sem aquisição de rede.
+O sistema DEVE ler as observações do cache histórico e montar as séries da sub-aba "Fundamentos" dentro de "Evolução" fora da thread da interface, aplicando o resultado por evento na thread do Tk, com estado de carregamento durante a leitura. A origem continua sendo exclusivamente o cache histórico, sem aquisição de rede.
 
 #### Scenario: Seleção com estado de carregamento
-- **WHEN** o usuário seleciona a sub-aba "Evolução dos Fundamentos" com um ticker selecionado
+- **WHEN** o usuário seleciona a sub-aba "Fundamentos" dentro de "Evolução" com um ticker selecionado
 - **THEN** a leitura do cache histórico DEVE ocorrer fora da thread da interface e as séries DEVEM ser aplicadas por evento ao concluir
 
 #### Scenario: Interface responsiva durante a leitura
@@ -134,7 +134,7 @@ O sistema DEVE ler as observações do cache histórico e montar as séries da s
 
 ### Requirement: Janela de período da amostra
 
-O sistema DEVE restringir as observações exibidas na sub-aba "Evolução dos Fundamentos" à janela do período selecionado no combobox (30, 60 ou 90 dias corridos), ancorada na data de referência. Quando a janela não contiver nenhuma observação, o sistema DEVE ancorar na observação mais recente disponível no cache, mantendo a mesma largura de período. A origem continua sendo exclusivamente o cache histórico, sem aquisição de rede.
+O sistema DEVE restringir as observações exibidas na sub-aba "Fundamentos" dentro de "Evolução" à janela do período selecionado no combobox (30, 60 ou 90 dias corridos), ancorada na data de referência. Quando a janela não contiver nenhuma observação, o sistema DEVE ancorar na observação mais recente disponível no cache, mantendo a mesma largura de período. A origem continua sendo exclusivamente o cache histórico, sem aquisição de rede.
 
 #### Scenario: Período delimita as datas exibidas
 
@@ -207,7 +207,7 @@ O sistema DEVE selecionar as datas exibidas a partir das observações disponív
 
 ### Requirement: Atualização ao mudar os filtros
 
-O sistema DEVE remontar as séries da sub-aba "Evolução dos Fundamentos" quando o período ou o método de amostragem mudar, mesmo que não haja dados da B3 carregados, aplicando o resultado na thread da interface e descartando resultados produzidos por uma configuração anterior.
+O sistema DEVE remontar as séries da sub-aba "Fundamentos" dentro de "Evolução" quando o período ou o método de amostragem mudar, mesmo que não haja dados da B3 carregados, aplicando o resultado na thread da interface e descartando resultados produzidos por uma configuração anterior.
 
 #### Scenario: Mudança de período re-renderiza
 

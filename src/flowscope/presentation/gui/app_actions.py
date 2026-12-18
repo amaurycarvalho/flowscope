@@ -20,6 +20,7 @@ from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
     CHAT_AI_TAB,
     FERIADOS_TAB,
+    resolve_ticker_subtab,
 )
 from flowscope.presentation.gui.background.job import Politica
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
@@ -81,7 +82,7 @@ class ActionsMixin(
         current_tabs = getattr(self, "_current_tabs", None)
         if current_tabs is None:
             return
-        if current_tabs() == ("Análise do Ticker", "Evolução dos Fundamentos"):
+        if current_tabs() == ("Análise do Ticker", "Fundamentos"):
             self._update_fundamental_evolution()
 
     def get_sampling_config(self: "ActionsMixin") -> SamplingConfig:
@@ -146,7 +147,7 @@ class ActionsMixin(
             if main_tab == "Análise Geral":
                 sub_tab = self._general_notebook.tab(self._general_notebook.select(), "text")
             else:
-                sub_tab = self._ticker_notebook.tab(self._ticker_notebook.select(), "text")
+                sub_tab = resolve_ticker_subtab(self)
             return self._resolve_chart(main_tab, sub_tab)
         except tk.TclError:
             return None

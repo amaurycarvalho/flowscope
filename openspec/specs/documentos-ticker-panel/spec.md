@@ -19,7 +19,7 @@ O sistema DEVE adicionar a sub-aba "Documentos" à "Análise do Ticker". Ao se t
 - **THEN** a árvore DEVE ser montada a partir do catálogo do ticker
 
 #### Scenario: Ticker sincronizado com a Evolução dos Fundamentos
-- **WHEN** há um ticker fixado na sub-aba "Evolução dos Fundamentos"
+- **WHEN** há um ticker fixado na sub-aba "Evolução → Fundamentos"
 - **THEN** a sub-aba "Documentos" DEVE carregar o catálogo desse mesmo ticker
 
 ### Requirement: Árvore hierárquica de documentos

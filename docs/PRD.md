@@ -27,11 +27,14 @@ Pequenos investidores pessoa física não têm acesso a ferramentas gratuitas e 
 
 ### Análise de um ativo (aba "Análise do Ticker")
 
-- **Evolução dos Fundamentos:** série histórica do cache de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
-- **Evolução da Dominância:** histórico de dominância por pregão.
+A primeira sub-aba, **Evolução**, agrupa:
+
+- **Fundamentos:** série histórica do cache de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
+- **Dominância:** histórico de dominância por pregão.
 - **Amplitude de Preço:** posição do fechamento no range, amplitude, eficiência e classificação do pregão.
 - **Fluxo Financeiro:** Daily Money Flow, fluxo financeiro acumulado, CLV, pressões de compra e venda e score normalizado.
-- **Documentos:** árvore de documentos do ticker com Guidance, Documentos (avisos aos acionistas, informes mensais e documentos relevantes) e Direitos e obrigações (renda fixa), com pré-visualização e resumos por IA.
+
+Após Evolução vêm **Documentos** — árvore de documentos do ticker com Guidance, Documentos (avisos aos acionistas, informes mensais e documentos relevantes) e Direitos e obrigações (renda fixa), com pré-visualização e resumos por IA — e **Mapa Mental**.
 
 ### Feriados e recursos transversais
 

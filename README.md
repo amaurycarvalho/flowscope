@@ -30,13 +30,17 @@ Na aba **Análise Geral**, você acompanha a sua lista de ativos (watchlist) em 
 
 ### Análise de um ativo
 
-Na aba **Análise do Ticker**, você aprofunda um ativo específico:
+Na aba **Análise do Ticker**, você aprofunda um ativo específico. A primeira sub-aba, **Evolução**, reúne os painéis de evolução temporal:
 
-- **Evolução dos Fundamentos:** gráficos da evolução de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
-- **Evolução da Dominância:** histórico de quem dominou cada pregão.
+- **Fundamentos:** gráficos da evolução de cotação, VP/Cota, P/VP, Dividend Yield, último dividendo, cotistas, cotas e Shorts%.
+- **Dominância:** histórico de quem dominou cada pregão.
 - **Amplitude de Preço:** mostra se o preço só oscilou ou se houve um movimento direcional convincente.
 - **Fluxo Financeiro:** indica se o movimento foi sustentado por volume financeiro.
+
+Em seguida vêm:
+
 - **Documentos:** árvore com **Guidance** (distribuição de proventos), **Documentos** (avisos, informes mensais e documentos relevantes) e **Direitos e obrigações** (títulos de renda fixa), com pré-visualização e resumos por IA.
+- **Mapa Mental:** mapa de conhecimento investigativo do ticker, com agrupamentos, relações e evidências, gerado sob demanda com IA.
 
 ### Outros recursos
 

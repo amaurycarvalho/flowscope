@@ -162,6 +162,7 @@ class LayoutMixin:
         self._main_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
         self._general_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
         self._ticker_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+        self._evolution_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
         last_tab = self._prefs.get("last_tab", "Análise Geral")
         last_subtab = self._prefs.get("last_subtab", "Fundamentos")
         self.after(10, lambda: self._restore_tabs(last_tab, last_subtab))
@@ -204,10 +205,10 @@ class LayoutMixin:
             "Notícias": self._noticias_panel,
         }
         self._TICKER = {
-            "Evolução da Dominância": self._dominance_timeline,
+            "Dominância": self._dominance_timeline,
             "Amplitude de Preço": self._price_range_panel,
             "Fluxo Financeiro": self._financial_flow_panel,
-            "Evolução dos Fundamentos": self._fundamental_evolution_panel,
+            "Fundamentos": self._fundamental_evolution_panel,
             "Documentos": self._documents_panel,
             "Mapa Mental": self._mapa_mental_panel,
         }

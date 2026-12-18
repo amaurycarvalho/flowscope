@@ -33,7 +33,7 @@ Quando houver dados de fundamentos, o sistema DEVE selecionar automaticamente a 
 #### Scenario: Duplo-clique seleciona e navega
 
 - **WHEN** o usuário dá duplo-clique em uma linha visível da tabela de Fundamentos
-- **THEN** o sistema DEVE selecionar o ticker da linha e navegar para "Análise do Ticker" na sub-aba "Evolução dos Fundamentos"
+- **THEN** o sistema DEVE selecionar o ticker da linha e mudar o foco para "Análise do Ticker", preservando a sub-aba que já estava ativa nessa aba
 
 #### Scenario: Seleção preservada após recarga
 
@@ -62,12 +62,17 @@ Quando houver dados de fundamentos, o sistema DEVE selecionar automaticamente a 
 
 ### Requirement: Ordem das sub-abas da Análise do Ticker
 
-As sub-abas da "Análise do Ticker" DEVEM ser exibidas na ordem: "Evolução dos Fundamentos", "Evolução da Dominância", "Amplitude de Preço", "Fluxo Financeiro" e "Documentos". Somente sub-abas com painel implementado DEVEM ser renderizadas; sub-abas sem painel implementado NÃO DEVEM aparecer, nem mesmo como abas desabilitadas.
+As sub-abas de primeiro nível da "Análise do Ticker" DEVEM ser exibidas na ordem: "Evolução", "Documentos" e "Mapa Mental". A sub-aba "Evolução" DEVE conter as sub-abas internas, nesta ordem: "Fundamentos", "Dominância", "Amplitude de Preço" e "Fluxo Financeiro". Somente sub-abas com painel implementado DEVEM ser renderizadas; sub-abas sem painel implementado NÃO DEVEM aparecer, nem mesmo como abas desabilitadas.
 
 #### Scenario: Ordem das sub-abas
 
 - **WHEN** o usuário navega para "Análise do Ticker"
-- **THEN** a primeira sub-aba DEVE ser "Evolução dos Fundamentos" e a última "Documentos", seguidas por "Evolução da Dominância", "Amplitude de Preço" e "Fluxo Financeiro" nesta ordem
+- **THEN** a primeira sub-aba DEVE ser "Evolução", seguida por "Documentos" e "Mapa Mental"
+
+#### Scenario: Ordem das sub-abas internas de Evolução
+
+- **WHEN** o usuário seleciona "Evolução"
+- **THEN** as sub-abas internas DEVEM ser "Fundamentos", "Dominância", "Amplitude de Preço" e "Fluxo Financeiro", nesta ordem
 
 #### Scenario: Sub-abas sem painel não são exibidas
 
@@ -76,11 +81,11 @@ As sub-abas da "Análise do Ticker" DEVEM ser exibidas na ordem: "Evolução dos
 
 ### Requirement: Atualização ao trocar seleção
 
-O sistema DEVE atualizar as sub-abas da "Análise do Ticker" quando o ticker selecionado na tabela de Fundamentos mudar. A atualização DEVE ocorrer ao exibir a aba ou quando a seleção mudar enquanto a aba estiver visível.
+O sistema DEVE atualizar as sub-abas da "Análise do Ticker" quando o ticker selecionado na tabela de Fundamentos mudar. A atualização DEVE ocorrer ao exibir a aba ou quando a seleção mudar enquanto a aba estiver visível, inclusive quando a aba ativa estiver dentro de "Evolução".
 
 #### Scenario: Troca de ticker atualiza abas
 
-- **WHEN** o usuário está na sub-aba "Evolução da Dominância" visualizando PETR4, volta para a tabela de Fundamentos, seleciona VALE3 e retorna para "Análise do Ticker"
+- **WHEN** o usuário está na sub-aba "Evolução → Dominância" visualizando PETR4, volta para a tabela de Fundamentos, seleciona VALE3 e retorna para "Análise do Ticker"
 - **THEN** o gráfico DEVE atualizar para mostrar dados de VALE3
 
 #### Scenario: Mesmo ticker mantém os painéis
@@ -90,11 +95,11 @@ O sistema DEVE atualizar as sub-abas da "Análise do Ticker" quando o ticker sel
 
 ### Requirement: Placeholder para Amplitude de Preço
 
-A sub-aba "Amplitude de Preço" DEVE exibir os indicadores de preço: Range, Range%, Typical Price, Median Price, Weighted Close.
+A sub-aba "Amplitude de Preço", contida em "Evolução", DEVE exibir os indicadores de preço: Range, Range%, Typical Price, Median Price, Weighted Close.
 
 #### Scenario: Exibição dos indicadores de preço
 
-- **WHEN** o usuário seleciona a sub-aba "Amplitude de Preço"
+- **WHEN** o usuário seleciona a sub-aba "Amplitude de Preço" em "Evolução"
 - **THEN** o sistema DEVE exibir Range, Range%, Typical Price, Median Price e Weighted Close para o ticker selecionado
 
 ### Requirement: Gauge horizontal divergente do Daily Money Flow

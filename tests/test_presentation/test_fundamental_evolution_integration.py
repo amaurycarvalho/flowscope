@@ -26,8 +26,11 @@ from flowscope.presentation.gui.app_tab_actions import TabActionsMixin
 from flowscope.presentation.gui.app_tab_layout import TabsLayoutMixin
 from flowscope.presentation.gui.app_tabs import (
     ENABLED_TABS,
+    EVOLUTION_SUBTABS,
+    EVOLUTION_TAB,
     TAB_CONFIGS,
     TAB_CONTENT,
+    TICKER_TABS,
 )
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
 
@@ -84,8 +87,16 @@ class _FakeStore:
 class TestWiringSubAba:
     def test_evolucao_registrada_em_tab_configs(self):
         nomes = [config[0] for config in TAB_CONFIGS]
-        assert "Evolução dos Fundamentos" in nomes
-        assert "Evolução dos Fundamentos" in ENABLED_TABS
+        assert "Fundamentos" in nomes
+        assert "Fundamentos" in ENABLED_TABS
+        assert EVOLUTION_TAB == "Evolução"
+        assert EVOLUTION_SUBTABS == (
+            "Fundamentos",
+            "Dominância",
+            "Amplitude de Preço",
+            "Fluxo Financeiro",
+        )
+        assert TICKER_TABS == ("Evolução", "Documentos", "Mapa Mental")
 
     @needs_display
     def test_sub_aba_evolucao_aparece_na_analise_do_ticker(self):
@@ -99,7 +110,18 @@ class TestWiringSubAba:
                 host._ticker_notebook.tab(indice, "text")
                 for indice in range(host._ticker_notebook.index("end"))
             ]
-            assert "Evolução dos Fundamentos" in abas
+            assert "Evolução" in abas
+            assert hasattr(host, "_evolution_notebook")
+            abas_evolucao = [
+                host._evolution_notebook.tab(indice, "text")
+                for indice in range(host._evolution_notebook.index("end"))
+            ]
+            assert abas_evolucao == [
+                "Fundamentos",
+                "Dominância",
+                "Amplitude de Preço",
+                "Fluxo Financeiro",
+            ]
             assert hasattr(host, "_fundamental_evolution_panel")
         finally:
             root.destroy()
@@ -110,11 +132,12 @@ class TestOrdemSubAbas:
         nomes = [config[0] for config in TAB_CONFIGS]
         implementadas = [nome for nome in nomes if nome in ENABLED_TABS]
         assert implementadas == [
-            "Evolução dos Fundamentos",
-            "Evolução da Dominância",
+            "Fundamentos",
+            "Dominância",
             "Amplitude de Preço",
             "Fluxo Financeiro",
             "Documentos",
+            "Mapa Mental",
         ]
 
     @needs_display
@@ -129,12 +152,16 @@ class TestOrdemSubAbas:
                 host._ticker_notebook.tab(indice, "text")
                 for indice in range(host._ticker_notebook.index("end"))
             ]
-            assert abas == [
-                "Evolução dos Fundamentos",
-                "Evolução da Dominância",
+            assert abas == ["Evolução", "Documentos", "Mapa Mental"]
+            abas_evolucao = [
+                host._evolution_notebook.tab(indice, "text")
+                for indice in range(host._evolution_notebook.index("end"))
+            ]
+            assert abas_evolucao == [
+                "Fundamentos",
+                "Dominância",
                 "Amplitude de Preço",
                 "Fluxo Financeiro",
-                "Documentos",
             ]
             for oculta in (
                 "Participação Institucional",
@@ -142,6 +169,132 @@ class TestOrdemSubAbas:
                 "Resumo Geral",
             ):
                 assert oculta not in abas
+                assert oculta not in abas_evolucao
+        finally:
+            root.destroy()
+
+
+class _NavHost(ActionsMixin, TabActionsMixin, TabsLayoutMixin):
+    """Host com os mixins de construção, navegação e resolução de painel."""
+
+
+class TestResolucaoEvolucao:
+    @needs_display
+    def test_current_tabs_resolve_folha_interna(self):
+        root = tk.Tk()
+        try:
+            host = _NavHost()
+            host._main_notebook = ttk.Notebook(root)
+            host._main_notebook.add(ttk.Frame(root), text="Análise Geral")
+            host._copy_chart = lambda _figure: None
+            host._general_notebook = ttk.Notebook(root)
+            host._build_ticker_tabs()
+            host._main_notebook.select(1)
+            host._ticker_notebook.select(0)
+            host._evolution_notebook.select(3)
+
+            assert host._current_tabs() == (
+                "Análise do Ticker",
+                "Fluxo Financeiro",
+            )
+        finally:
+            root.destroy()
+
+    @needs_display
+    def test_resolve_current_chart_usa_folha_interna(self):
+        root = tk.Tk()
+        try:
+            host = _NavHost()
+            host._main_notebook = ttk.Notebook(root)
+            host._main_notebook.add(ttk.Frame(root), text="Análise Geral")
+            host._copy_chart = lambda _figure: None
+            host._general_notebook = ttk.Notebook(root)
+            host._build_ticker_tabs()
+            host._TICKER = {
+                "Dominância": host._dominance_timeline,
+                "Amplitude de Preço": host._price_range_panel,
+                "Fluxo Financeiro": host._financial_flow_panel,
+                "Fundamentos": host._fundamental_evolution_panel,
+            }
+            host._main_notebook.select(1)
+            host._ticker_notebook.select(0)
+            host._evolution_notebook.select(3)
+
+            assert host._resolve_current_chart() is host._financial_flow_panel
+        finally:
+            root.destroy()
+
+
+class TestRestauracaoSubAbas:
+    def _host(self, root):
+        host = _Host()
+        host._main_notebook = ttk.Notebook(root)
+        host._main_notebook.add(ttk.Frame(root), text="Análise Geral")
+        host._main_notebook.add(ttk.Frame(root), text="Análise do Ticker")
+        host._general_notebook = ttk.Notebook(root)
+        host._general_notebook.add(ttk.Frame(root), text="Fundamentos")
+        host._general_notebook.add(ttk.Frame(root), text="VWAP")
+        host._ticker_notebook = ttk.Notebook(root)
+        host._ticker_notebook.add(ttk.Frame(root), text="Evolução")
+        host._ticker_notebook.add(ttk.Frame(root), text="Documentos")
+        host._ticker_notebook.add(ttk.Frame(root), text="Mapa Mental")
+        host._evolution_notebook = ttk.Notebook(root)
+        for nome in ("Fundamentos", "Dominância", "Amplitude de Preço", "Fluxo Financeiro"):
+            host._evolution_notebook.add(ttk.Frame(root), text=nome)
+        host._on_tab_changed = lambda: None
+        return host
+
+    @needs_display
+    @pytest.mark.parametrize(
+        "subtab,esperada",
+        [
+            ("Fluxo Financeiro", "Fluxo Financeiro"),
+            ("Amplitude de Preço", "Amplitude de Preço"),
+            ("Evolução dos Fundamentos", "Fundamentos"),
+            ("Evolução da Dominância", "Dominância"),
+        ],
+    )
+    def test_restaura_folha_de_evolucao(self, subtab, esperada):
+        root = tk.Tk()
+        try:
+            host = self._host(root)
+            host._restore_tabs("Análise do Ticker", subtab)
+
+            assert host._main_notebook.tab(
+                host._main_notebook.select(), "text"
+            ) == "Análise do Ticker"
+            assert host._ticker_notebook.tab(
+                host._ticker_notebook.select(), "text"
+            ) == "Evolução"
+            assert host._evolution_notebook.tab(
+                host._evolution_notebook.select(), "text"
+            ) == esperada
+        finally:
+            root.destroy()
+
+    @needs_display
+    def test_restaura_sub_aba_de_primeiro_nivel(self):
+        root = tk.Tk()
+        try:
+            host = self._host(root)
+            host._restore_tabs("Análise do Ticker", "Documentos")
+
+            assert host._ticker_notebook.tab(
+                host._ticker_notebook.select(), "text"
+            ) == "Documentos"
+        finally:
+            root.destroy()
+
+    @needs_display
+    def test_sub_aba_inexistente_nao_falha(self):
+        root = tk.Tk()
+        try:
+            host = self._host(root)
+            host._restore_tabs("Análise do Ticker", "Inexistente")
+
+            assert host._main_notebook.tab(
+                host._main_notebook.select(), "text"
+            ) == "Análise do Ticker"
         finally:
             root.destroy()
 
@@ -231,12 +384,9 @@ class TestHandlerDuploClique:
             host._main_notebook.add(ttk.Frame(root), text="Análise Geral")
             host._main_notebook.add(ttk.Frame(root), text="Análise do Ticker")
             host._ticker_notebook = ttk.Notebook(root)
-            host._ticker_notebook.add(ttk.Frame(root), text="Evolução da Dominância")
-            host._ticker_notebook.add(
-                ttk.Frame(root), text="Evolução dos Fundamentos"
-            )
+            host._ticker_notebook.add(ttk.Frame(root), text="Evolução")
             host._ticker_notebook.add(ttk.Frame(root), text="Documentos")
-            host._ticker_notebook.select(2)
+            host._ticker_notebook.select(1)
 
             host._on_fundamental_row_activated("HGBS11")
 
@@ -253,7 +403,7 @@ class TestHandlerDuploClique:
             assert host._ticker_selecionado == "PETR4"
             assert host._ticker_notebook.tab(
                 host._ticker_notebook.select(), "text"
-            ) == "Evolução da Dominância"
+            ) == "Evolução"
         finally:
             root.destroy()
 
@@ -554,19 +704,19 @@ class TestPinTicker:
         notebook = MagicMock()
         notebook.index.return_value = 0
         notebook.tab.return_value = "Outra"
-        assert TabActionsMixin._select_tab(notebook, "Evolução dos Fundamentos") is False
+        assert TabActionsMixin._select_tab(notebook, "Fundamentos") is False
 
 
 class TestOrientationText:
     def test_conteudo_existe(self):
-        chave = ("Análise do Ticker", "Evolução dos Fundamentos")
+        chave = ("Análise do Ticker", "Fundamentos")
         assert chave in TAB_CONTENT
         titulo, corpo = TAB_CONTENT[chave]
         assert "Evolução dos Fundamentos" in titulo
         assert isinstance(corpo, list) and corpo
 
     def test_explica_amostragem_e_origem(self):
-        _titulo, corpo = TAB_CONTENT[("Análise do Ticker", "Evolução dos Fundamentos")]
+        _titulo, corpo = TAB_CONTENT[("Análise do Ticker", "Fundamentos")]
         texto = " ".join(parte for parte, _estilo in corpo)
         assert "small multiples" in texto
         assert "oito mini-gráficos" in texto
@@ -594,7 +744,7 @@ class TestGatilhoFiltros:
         host._SAMPLING_STATUS = {}
         host._current_tabs = lambda: (
             "Análise do Ticker",
-            "Evolução dos Fundamentos",
+            "Fundamentos",
         )
         return host
 

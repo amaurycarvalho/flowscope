@@ -13,6 +13,7 @@ from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
     CHAT_AI_TAB,
     FERIADOS_TAB,
+    resolve_ticker_subtab,
 )
 from flowscope.presentation.gui.llm.config_dialog import LLMConfigDialog
 
@@ -31,7 +32,7 @@ class TabActionsMixin:
             if main_tab == "Análise Geral":
                 sub_tab = self._general_notebook.tab(self._general_notebook.select(), "text")
             else:
-                sub_tab = self._ticker_notebook.tab(self._ticker_notebook.select(), "text")
+                sub_tab = resolve_ticker_subtab(self)
             return main_tab, sub_tab
         except tk.TclError:
             return None
