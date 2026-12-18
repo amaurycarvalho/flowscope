@@ -27,3 +27,7 @@ O FlowScope já dispõe de OpenSpec, OpenCode, quality gates e automações de C
 ## Impact
 
 O escopo desta change é exclusivamente de arquitetura, contratos, políticas, requisitos, critérios de aceite e plano incremental. Não autoriza implementação de configuração, adaptadores, automação GitHub, worktrees, sessões ou testes operacionais da ASF. Não altera `ci.yml`, `release.yml`, skills existentes, comandos OPSX, código de produção, dependências, governança vigente de PR/atribuição de contribuições ou processo de release. A estação atual possui OpenSpec 1.15.0 e OpenCode 1.19.4; Hermes não está instalado e o `gh` não está autenticado, logo ambos são lacunas explícitas de pré-voo para changes futuras.
+
+## Aplicação bloqueada até revisão completa
+
+Esta change NÃO PODE ser aplicada sem uma revisão completa dela. A revisão DEVE confrontar proposal, design, spec e tasks com o estado atual da `main` (incluindo OpenSpec, skills em `.agents/skills/` e `.opencode/skills/`, comandos OPSX, `ci.yml`, automação de release, governança de PR/contribuições e specs vigentes) antes de qualquer aplicação, aprovação ou início de implementação. A change foi elaborada antes de mudanças posteriores do repositório e pode conter premissas, caminhos e contratos desatualizados. Até que essa revisão seja concluída e registrada, o status desta change permanece bloqueado para aplicação.

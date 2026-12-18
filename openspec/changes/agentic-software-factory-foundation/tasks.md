@@ -26,4 +26,5 @@
 
 ## Workflow follow-up
 
+- [ ] Revisar completamente esta change contra o estado atual da `main` (OpenSpec, skills, comandos OPSX, CI, release, governança de PR/contribuições e specs vigentes) antes de qualquer aplicação; enquanto a revisão não for concluída, esta change está bloqueada para aplicação e não pode ser aplicada.
 - Validar esta change com `openspec validate agentic-software-factory-foundation` e aguardar aprovação humana antes de propor qualquer change de implementação.
