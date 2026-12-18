@@ -147,6 +147,9 @@ class WiringMixin:
             on_file_changed=self._on_watchlist_file_changed,
             on_content_changed=self._on_watchlist_content_changed,
             on_filter_fundamentos=self._abrir_filtro_fundamentos,
+            on_new=self._on_new_watchlist,
+            current_file_name=self._watchlist_display_name,
+            on_edit_mode_changed=self._on_watchlist_edit_mode_changed,
             on_index_click={
                 "IBOV": lambda: self._on_index_click("IBOV"),
                 "IDIV": lambda: self._on_index_click("IDIV"),

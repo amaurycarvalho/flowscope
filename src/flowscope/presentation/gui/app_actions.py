@@ -24,16 +24,29 @@ GRUPO_CLIPBOARD = "clipboard"
 POLITICA_CLIPBOARD = Politica.LATEST_WINS
 
 
+def _watchlist_em_edicao(host: object) -> bool:
+    """Indica se o modo de edição da watchlist está ativo no host."""
+    lista = getattr(host, "_ticker_list", None)
+    em_modo = getattr(lista, "em_modo_edicao", None)
+    return callable(em_modo) and em_modo() is True
+
+
 class ActionsMixin(FilterActionsMixin, DocumentosAquisicaoMixin):
     """Lida com eventos de seleção de período, amostragem e atualização dos gráficos."""
 
     #: Porta de cópia de gráficos; injetada pelo composition root.
     _clipboard: ImageClipboardPort | None = None
 
+    def _edicao_watchlist_ativa(self: "ActionsMixin") -> bool:
+        """Indica se o modo de edição da watchlist está ativo."""
+        return _watchlist_em_edicao(self)
+
     def _on_period_combo_changed(self: "ActionsMixin", event: tk.Event | None = None) -> None:
         text = self._PERIOD_STATUS.get(self._period_var.get(), "")
         if text:
             self._set_status(text)
+        if _watchlist_em_edicao(self):
+            return
         if self._current_data:
             self._controller.on_load_data()
         else:
@@ -45,6 +58,8 @@ class ActionsMixin(FilterActionsMixin, DocumentosAquisicaoMixin):
 
     def _on_sampling_combo_changed(self: "ActionsMixin", event: tk.Event | None = None) -> None:
         self._update_sampling_label()
+        if _watchlist_em_edicao(self):
+            return
         if self._current_data:
             self._controller.on_load_data()
         else:
@@ -87,6 +102,8 @@ class ActionsMixin(FilterActionsMixin, DocumentosAquisicaoMixin):
 
     def _on_load_data(self: "ActionsMixin") -> None:
         if getattr(self, "_inicializando", False):
+            return
+        if _watchlist_em_edicao(self):
             return
         self._controller.on_load_data()
 

@@ -13,6 +13,7 @@ from tkinter import filedialog
 from PIL import Image, ImageTk
 
 from flowscope.presentation.gui.widgets.ticker_list_utils import (
+    listas_diferentes,
     load_tickers,
     normalize_tickers,
     save_tickers,
@@ -47,6 +48,9 @@ class TickerList:
         on_file_changed: Callable | None = None,
         on_content_changed: Callable | None = None,
         on_filter_fundamentos: Callable | None = None,
+        on_new: Callable | None = None,
+        current_file_name: Callable[[], str | None] | None = None,
+        on_edit_mode_changed: Callable[[bool], None] | None = None,
     ) -> None:
         """Inicializa a lista de tickers com seus botões e modos de exibição.
 
@@ -62,6 +66,9 @@ class TickerList:
         self._callbacks["on_file_changed"] = on_file_changed
         self._callbacks["on_content_changed"] = on_content_changed
         self._callbacks["on_filter_fundamentos"] = on_filter_fundamentos
+        self._callbacks["on_new"] = on_new
+        self._callbacks["current_file_name"] = current_file_name
+        self._callbacks["on_edit_mode_changed"] = on_edit_mode_changed
         self._callbacks["on_index_click"] = on_index_click or {}
         self._initialdir = initialdir
         self._view_mode = True
@@ -88,6 +95,13 @@ class TickerList:
         filtrar fundamentos e os botões de índice opcionais.
         """
         btn_frame = self._btn_frame
+
+        self._btn_new = tk.Button(
+            btn_frame, image=self._load_icon("document-new.png"),
+            command=self._new, cursor="hand2", padx=0,
+        )
+        self._btn_new.pack(side=tk.LEFT, padx=2)
+        ToolTip(self._btn_new, "Criar nova lista de tickers")
 
         self._btn_load = tk.Button(
             btn_frame, image=self._load_icon("document-open.png"),
@@ -270,6 +284,7 @@ class TickerList:
         Exibe apenas o widget correspondente ao modo ativo e sincroniza a
         variável do botão de alternância com o estado atual.
         """
+        anterior = self._view_mode
         self._view_mode = enable
         if enable:
             self._text.pack_forget()
@@ -284,6 +299,14 @@ class TickerList:
             self._text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             self._text_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
             self._edit_toggle_var.set(1)
+        if anterior != enable:
+            self._notificar_modo_edicao(not enable)
+
+    def _notificar_modo_edicao(self: "TickerList", ativo: bool) -> None:
+        """Notifica o app sobre transições de entrada/saída do modo de edição."""
+        callback = self._callbacks.get("on_edit_mode_changed")
+        if callback:
+            callback(ativo)
 
     def _on_mode_toggle(self: "TickerList") -> None:
         """Lida com a alternância do modo de edição da lista de tickers.
@@ -298,6 +321,29 @@ class TickerList:
         else:
             self._set_view_mode(True)
             self._restore_from_snapshot_edit()
+
+    def em_modo_edicao(self: "TickerList") -> bool:
+        """Indica se a watchlist está no modo de edição."""
+        return not self._view_mode
+
+    def tem_edicao_pendente(self: "TickerList") -> bool:
+        """Indica se o conteúdo atual difere do snapshot da lista."""
+        atuais = (
+            self.get_all_listbox_tickers()
+            if self._view_mode
+            else self._get_text_tickers()
+        )
+        return listas_diferentes(atuais, self._view_tickers_snapshot)
+
+    def iniciar_nova_lista(self: "TickerList") -> None:
+        """Limpa a lista e abre o editor focado para uma nova lista."""
+        self._listbox.delete(0, tk.END)
+        self._text.delete("1.0", tk.END)
+        self._view_tickers_snapshot = []
+        self._set_view_mode(False)
+        self._text.focus_set()
+        self._text.mark_set(tk.INSERT, "1.0")
+        self._text.see("1.0")
 
     def _save_snapshot(self: "TickerList") -> None:
         """Salva a lista atual da listbox antes de entrar no modo de edição.
@@ -379,12 +425,16 @@ class TickerList:
     def all_buttons(self: "TickerList") -> list[tk.Widget]:
         """Retorna todos os botões do widget, incluindo os de índice e de ação."""
         buttons = [
-            self._btn_load, self._btn_save,
+            self._btn_new, self._btn_load, self._btn_save,
             self._edit_toggle, self._btn_filter,
         ]
         buttons.extend(self._index_buttons)
         buttons.extend(self._action_buttons)
         return buttons
+
+    def edit_lock_buttons(self: "TickerList") -> list[tk.Widget]:
+        """Retorna os botões da watchlist bloqueados no modo de edição."""
+        return [btn for btn in self.all_buttons() if btn is not self._edit_toggle]
 
     def rebind(self: "TickerList", **callbacks: object) -> None:
         """Atualiza os callbacks e recria os botões de índice se necessário.
@@ -489,11 +539,17 @@ class TickerList:
         Abre a caixa de diálogo de salvamento e, ao escolher um caminho,
         grava os tickers do modo atual e notifica a mudança de diretório.
         """
-        path = filedialog.asksaveasfilename(
-            initialdir=self._initialdir,
-            defaultextension=".txt",
-            filetypes=[("Arquivo de tickers", "*.txt"), ("Todos", "*.*")],
-        )
+        opcoes: dict = {
+            "initialdir": self._initialdir,
+            "defaultextension": ".txt",
+            "filetypes": [("Arquivo de tickers", "*.txt"), ("Todos", "*.*")],
+        }
+        provider = self._callbacks.get("current_file_name")
+        if provider:
+            nome_atual = provider()
+            if nome_atual:
+                opcoes["initialfile"] = nome_atual
+        path = filedialog.asksaveasfilename(**opcoes)
         if not path:
             return
         save_tickers(Path(path), self.get_tickers())
@@ -503,6 +559,12 @@ class TickerList:
         on_file_changed = self._callbacks.get("on_file_changed")
         if on_file_changed:
             on_file_changed(Path(path))
+
+    def _new(self: "TickerList") -> None:
+        """Encaminha o clique em Novo para o orquestrador do app."""
+        callback = self._callbacks.get("on_new")
+        if callback:
+            callback()
 
     def _filter(self: "TickerList") -> None:
         """Notifica o callback de mudança para aplicar o filtro atual."""

@@ -7,6 +7,12 @@ from typing import ClassVar
 from flowscope.presentation.gui.app_constants import PAD_SMALL
 
 
+def _estado_original_para_carga(host: object, widget: tk.Widget) -> str:
+    """Captura o estado anterior à trava de edição, se houver."""
+    estados_edicao = getattr(host, "_edit_lock_states", None) or {}
+    return estados_edicao.get(widget, widget.cget("state"))
+
+
 class StatusMixin:
     """Gerencia a barra de status, cursor e estado dos controles da janela."""
 
@@ -231,11 +237,11 @@ class StatusMixin:
         if self._shortcut_btn:
             gui_buttons.append(self._shortcut_btn)
         for btn in gui_buttons:
-            self._button_states[btn] = btn.cget("state")
+            self._button_states[btn] = _estado_original_para_carga(self, btn)
             btn.config(state=tk.DISABLED)
         self._copy_data_btn.config(state=tk.DISABLED)
         for btn in self._ticker_list.all_buttons():
-            self._button_states[btn] = btn.cget("state")
+            self._button_states[btn] = _estado_original_para_carga(self, btn)
             btn.config(state=tk.DISABLED)
         for nome in ("_documents_panel", "_noticias_panel"):
             painel = getattr(self, nome, None)
@@ -264,6 +270,9 @@ class StatusMixin:
             if painel is not None:
                 painel.refresh_open_button()
                 painel.refresh_resumir_button()
+        reaplicar = getattr(self, "_reaplicar_trava_edicao_watchlist", None)
+        if callable(reaplicar):
+            reaplicar()
 
     # ── GUIView protocol public methods ──────────────────────────────
 

@@ -117,6 +117,18 @@ class TestLastTickerFilePreferences:
             prefs = load_preferences()
             assert prefs["last_ticker_file"] is None
 
+    def test_cleared_path_persists_as_none(self, tmp_path):
+        path = tmp_path / "config.json"
+        with patch("flowscope.presentation.gui.app.CONFIG_DIR", tmp_path), patch(
+            "flowscope.presentation.gui.app.CONFIG_PATH", path
+        ):
+            save_preferences({"last_ticker_file": "/home/user/dados/petr4.txt"})
+            save_preferences({"last_ticker_file": None})
+            loaded = load_preferences()
+            dados = json.loads(path.read_text(encoding="utf-8"))
+        assert loaded["last_ticker_file"] is None
+        assert dados["last_ticker_file"] is None
+
     def test_non_str_value_falls_back_to_none(self, tmp_path):
         path = tmp_path / "config.json"
         path.write_text(json.dumps({"last_ticker_file": 42}), encoding="utf-8")
