@@ -36,7 +36,7 @@ Criar um módulo puro de filtragem em `src/flowscope/application/fundamental/fil
 - representar regra (coluna, operador, valor, conector) e filtro (lista de regras);
 - validar regras e `RegEx`;
 - interpretar o texto exibido das colunas (numérico no formato pt-BR com `%`, `x`, `d`, `R$`, milhar e `mi`/`bi`, com fallback textual para `=`/`<>`);
-- avaliar operadores de conteúdo/lista/RegEx;
+- avaliar operadores de conteúdo, início de texto, lista e RegEx;
 - combinar regras sequencialmente de cima para baixo com o conector de cada regra;
 - devolver o subconjunto filtrado preservando a ordem de entrada.
 
@@ -57,10 +57,10 @@ Alternativa considerada: o `FundamentalTablePanel` guardar o estado do filtro. D
 
 ### 3. Botão e diálogo
 
-- O botão `Filtrar Fundamentos` usa o ícone existente `filter.png`, entra na posição do antigo `Selecionar Todos` (após `Editar`) na barra da watchlist e é criado como botão de ação do `TickerList`, entrando automaticamente em `all_buttons()` para bloqueio/restauração durante cargas.
+- O botão `Filtrar Fundamentos` entra na posição do antigo `Selecionar Todos` (após `Editar`) na barra da watchlist e é criado como botão de ação do `TickerList`, entrando automaticamente em `all_buttons()` para bloqueio/restauração durante cargas. O ícone reflete o estado do filtro: `filter-clear.png` quando não há filtro ativo e `filter.png` quando há filtro ativo, atualizado ao aplicar ou limpar o filtro.
 - `Selecionar Todos` e `Desmarcar Todos` são removidos da barra e das APIs do `TickerList`; `Editar` permanece no mesmo lugar.
 - O diálogo fica em `src/flowscope/presentation/gui/charts/fundamental_filter_dialog.py` como `tk.Toplevel` modal (`transient`, `grab_set`), no padrão do diálogo de configuração de LLM.
-- Cada linha de regra contém combo de coluna (rótulos das 34 colunas), combo de operador (11 opções), `Entry` de valor, combo `E`/`OU` e botão de remoção. A primeira linha tem o combo de conector desabilitado/ignorado.
+- Cada linha de regra contém combo de coluna (rótulos das 34 colunas), combo de operador (13 opções), `Entry` de valor, combo `E`/`OU` e botão de remoção. A primeira linha tem o combo de conector desabilitado/ignorado.
 - Botões `Adicionar regra`, `Limpar`, `Cancelar` e `Aplicar`, com tooltips. `Limpar` limpa o formulário; `Cancelar` fecha sem alterar o filtro vigente; `Aplicar` valida e devolve o filtro por callback, fechando o diálogo.
 - O diálogo recebe o filtro vigente ao abrir para restaurar as regras aplicadas.
 

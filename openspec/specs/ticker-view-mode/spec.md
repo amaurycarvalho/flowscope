@@ -6,21 +6,22 @@ Define the ticker list view mode with Listbox-based multi-selection, edit/view t
 
 ### Requirement: Modo visualização com Listbox de seleção múltipla
 
-O sistema DEVE prover um modo visualização no TickerList onde a lista de tickers é exibida em um `tk.Listbox` com `selectmode=EXTENDED`, permitindo que o usuário selecione múltiplos tickers usando Ctrl+Click (alternar) e Shift+Click (intervalo).
-
-O modo visualização DEVE ser o padrão ao abrir o programa e após qualquer carga de dados.
-
-Neste modo, o método `get_tickers()` DEVE retornar apenas os tickers atualmente selecionados no Listbox.
+O sistema DEVE prover um modo visualização no TickerList onde a lista de tickers é exibida em um `tk.Listbox` com todos os tickers da watchlist. A seleção de linhas é apenas visual e NÃO DEVE filtrar painéis nem alterar o conjunto ativo. O modo visualização DEVE ser o padrão ao abrir o programa e após qualquer carga de dados. Neste modo, o método `get_tickers()` DEVE retornar todos os tickers da watchlist.
 
 #### Scenario: Listbox exibido no modo visualização
 
 - **WHEN** o usuário carrega dados para 30 tickers
-- **THEN** o TickerList DEVE exibir um Listbox com todos os 30 tickers, todos selecionados
+- **THEN** o TickerList DEVE exibir um Listbox com todos os 30 tickers da watchlist
 
 #### Scenario: get_tickers retorna seleção no modo visualização
 
-- **WHEN** o usuário desmarca 3 tickers dos 30 no Listbox
-- **THEN** `get_tickers()` DEVE retornar uma lista com 27 tickers (apenas os marcados)
+- **WHEN** o usuário seleciona ou desmarca linhas no Listbox com 30 tickers carregados
+- **THEN** `get_tickers()` DEVE continuar retornando os 30 tickers da watchlist
+
+#### Scenario: Seleção no Listbox não filtra painéis
+
+- **WHEN** o usuário seleciona uma linha no Listbox
+- **THEN** o conjunto ativo e as sub-abas NÃO DEVEM ser alterados
 
 ### Requirement: Modo edição com Text widget
 
@@ -35,57 +36,24 @@ Neste modo, o método `get_tickers()` DEVE retornar todos os tickers presentes n
 
 ### Requirement: Botão toggle "Editar lista de tickers"
 
-O sistema DEVE exibir um botão do tipo toggle (checkbutton com `indicatoron=0`) com o ícone `document-edit.png` na barra superior entre "Salvar" e "Selecionar Todos". Botão marcado = modo edição; desmarcado = modo visualização.
+O sistema DEVE exibir um botão do tipo toggle (checkbutton com `indicatoron=0`) com o ícone `document-edit.png` na barra superior entre "Salvar" e "Filtrar Fundamentos". Botão marcado = modo edição; desmarcado = modo visualização.
 
 #### Scenario: Alternância visual entre modos
 
 - **WHEN** o usuário clica no botão "Editar lista de tickers"
 - **THEN** o TickerList DEVE alternar entre modo visualização e modo edição
 
-### Requirement: Botões "Selecionar Todos" e "Desmarcar Todos"
-
-O sistema DEVE exibir dois botões na barra superior, à direita do botão "Editar", visíveis apenas no modo visualização:
-
-- "Selecionar Todos" com ícone `edit-select-all.png`: marca todos os tickers do Listbox
-- "Desmarcar Todos" com ícone `edit-unselect-all.png`: desmarca todos os tickers do Listbox (apenas visual, sem disparar callback)
-
-#### Scenario: Selecionar Todos
-
-- **WHEN** o usuário desmarcou 10 de 30 tickers e clica em "Selecionar Todos"
-- **THEN** todos os 30 tickers DEVEM ficar marcados no Listbox
-
-#### Scenario: Desmarcar Todos
-
-- **WHEN** o usuário clica em "Desmarcar Todos" com 30 tickers carregados
-- **THEN** nenhum ticker DEVE ficar marcado no Listbox
-
-### Requirement: Transição edit→view com preservação de seleção
-
-Ao sair do modo edição, o sistema DEVE:
-
-1. Ler os tickers do Text widget
-2. Comparar com a lista anterior
-3. Tickers existentes: preservar estado de marcação
-4. Tickers novos: marcar como selecionados
-5. Tickers removidos: desaparecem do Listbox
-6. Se a lista mudou: disparar recarga de dados
-
-#### Scenario: Preservação de seleção após edição
-
-- **WHEN** usuário está com tickers A,B,C,D marcados e E,F desmarcados, entra em edição, adiciona G, remove F, volta à visualização
-- **THEN** Listbox exibe A,B,C,D,E,G com A,B,C,D,G marcados e E desmarcado; recarga de dados disparada
-
 ### Requirement: Separadores entre grupos de botões
 
 Dois separadores verticais DEVEM ser exibidos na barra superior:
 
 1. Entre "Salvar" e "Editar"
-2. Entre o grupo de seleção (Editar + Selecionar Todos + Desmarcar Todos) e os botões de índice (IBOV, IDIV, IFIX)
+2. Entre o grupo de ações da watchlist (Editar + Filtrar Fundamentos) e os botões de índice (IBOV, IDIV, IFIX)
 
 #### Scenario: Separadores visíveis na barra superior
 
 - **WHEN** o TickerList é exibido
-- **THEN** os dois separadores verticais DEVEM estar visíveis entre "Salvar"/"Editar" e entre o grupo de seleção e os botões de índice
+- **THEN** os dois separadores verticais DEVEM estar visíveis entre "Salvar"/"Editar" e entre o grupo de ações da watchlist e os botões de índice
 
 ### Requirement: Lazy refresh híbrido de gráficos
 
@@ -98,3 +66,17 @@ O sistema DEVE atualizar os gráficos de forma híbrida:
 
 - **WHEN** o usuário carrega dados estando na aba "VWAP"
 - **THEN** o gráfico VWAP DEVE ser renderizado imediatamente
+
+### Requirement: Transição edit→view com atualização da watchlist
+
+Ao sair do modo edição, o sistema DEVE ler os tickers do Text widget, comparar com a lista anterior, substituir o conteúdo do Listbox pela lista lida e, se a lista mudou, disparar a recarga de dados. A transição NÃO DEVE preservar estado de seleção do Listbox, pois a seleção não controla mais os painéis.
+
+#### Scenario: Atualização da lista após edição
+
+- **WHEN** o usuário entra em edição adicionando G e removendo F e volta ao modo visualização
+- **THEN** o Listbox DEVE exibir a lista atualizada e a recarga de dados DEVE ser disparada
+
+#### Scenario: Edição sem mudança de conteúdo não recarrega
+
+- **WHEN** o usuário entra em edição e volta ao modo visualização sem alterar os tickers
+- **THEN** a recarga de dados NÃO DEVE ser disparada

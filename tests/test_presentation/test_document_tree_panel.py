@@ -1555,25 +1555,6 @@ class TestUpdateDocuments:
         host._update_documents()
 
 
-class TestControllerTickerEdit:
-    def test_troca_de_ticker_atualiza_documentos_sem_dados(self):
-        gui = MagicMock()
-        gui._resolve_current_chart.return_value = object()
-        gui._deve_atualizar.return_value = True
-        presenter = MagicMock()
-        presenter._gui = gui
-        presenter.get_current_tickers.return_value = ["ALZR11"]
-        controller = FlowScopeController(
-            guard=MagicMock(),
-            load_portfolio=MagicMock(),
-            analyze=MagicMock(),
-            presenter=presenter,
-            logger=MagicMock(),
-        )
-        controller.on_ticker_edit()
-        gui._do_update.assert_called_once()
-
-
 class TestWidgetSomenteLeitura:
     @needs_display
     def test_preview_usa_readonly_text(self, tmp_path):

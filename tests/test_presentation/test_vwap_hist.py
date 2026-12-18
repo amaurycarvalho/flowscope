@@ -5,8 +5,6 @@ gestão do estado de hover e a atualização repetida, que não dependem de
 interface gráfica.
 """
 
-import os
-import tkinter as tk
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -21,15 +19,9 @@ from flowscope.presentation.gui.charts.line_filter import (
     FILTRO_TODOS,
     MENSAGEM_VAZIO_ABAIXO,
     MENSAGEM_VAZIO_ACIMA,
-    OPCOES_FILTRO,
 )
 from flowscope.presentation.gui.app_tabs import TAB_CONTENT
 from flowscope.presentation.gui.charts.vwap_hist import VWAPHistChart
-
-needs_display = pytest.mark.skipif(
-    not os.environ.get("DISPLAY"),
-    reason="Test requires a display (no DISPLAY env var)",
-)
 
 D1 = date(2025, 1, 1)
 D2 = date(2025, 1, 2)
@@ -244,24 +236,3 @@ class TestOrientacaoVwap:
         assert "último preço" in texto.lower()
         assert "VWAP do período" in texto
         assert "sobre a linha" in texto.lower()
-
-
-class TestControlesFiltroVwap:
-    @needs_display
-    def test_combobox_readonly_e_troca_de_filtro(self):
-        root = tk.Tk()
-        try:
-            chart = VWAPHistChart(root)
-            assert chart._filtro_var.get() == FILTRO_TODOS
-            assert list(chart._filtro_combo.cget("values")) == list(OPCOES_FILTRO)
-            assert str(chart._filtro_combo.cget("state")) == "disabled"
-            chart.update(_data_multiplos())
-            assert str(chart._filtro_combo.cget("state")) == "readonly"
-            chart._filtro_var.set(FILTRO_ACIMA)
-            chart._on_filtro_changed()
-            assert list(chart._hover_tickers) == ["PETR4"]
-            chart._filtro_var.set(FILTRO_ABAIXO)
-            chart._on_filtro_changed()
-            assert list(chart._hover_tickers) == ["VALE3"]
-        finally:
-            root.destroy()

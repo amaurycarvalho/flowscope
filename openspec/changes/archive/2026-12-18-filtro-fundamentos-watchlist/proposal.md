@@ -10,9 +10,9 @@ Esta change substitui o filtro por seleção do Listbox por um filtro declarativ
 
 - Remover o filtro por seleção do Listbox: selecionar linhas deixa de filtrar painéis, o contador baseado em seleção e os botões `Selecionar Todos` e `Desmarcar Todos` são removidos.
 - Manter o Listbox exibindo todos os tickers da watchlist; a seleção passa a ser apenas visual e `get_tickers()` no modo visualização passa a devolver a watchlist completa.
-- Adicionar o botão `Filtrar Fundamentos` com o ícone `filter.png` no lugar de `Selecionar Todos`, na barra da watchlist, sempre visível e sujeito ao bloqueio de carregamento.
+- Adicionar o botão `Filtrar Fundamentos` no lugar de `Selecionar Todos`, na barra da watchlist, sempre visível e sujeito ao bloqueio de carregamento, usando `filter-clear.png` quando não há filtro ativo e `filter.png` quando há filtro ativo.
 - Adicionar um diálogo modal de filtro com regras dinâmicas compostas por combo de coluna de Fundamentos, combo de operador, campo de valor e combo `E`/`OU` antes de cada regra, além de `Adicionar regra`, remoção por regra, `Limpar`, `Cancelar` e `Aplicar`.
-- Aplicar as regras sobre os textos exibidos nas colunas de Fundamentos, com operadores `=`, `>`, `<`, `>=`, `<=`, `<>`, `Contém Texto`, `Não Contém Texto`, `Contém Lista`, `Não Contém Lista` e `RegEx`; a combinação é sequencial de cima para baixo, com o combo da primeira regra desabilitado/ignorado.
+- Aplicar as regras sobre os textos exibidos nas colunas de Fundamentos, com operadores `=`, `>`, `<`, `>=`, `<=`, `<>`, `Contém Texto`, `Não Contém Texto`, `Inicia Com Texto`, `Não Inicia Com Texto`, `Contém Lista`, `Não Contém Lista` e `RegEx`; a combinação é sequencial de cima para baixo, com o combo da primeira regra desabilitado/ignorado.
 - Fazer o filtro resultante restringir os tickers ativos em todas as sub-abas com recorte por ticker: Fundamentos, VWAP, Quadrantes, Dominância do Pregão, Performance e Rede de Correlação.
 - Na Performance, filtrar o payload pelos tickers ativos, recalcular benchmarks e default a partir dos tipos dos tickers ativos e manter o combo local `Exibir` aplicando depois.
 - Preservar o ticker apresentado na Análise do Ticker quando a linha selecionada for escondida pelo filtro; trocar o ticker apenas por seleção de linha visível ou quando o ticker não existir mais nos dados.

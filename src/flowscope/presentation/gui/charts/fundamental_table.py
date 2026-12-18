@@ -75,6 +75,9 @@ __all__ = [
 #: Largura mínima reservada ao painel rolável, limitando o painel congelado.
 _LARGURA_MINIMA_ROLANTE = 200
 
+#: Mensagem exibida quando o filtro global não deixa tickers ativos.
+MENSAGEM_VAZIO_FILTRO = "Nenhum ticker corresponde ao filtro."
+
 
 class FundamentalTablePanel:
     """Tabela fundamentalista alimentada pela watchlist de tickers.
@@ -172,6 +175,9 @@ class FundamentalTablePanel:
         self._tree_rolavel.bind("<Double-1>", self._on_row_double_click)
         self.frame.bind("<Configure>", self._on_frame_configure, add="+")
 
+        self._empty_label = tk.Label(
+            self.frame, text=MENSAGEM_VAZIO_FILTRO, fg="gray"
+        )
         self._last_widths = self.get_column_widths()
         self._ajustar_largura_fixo(self._last_widths)
 
@@ -294,6 +300,13 @@ class FundamentalTablePanel:
         self._tree_fixo.see(ticker)
         self._tree_rolavel.see(ticker)
 
+    def clear_selection(self: "FundamentalTablePanel") -> None:
+        """Remove a seleção visual dos dois painéis da tabela."""
+        for tree in (self._tree_fixo, self._tree_rolavel):
+            selecionados = tree.selection()
+            if selecionados:
+                tree.selection_remove(*selecionados)
+
     def get_column_widths(self: "FundamentalTablePanel") -> dict[str, int]:
         """Retorna a largura atual de cada coluna, indexada pelo id."""
         larguras = {
@@ -339,16 +352,26 @@ class FundamentalTablePanel:
             self._frame_fixo.configure(width=soma)
             self._largura_fixo_atual = soma
 
-    def update(self: "FundamentalTablePanel", data: Mapping[str, object]) -> None:
+    def update(
+        self: "FundamentalTablePanel",
+        data: Mapping[str, object],
+        *,
+        filtro_ativo: bool = False,
+    ) -> None:
         """Substitui as linhas exibidas pelos dados informados por ticker."""
         for tree in (self._tree_fixo, self._tree_rolavel):
             for item in tree.get_children():
                 tree.delete(item)
-        for linha in montar_linhas(data):
+        linhas = montar_linhas(data)
+        for linha in linhas:
             iid = linha[0]
             self._tree_fixo.insert("", "end", iid=iid, values=linha[:2])
             self._tree_rolavel.insert("", "end", iid=iid, values=linha[2:])
         self._ultimo_ticker_notificado = None
+        if not linhas and filtro_ativo:
+            self._empty_label.place(relx=0.5, rely=0.5, anchor="center")
+        else:
+            self._empty_label.place_forget()
 
     def reset(self: "FundamentalTablePanel") -> None:
         """Limpa o painel exibindo nenhuma linha."""

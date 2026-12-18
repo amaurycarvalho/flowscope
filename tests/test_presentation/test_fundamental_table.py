@@ -144,6 +144,17 @@ class TestFundamentalTablePanel:
             painel.reset()
             assert len(painel._tree_fixo.get_children()) == 0
             assert len(painel._tree_rolavel.get_children()) == 0
+            assert painel._empty_label.winfo_manager() == ""
+
+            painel.update({}, filtro_ativo=True)
+            assert painel._empty_label.winfo_manager() == "place"
+            assert painel._empty_label.cget("text") == (
+                "Nenhum ticker corresponde ao filtro."
+            )
+            painel.update({"HGBS11": _analise_hgbs11()}, filtro_ativo=True)
+            assert painel._empty_label.winfo_manager() == ""
+            assert painel._frame_fixo.grid_info()["column"] == 0
+            assert painel._frame_rolavel.grid_info()["column"] == 2
         finally:
             root.destroy()
 
@@ -401,6 +412,11 @@ class TestFundamentalTablePanel:
             painel.select_ticker("XXXX99")
             root.update()
             assert painel.get_selected_ticker() == "AAA01"
+
+            painel.clear_selection()
+            root.update()
+            assert painel.get_selected_ticker() is None
+            assert painel._tree_rolavel.selection() == ()
         finally:
             root.destroy()
 

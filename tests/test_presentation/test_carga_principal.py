@@ -473,43 +473,6 @@ class TestErroGenericoCarga:
         assert "IBOV" in view.status[0]
 
 
-class TestCarteiraTickerEdit:
-    def test_sem_tickers_submete_carga_de_portfolio(self):
-        controller, presenter, view, background, load_portfolio, _ = _montar()
-        view.current_tickers = []
-        controller.on_ticker_edit()
-
-        handle = background.jobs_ativos[0]
-        assert handle.grupo == "carga"
-        _concluir(background)
-        assert view.tickers == ["PETR4", "VALE3"]
-        assert view.flash[-1] == ("Filtro aplicado!", "ℹ")
-
-    def test_com_tickers_aplica_filtro_sem_rede(self):
-        controller, _, view, background, load_portfolio, _ = _montar()
-        view.current_tickers = ["PETR4"]
-        view.chart = MagicMock()
-        controller.on_ticker_edit()
-
-        load_portfolio.execute.assert_not_called()
-        assert background.jobs_ativos == ()
-        assert view.chart.updated is True
-        assert view.flash[-1] == ("Filtro aplicado!", "ℹ")
-
-    def test_portfolio_ausente_faz_flash(self):
-        controller, _, view, background, load_portfolio, _ = _montar()
-        from flowscope.application.load_portfolio_use_case import (
-            PortfolioNotFoundError,
-        )
-
-        view.current_tickers = []
-        load_portfolio.execute.side_effect = PortfolioNotFoundError()
-        controller.on_ticker_edit()
-        _concluir(background)
-
-        assert view.flash[-1][1] == "⚠"
-
-
 class _CalendarSource:
     def __init__(self, error=None):
         self.error = error

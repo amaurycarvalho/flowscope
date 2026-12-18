@@ -142,11 +142,11 @@ class WiringMixin:
             performance_snapshot_store=nucleo.performance_snapshot_store,
         )
         self._ticker_list.rebind(
-            on_change=self._on_ticker_edit,
             on_load=self._controller.on_load_data,
             on_data_needed=self._controller.on_load_data,
             on_file_changed=self._on_watchlist_file_changed,
             on_content_changed=self._on_watchlist_content_changed,
+            on_filter_fundamentos=self._abrir_filtro_fundamentos,
             on_index_click={
                 "IBOV": lambda: self._on_index_click("IBOV"),
                 "IDIV": lambda: self._on_index_click("IDIV"),

@@ -102,7 +102,8 @@ TAB_CONTENT = {
              "A largura do violino mostra em quais faixas de preço houve maior concentração de volume. "
              "O último preço (losango vermelho) em relação ao VWAP indica se o fechamento reforça ou contradiz a tendência do período. "
              "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do último preço em relação ao VWAP do período; "
-             "ativos exatamente sobre a linha aparecem apenas em Todos."), ""),
+             "ativos exatamente sobre a linha aparecem apenas em Todos. "
+             "O filtro global da watchlist (Filtrar Fundamentos) restringe os tickers ativos sobre os quais este filtro local é aplicado."), ""),
         ]
     ),
     ("Análise Geral", "Quadrantes"): (
@@ -121,7 +122,8 @@ TAB_CONTENT = {
              "• Q2 (CLV < 0, acima do VWAP): venda relativa — ativo acima do VWAP mas perdeu força no fechamento (possível realização).\n"
              "• Q3 (CLV < 0, abaixo do VWAP): venda forte confirmada — vendedores dominaram o dia.\n"
              "• Q4 (CLV > 0, abaixo do VWAP): compra em desconto — reação compradora insuficiente para recuperar o VWAP.\n\n"
-             "As setas cinzas mostram a trajetória dos dias anteriores, evidenciando a evolução temporal de cada ativo."), ""),
+             "As setas cinzas mostram a trajetória dos dias anteriores, evidenciando a evolução temporal de cada ativo. "
+             "O filtro global da watchlist restringe os tickers ativos exibidos."), ""),
         ]
     ),
     ("Análise Geral", "Dominância do Pregão"): (
@@ -136,7 +138,7 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("Barras para a direita indicam dominância compradora (CLV positivo); para a esquerda, vendedora (CLV negativo). "
              "Quanto maior o comprimento, mais intensa a dominância. O traço horizontal sobre a barra representa o volume financeiro que sustentou o movimento. "
-             "Passe o mouse sobre as barras para ver detalhes do ticker."), ""),
+             "Passe o mouse sobre as barras para ver detalhes do ticker. O filtro global da watchlist restringe os tickers ativos exibidos."), ""),
         ]
     ),
     ("Análise Geral", "Performance"): (
@@ -155,7 +157,8 @@ TAB_CONTENT = {
               "Passe o mouse sobre uma barra para ver o retorno do ticker, o retorno do índice e o excesso em pontos percentuais. "
               "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do excesso de retorno em relação ao índice; "
               "ativos com excesso zero aparecem apenas em Todos. "
-              "O combobox de benchmark oferece IFIX quando há FIIs na seleção e IBOV/IDIV quando há ações; o default é IFIX para o primeiro FII e IBOV para a primeira ação, "
+              "O filtro global da watchlist (Filtrar Fundamentos) define os tickers ativos exibidos e a partir dos quais os benchmarks e o default são derivados; a watchlist completa continua sendo usada na carga e no cálculo. "
+              "O combobox de benchmark oferece IFIX quando há FIIs entre os tickers ativos e IBOV/IDIV quando há ações; o default é IFIX para o primeiro FII ativo e IBOV para a primeira ação ativa, "
               "e cada benchmark exibe apenas os tickers do tipo correspondente (ETF, BDR e tipo desconhecido ficam fora). O cálculo respeita o período e a amostragem dos combos globais, "
               "sem seletor próprio, e reaproveita resultados já calculados no cache.\n\n"
               "Bases de retorno: o IBOV é comparado por preço; o IFIX e o IDIV, por retorno total, com os proventos reinvestidos na primeira observação alinhada igual ou posterior "
@@ -180,7 +183,7 @@ TAB_CONTENT = {
             (("Cada nó é um ticker e cada aresta um par com relação relevante. A cor da aresta representa a correlação de curto prazo, em escala divergente fixa de −1 a +1 (azul para correlação negativa, vermelho para positiva), com colorbar. "
              "O estilo e a espessura da aresta representam a cointegração de longo prazo: traço sólido e grosso quando o par é cointegrado; tracejado e fino caso contrário. "
              "A cor do nó representa a comunidade (cluster) e o tamanho representa a centralidade (grau) do papel na rede. Só entram arestas com |correlação| acima do limiar ou pares cointegrados, evitando grafos densos demais.\n\n"
-             "A rede é calculada sobre os dados já carregados, conforme o período e a amostragem dos combos globais, restrita aos tickers selecionados; um seletor de janela próprio não é necessário. Mudar período ou amostragem recalcula a rede.\n\n"
+             "A rede é calculada sobre os dados já carregados, conforme o período e a amostragem dos combos globais, restrita aos tickers ativos da watchlist após o filtro global de Fundamentos; um seletor de janela próprio não é necessário. Mudar período ou amostragem recalcula a rede. O botão Filtrar Fundamentos define esses tickers ativos sem alterar a watchlist completa.\n\n"
              "Gates de densidade: a correlação exige ao menos 30 observações alinhadas e a cointegração, no mínimo 40. Com menos de 30 o painel fica vazio; entre 30 e 39 exibe apenas as arestas de correlação e avisa que a cointegração requer 40. "
              "A amostragem esparsa da B3 (Fibonacci) cria intervalos irregulares: o diagnóstico no topo informa o número de observações, o período coberto e os gaps mínimo/mediana/máximo em dias úteis. A cointegração é um indício exploratório sob espaçamento irregular; para densificar a grade, use \"Todos os dias\" com um período maior. O resultado do Engle-Granger é direcional (a direção da regressão é fixada pela ordem alfabética dos tickers) e, com muitos pares, alguns falsos positivos são esperados."), ""),
         ]
@@ -214,7 +217,8 @@ TAB_CONTENT = {
              "com o patrimônio líquido; valores de P/VP abaixo de 1 indicam cota negociando abaixo do patrimônio. "
              "Informações adicionais reúnem indicadores do ativo (LPA, ROE e ROIC em ações; imóveis, Cap Rate, Vacância Média, percentuais por indexador e o guidance de distribuição quando disponível no cache em FIIs) e "
              "Dados fiscais reúnem o CNPJ e, para Papel, a razão social; para FIIs, o administrador e o gestor; itens sem dado em nenhuma fonte são omitidos. "
-             "Os valores são calculados com precisão decimal completa e arredondados somente na apresentação."), ""),
+             "Os valores são calculados com precisão decimal completa e arredondados somente na apresentação. "
+             "O botão Filtrar Fundamentos na barra da watchlist define regras sobre as colunas exibidas desta tabela e restringe os tickers ativos em todas as sub-abas com recorte por ticker (Fundamentos, VWAP, Quadrantes, Dominância do Pregão, Performance e Rede de Correlação), sem alterar a watchlist completa, a carga ou os cálculos."), ""),
         ]
     ),
     ("Análise Geral", "Notícias"): (

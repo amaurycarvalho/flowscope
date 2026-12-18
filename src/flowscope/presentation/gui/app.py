@@ -7,6 +7,7 @@ import tkinter as tk
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from flowscope.application.fundamental.filtros import FiltroFundamental
 from flowscope.presentation.gui.app_about_actions import AboutActionsMixin
 from flowscope.presentation.gui.app_actions import ActionsMixin
 from flowscope.presentation.gui.app_constants import TITLE_PREFIX
@@ -212,6 +213,7 @@ class FlowScopeGUI(WatchlistTitleMixin, WiringMixin, TabActionsMixin, TabsLayout
         self._all_tickers: list[str] = []
         self._fundamental_data: dict = {}
         self._performance_data: dict = {}
+        self._filtro_fundamental = FiltroFundamental()
         self._ticker_selecionado: str | None = None
         self._loading_after_id = None
         self._flash_after_id = None

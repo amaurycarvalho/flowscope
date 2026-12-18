@@ -1,0 +1,63 @@
+"""Ações do filtro global de Fundamentos na interface gráfica."""
+
+from flowscope.application.fundamental.filtros import (
+    FiltroFundamental,
+    tickers_ativos,
+)
+from flowscope.presentation.gui.charts.fundamental_filter_dialog import (
+    FundamentalFilterDialog,
+)
+
+
+class FilterActionsMixin:
+    """Coordena abertura do diálogo e reaplicação do filtro global."""
+
+    def _abrir_filtro_fundamentos(
+        self: "FilterActionsMixin",
+    ) -> FundamentalFilterDialog:
+        """Abre o diálogo modal restaurando o filtro vigente."""
+        filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+        return FundamentalFilterDialog(
+            self,
+            filtro_inicial=filtro,
+            on_apply=self._aplicar_filtro_fundamental,
+        )
+
+    def _aplicar_filtro_fundamental(
+        self: "FilterActionsMixin", filtro: FiltroFundamental
+    ) -> None:
+        """Armazena o filtro confirmado e atualiza a exibição global."""
+        self._filtro_fundamental = FiltroFundamental(filtro.regras)
+        self._sincronizar_icone_filtro()
+        atualizar = getattr(self, "_atualizar_filtro_global", None)
+        if callable(atualizar):
+            atualizar()
+
+    def _sincronizar_icone_filtro(self: "FilterActionsMixin") -> None:
+        """Reflete o estado do filtro no ícone do botão da watchlist."""
+        lista = getattr(self, "_ticker_list", None)
+        atualizar = getattr(lista, "set_filter_active", None)
+        if not callable(atualizar):
+            atualizar = getattr(
+                lista, "set_fundamental_filter_active", None
+            )
+        if callable(atualizar):
+            filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+            atualizar(not filtro.vazio)
+
+    def _tickers_ativos(self: "FilterActionsMixin") -> list[str]:
+        """Retorna a watchlist completa ou o subconjunto que satisfaz o filtro."""
+        filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+        lista = getattr(self, "_ticker_list", None)
+        watchlist = lista.get_tickers() if lista is not None else []
+        dados = getattr(self, "_fundamental_data", {}) or {}
+        return tickers_ativos(dados, watchlist, filtro)
+
+    def _atualizar_filtro_global(self: "FilterActionsMixin") -> None:
+        """Reaplica o filtro à exibição corrente sem disparar carga ou cálculo."""
+        atualizar_contador = getattr(self, "_update_ticker_counter", None)
+        if callable(atualizar_contador):
+            atualizar_contador()
+        atual = self._resolve_current_chart()
+        if atual is not None and self._deve_atualizar(atual):
+            self._do_update(atual)

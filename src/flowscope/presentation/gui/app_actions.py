@@ -4,10 +4,17 @@ import tkinter as tk
 from datetime import date
 
 from flowscope.application.clipboard_port import ClipboardError, ImageClipboardPort
+from flowscope.application.fundamental.filtros import FiltroFundamental
+from flowscope.application.performance import filtrar_payload
 from flowscope.domain.sampling import SamplingConfig
 from flowscope.presentation.gui import evolucao_job
 from flowscope.presentation.gui.app_documentos_actions import DocumentosAquisicaoMixin
-from flowscope.presentation.gui.app_tabs import ABOUT_TAB, CHAT_AI_TAB, FERIADOS_TAB
+from flowscope.presentation.gui.app_filter_actions import FilterActionsMixin
+from flowscope.presentation.gui.app_tabs import (
+    ABOUT_TAB,
+    CHAT_AI_TAB,
+    FERIADOS_TAB,
+)
 from flowscope.presentation.gui.background.job import Politica
 from flowscope.presentation.gui.charts.fundamental_table import FundamentalTablePanel
 from flowscope.presentation.gui.charts.quadrant_chart import QuadrantChart
@@ -17,7 +24,7 @@ GRUPO_CLIPBOARD = "clipboard"
 POLITICA_CLIPBOARD = Politica.LATEST_WINS
 
 
-class ActionsMixin(DocumentosAquisicaoMixin):
+class ActionsMixin(FilterActionsMixin, DocumentosAquisicaoMixin):
     """Lida com eventos de seleção de período, amostragem e atualização dos gráficos."""
 
     #: Porta de cópia de gráficos; injetada pelo composition root.
@@ -117,8 +124,12 @@ class ActionsMixin(DocumentosAquisicaoMixin):
             return None
 
     def _do_update(self: "ActionsMixin", chart: object) -> None:
-        tickers = self._ticker_list.get_tickers()
-        filtered = {t: self._current_data.get(t) for t in tickers if t in self._current_data}
+        tickers = self._tickers_ativos()
+        filtered = {
+            t: self._current_data.get(t)
+            for t in tickers
+            if t in self._current_data
+        }
         if isinstance(chart, QuadrantChart):
             chart.update(filtered, show_arrows=(len(filtered) == 1))
         else:
@@ -131,10 +142,17 @@ class ActionsMixin(DocumentosAquisicaoMixin):
         if chart is getattr(self, "_correlation_network_panel", None):
             chart.update(filtered, tickers=tickers)
         elif chart is getattr(self, "_performance_panel", None):
-            chart.update(getattr(self, "_performance_data", {}))
+            payload = filtrar_payload(
+                getattr(self, "_performance_data", {}), tickers
+            )
+            chart.update(payload)
         elif isinstance(chart, FundamentalTablePanel):
             dados = getattr(self, "_fundamental_data", {})
-            chart.update({t: dados[t] for t in tickers if t in dados})
+            filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+            chart.update(
+                {t: dados[t] for t in tickers if t in dados},
+                filtro_ativo=not filtro.vazio,
+            )
             self._sincronizar_selecao_fundamental()
         elif chart is getattr(self, "_fundamental_evolution_panel", None):
             self._update_fundamental_evolution()
@@ -156,18 +174,30 @@ class ActionsMixin(DocumentosAquisicaoMixin):
         return getattr(self, "_ticker_selecionado", None)
 
     def _sincronizar_selecao_fundamental(self: "ActionsMixin") -> None:
-        """Seleciona na tabela o ticker atual ou a primeira linha disponível."""
+        """Mantém o ticker atual ou seleciona a primeira linha visível."""
         tabela = getattr(self, "_fundamental_table", None)
         if tabela is None:
             return
+        dados = getattr(self, "_fundamental_data", {}) or {}
         ticker = getattr(self, "_ticker_selecionado", None)
-        if not (ticker and tabela.has_ticker(ticker)):
+        if ticker not in dados:
             ticker = tabela.first_ticker()
-        if ticker:
-            self._ticker_selecionado = ticker
+        if not ticker:
+            self._ticker_selecionado = None
+            self._limpar_selecao_tabela(tabela)
+            return
+        self._ticker_selecionado = ticker
+        if tabela.has_ticker(ticker):
             tabela.select_ticker(ticker)
         else:
-            self._ticker_selecionado = None
+            self._limpar_selecao_tabela(tabela)
+
+    @staticmethod
+    def _limpar_selecao_tabela(tabela: object) -> None:
+        """Remove a seleção visual da tabela quando o ticker está escondido."""
+        limpar = getattr(tabela, "clear_selection", None)
+        if callable(limpar):
+            limpar()
 
     def _update_fundamental_evolution(self: "ActionsMixin") -> None:
         """Submete a leitura do cache histórico e preenche o painel de evolução."""
@@ -235,15 +265,25 @@ class ActionsMixin(DocumentosAquisicaoMixin):
         return self.after(ms, callback)
 
     def set_fundamental_data(self: "ActionsMixin", dados: dict) -> None:
-        """Armazena os resultados da análise fundamentalista por ticker.
+        """Armazena os resultados e preserva ou escolhe o ticker analisado.
 
-        Garante que o ticker apresentado continue válido: mantém o atual
-        quando ainda presente e, caso contrário, adota o primeiro disponível.
+        Mantém o ticker atual quando ainda existe nos dados (mesmo escondido
+        pelo filtro); caso contrário, adota a primeira linha ativa visível.
         """
         self._fundamental_data = dados
         atual = getattr(self, "_ticker_selecionado", None)
-        if atual not in dados:
-            self._ticker_selecionado = next(iter(dados), None)
+        if atual in dados:
+            return
+        filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+        if getattr(self, "_ticker_list", None) is None:
+            self._ticker_selecionado = (
+                next(iter(dados), None) if filtro.vazio else None
+            )
+            return
+        ativos = self._tickers_ativos()
+        self._ticker_selecionado = next(
+            (ticker for ticker in ativos if ticker in dados), None
+        )
 
     def set_performance_data(self: "ActionsMixin", dados: dict) -> None:
         """Armazena os resultados de performance por benchmark."""

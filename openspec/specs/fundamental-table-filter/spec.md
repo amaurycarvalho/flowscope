@@ -1,10 +1,10 @@
-# Spec Delta
+# fundamental-table-filter Specification
 
 ## Purpose
 
 Define o filtro global de exibição da watchlist configurado por regras sobre as colunas de Fundamentos, determinando os tickers ativos usados por todas as sub-abas com recorte por ticker.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Filtro global de exibição da watchlist
 
@@ -128,7 +128,17 @@ Os operadores `=`, `<>`, `>`, `<`, `>=` e `<=` DEVEM comparar numericamente quan
 
 ### Requirement: Operadores de conteúdo textual e expressão regular
 
-Os operadores `Contém Texto` e `Não Contém Texto` DEVEM buscar substring sem diferenciar maiúsculas/minúsculas. `Contém Lista` e `Não Contém Lista` DEVEM dividir o valor por vírgulas, ignorar itens vazios e casar quando qualquer item aparecer ou nenhum item aparecer, respectivamente. `RegEx` DEVE usar busca de expressão regular sem diferenciar maiúsculas/minúsculas e rejeitar expressão inválida.
+Os operadores `Contém Texto` e `Não Contém Texto` DEVEM buscar substring sem diferenciar maiúsculas/minúsculas. `Inicia Com Texto` e `Não Inicia Com Texto` DEVEM verificar se o texto da célula começa com o valor, sem diferenciar maiúsculas/minúsculas. `Contém Lista` e `Não Contém Lista` DEVEM dividir o valor por vírgulas, ignorar itens vazios e casar quando qualquer item aparecer ou nenhum item aparecer, respectivamente. `RegEx` DEVE usar busca de expressão regular sem diferenciar maiúsculas/minúsculas e rejeitar expressão inválida.
+
+#### Scenario: Inicia Com Texto
+
+- **WHEN** a regra é `Nome` `Inicia Com Texto` `petro` e a célula exibe `Petrobras Energia`
+- **THEN** a linha DEVE casar
+
+#### Scenario: Não Inicia Com Texto
+
+- **WHEN** a regra é `Nome` `Não Inicia Com Texto` `vale` e a célula exibe `Petrobras Energia`
+- **THEN** a linha DEVE casar
 
 #### Scenario: Contém Texto
 
@@ -162,12 +172,17 @@ Os operadores `Contém Texto` e `Não Contém Texto` DEVEM buscar substring sem 
 
 ### Requirement: Botão e diálogo modal de configuração de regras
 
-O botão `Filtrar Fundamentos`, com ícone `filter.png` e tooltip, na barra da watchlist no lugar de `Selecionar Todos`, DEVE abrir um diálogo modal. O diálogo DEVE listar regras dinâmicas com coluna, operador, valor, conector e remoção, oferecer `Adicionar regra`, `Limpar`, `Cancelar` e `Aplicar`, restaurar as regras aplicadas ao reabrir e exibir a primeira regra com conector desabilitado ou ignorado.
+O botão `Filtrar Fundamentos`, com tooltip, na barra da watchlist no lugar de `Selecionar Todos`, DEVE abrir um diálogo modal. O ícone do botão DEVE ser `filter-clear.png` quando não houver filtro ativo e `filter.png` quando houver filtro ativo, sendo atualizado ao aplicar ou limpar o filtro. O diálogo DEVE listar regras dinâmicas com coluna, operador, valor, conector e remoção, oferecer `Adicionar regra`, `Limpar`, `Cancelar` e `Aplicar`, restaurar as regras aplicadas ao reabrir e exibir a primeira regra com conector desabilitado ou ignorado.
 
 #### Scenario: Botão na barra da watchlist
 
-- **WHEN** a interface é exibida
-- **THEN** o botão `Filtrar Fundamentos` com o ícone `filter.png` e tooltip DEVE ocupar a posição do antigo botão `Selecionar Todos` na barra da watchlist, fora das sub-abas
+- **WHEN** a interface é exibida sem filtro ativo
+- **THEN** o botão `Filtrar Fundamentos` com o ícone `filter-clear.png` e tooltip DEVE ocupar a posição do antigo botão `Selecionar Todos` na barra da watchlist, fora das sub-abas
+
+#### Scenario: Ícone do botão reflete o filtro ativo
+
+- **WHEN** o usuário aplica um filtro válido e depois o remove com `Limpar` e `Aplicar`
+- **THEN** o botão DEVE alternar de `filter-clear.png` para `filter.png` ao aplicar e voltar para `filter-clear.png` ao remover o filtro
 
 #### Scenario: Diálogo modal abre ao acionar o botão
 

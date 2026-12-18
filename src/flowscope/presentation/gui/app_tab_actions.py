@@ -212,9 +212,6 @@ class TabActionsMixin:
         if self._select_tab(self._main_notebook, "Análise do Ticker"):
             self._select_tab(self._ticker_notebook, "Evolução dos Fundamentos")
 
-    def _on_ticker_edit(self: "TabActionsMixin") -> None:
-        self._controller.on_ticker_edit()
-
     def _show_summary(self: "TabActionsMixin", main_tab: str, sub_tab: str,
                       expected_main: str, expected_sub: str,
                       title: str, content_key: tuple[str, str], summary: str) -> None:
@@ -255,16 +252,15 @@ class TabActionsMixin:
     def _update_ticker_counter(self: "TabActionsMixin") -> None:
         all_listbox = self._ticker_list.get_all_listbox_tickers()
         n_total = len(all_listbox)
-        if not self._current_data:
-            if n_total > 0:
-                self._ticker_list.set_counter(f"Tickers ({n_total})")
+        filtro = getattr(self, "_filtro_fundamental", None)
+        if filtro is not None and not filtro.vazio:
+            calcular = getattr(self, "_tickers_ativos", None)
+            ativos = calcular() if callable(calcular) else []
+            self._ticker_list.set_counter(
+                f"Exibindo {len(ativos)} de {n_total} ativos"
+            )
             return
-        filtered = self._ticker_list.get_tickers()
-        active = [t for t in filtered if t in self._current_data]
-        n_filtered = len(active)
-        if n_filtered < n_total and n_total > 0:
-            self._ticker_list.set_counter(f"Exibindo {n_filtered} de {n_total} ativos")
-        elif n_total > 0:
+        if n_total > 0:
             self._ticker_list.set_counter(f"Tickers ({n_total})")
 
     def _format_selected_indicators(

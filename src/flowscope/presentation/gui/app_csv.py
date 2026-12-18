@@ -33,11 +33,10 @@ class CsvMixin:
         if main_tab == "Análise do Ticker":
             ticker = self._ticker_apresentado()
             return [ticker] if ticker else []
-        tickers = self._ticker_list.get_tickers()
-        if not tickers:
-            ticker = self._get_selected_ticker()
-            return [ticker] if ticker else []
-        return tickers
+        calcular = getattr(self, "_tickers_ativos", None)
+        if callable(calcular):
+            return list(calcular())
+        return list(self._ticker_list.get_tickers())
 
     def _csv_sampling_dates(self: "CsvMixin", tickers: list[str]) -> list[date]:
         if self._sampling_dates:
@@ -124,8 +123,13 @@ class CsvMixin:
         return self._build_raw_csv()
 
     def _build_fundamental_csv(self: "CsvMixin") -> str:
-        """Monta o CSV da tabela de Fundamentos com os tickers exibidos."""
-        tickers = self._ticker_list.get_tickers()
+        """Monta o CSV da tabela com os tickers ativos exibidos."""
+        calcular = getattr(self, "_tickers_ativos", None)
+        tickers = (
+            list(calcular())
+            if callable(calcular)
+            else list(self._ticker_list.get_tickers())
+        )
         dados = getattr(self, "_fundamental_data", {})
         filtrados = {ticker: dados[ticker] for ticker in tickers if ticker in dados}
         if not filtrados:

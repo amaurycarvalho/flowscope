@@ -307,6 +307,7 @@ class TestSincronizarSelecaoFundamental:
     def test_preserva_ticker_presente(self):
         host = ActionsMixin()
         host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {"VALE3": {}}
         host._fundamental_table = MagicMock()
         host._fundamental_table.has_ticker.return_value = True
 
@@ -318,7 +319,9 @@ class TestSincronizarSelecaoFundamental:
     def test_auto_seleciona_primeiro(self):
         host = ActionsMixin()
         host._ticker_selecionado = None
+        host._fundamental_data = {"AAA00": {}}
         host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
         host._fundamental_table.first_ticker.return_value = "AAA00"
 
         host._sincronizar_selecao_fundamental()
@@ -329,6 +332,21 @@ class TestSincronizarSelecaoFundamental:
     def test_sem_linhas_limpa_selecao(self):
         host = ActionsMixin()
         host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {"VALE3": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = False
+        host._fundamental_table.first_ticker.return_value = None
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "VALE3"
+        host._fundamental_table.select_ticker.assert_not_called()
+        host._fundamental_table.clear_selection.assert_called_once()
+
+    def test_ticker_ausente_nos_dados_limpa_selecao(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "VALE3"
+        host._fundamental_data = {}
         host._fundamental_table = MagicMock()
         host._fundamental_table.has_ticker.return_value = False
         host._fundamental_table.first_ticker.return_value = None
@@ -337,6 +355,46 @@ class TestSincronizarSelecaoFundamental:
 
         assert host._ticker_selecionado is None
         host._fundamental_table.select_ticker.assert_not_called()
+        host._fundamental_table.clear_selection.assert_called_once()
+
+    def test_filtro_esconde_ticker_preserva_analisado_e_desseleciona(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"PETR4": {}, "HGLG11": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = False
+        host._fundamental_table.first_ticker.return_value = "HGLG11"
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "PETR4"
+        host._fundamental_table.clear_selection.assert_called_once()
+        host._fundamental_table.select_ticker.assert_not_called()
+
+    def test_limpar_filtro_reseleciona_ticker_preservado(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"PETR4": {}, "HGLG11": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "PETR4"
+        host._fundamental_table.select_ticker.assert_called_once_with("PETR4")
+
+    def test_ticker_ausente_adota_primeira_linha_visivel(self):
+        host = ActionsMixin()
+        host._ticker_selecionado = "PETR4"
+        host._fundamental_data = {"VALE3": {}}
+        host._fundamental_table = MagicMock()
+        host._fundamental_table.has_ticker.return_value = True
+        host._fundamental_table.first_ticker.return_value = "VALE3"
+
+        host._sincronizar_selecao_fundamental()
+
+        assert host._ticker_selecionado == "VALE3"
+        host._fundamental_table.select_ticker.assert_called_once_with("VALE3")
 
     def test_sem_tabela_nao_falha(self):
         host = ActionsMixin()
@@ -362,6 +420,67 @@ class TestSetFundamentalData:
         host.set_fundamental_data({})
         assert host._ticker_selecionado is None
 
+    def test_adota_primeira_linha_ativa_visivel_com_filtro(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        class _Host(ActionsMixin):
+            pass
+
+        host = _Host()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = None
+        host.set_fundamental_data({"PETR4": {}, "HGLG11": {}})
+        assert host._ticker_selecionado == "HGLG11"
+
+    def test_preserva_ticker_escondido_pelo_filtro(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        host = ActionsMixin()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = "PETR4"
+        host.set_fundamental_data({"PETR4": {}, "HGLG11": {}})
+        assert host._ticker_selecionado == "PETR4"
+
+    def test_ticker_ausente_usa_primeira_linha_ativa_ou_none(self):
+        from flowscope.application.fundamental.filtros import (
+            CONECTOR_E,
+            OP_IGUAL,
+            FiltroFundamental,
+            RegraFiltro,
+        )
+
+        host = ActionsMixin()
+        host._ticker_list = MagicMock()
+        host._ticker_list.get_tickers.return_value = ["PETR4", "HGLG11"]
+        host._filtro_fundamental = FiltroFundamental(
+            [RegraFiltro("Tipo", OP_IGUAL, "FII", CONECTOR_E)]
+        )
+        host._ticker_selecionado = "PETR4"
+        host.set_fundamental_data({"HGLG11": {}})
+        assert host._ticker_selecionado == "HGLG11"
+        host._ticker_list.get_tickers.return_value = ["PETR4"]
+        host._ticker_selecionado = "VALE3"
+        host.set_fundamental_data({"PETR4": {}})
+        assert host._ticker_selecionado is None
+
 
 class TestDeveAtualizar:
     def test_evolucao_atualiza_sem_dados_b3(self):
@@ -384,16 +503,6 @@ class TestDeveAtualizar:
 
 
 class TestPinTicker:
-    def test_editar_tickers_preserva_ticker_selecionado(self):
-        host = TabActionsMixin()
-        host._ticker_selecionado = "HGBS11"
-        host._controller = MagicMock()
-
-        host._on_ticker_edit()
-
-        assert host._ticker_selecionado == "HGBS11"
-        host._controller.on_ticker_edit.assert_called_once()
-
     def test_select_tab_inexistente_retorna_false(self):
         notebook = MagicMock()
         notebook.index.return_value = 0
