@@ -1,10 +1,6 @@
 """Testes do modelo de seleção e do diálogo de "Atualizar tudo"."""
 
-import os
 import tkinter as tk
-from tkinter import ttk
-
-import pytest
 
 from flowscope.presentation.gui.documentos_watchlist_dialog import (
     AtualizarTudoDialog,
@@ -12,11 +8,6 @@ from flowscope.presentation.gui.documentos_watchlist_dialog import (
 from flowscope.presentation.gui.documentos_watchlist_selecao import (
     OPCOES_ATUALIZAR_TUDO,
     SelecaoAtualizarTudo,
-)
-
-needs_display = pytest.mark.skipif(
-    not os.environ.get("DISPLAY"),
-    reason="Test requires a display (no DISPLAY env var)",
 )
 
 
@@ -65,91 +56,107 @@ class TestSelecaoAtualizarTudo:
         assert selecao.limitar_por_ia(True) == selecao
 
 
+class _VarFake:
+    def __init__(self, valor: bool) -> None:
+        self.valor = valor
+
+    def get(self) -> bool:
+        return self.valor
+
+    def set(self, valor: bool) -> None:
+        self.valor = valor
+
+
+class _BotaoFake:
+    def __init__(self) -> None:
+        self.estado = tk.NORMAL
+
+    def config(self, **kwargs: object) -> None:
+        self.estado = kwargs.get("state", self.estado)
+
+    def instate(self, estados: list[str]) -> bool:
+        return self.estado in estados
+
+
+def _dialogo(
+    ia_disponivel: bool,
+    on_confirm=None,
+) -> tuple[AtualizarTudoDialog, list[bool]]:
+    dialogo = object.__new__(AtualizarTudoDialog)
+    dialogo._ia_disponivel = AtualizarTudoDialog._consultar_ia(
+        lambda: ia_disponivel
+    )
+    dialogo._on_confirm = on_confirm
+    dialogo._resultado = None
+    base = SelecaoAtualizarTudo().limitar_por_ia(dialogo._ia_disponivel)
+    dialogo._vars = {
+        chave: _VarFake(bool(getattr(base, chave)))
+        for chave, _rotulo, _ia in OPCOES_ATUALIZAR_TUDO
+    }
+    dialogo._checkboxes = {}
+    dialogo._btn_ok = _BotaoFake()
+    destruido: list[bool] = []
+    dialogo.destroy = lambda: destruido.append(True)
+    return dialogo, destruido
+
+
 class TestDialogoAtualizarTudo:
-    @needs_display
-    def test_opcoes_ordem_labels_e_defaults_sem_ia(self):
-        root = tk.Tk()
-        try:
-            dialog = AtualizarTudoDialog(root, ia_disponivel=lambda: False)
-            textos = [
-                dialog._checkboxes[chave].cget("text")
-                for chave, _rotulo, _ia in OPCOES_ATUALIZAR_TUDO
-            ]
-            assert textos == [rotulo for _c, rotulo, _ia in OPCOES_ATUALIZAR_TUDO]
-            assert dialog.selecao() == SelecaoAtualizarTudo()
-            assert dialog._checkboxes["resumos"].instate(["disabled"])
-            assert dialog._checkboxes["mapas_mentais"].instate(["disabled"])
-            assert not dialog._checkboxes["documentos"].instate(["disabled"])
-            assert not dialog._btn_ok.instate(["disabled"])
-        finally:
-            root.destroy()
+    def test_consultar_ia_tolera_falha(self) -> None:
+        def falhar() -> bool:
+            raise RuntimeError("falha")
 
-    @needs_display
-    def test_com_ia_habilita_resumos_e_mapas_desmarcados(self):
-        root = tk.Tk()
-        try:
-            dialog = AtualizarTudoDialog(root, ia_disponivel=lambda: True)
-            assert not dialog._checkboxes["resumos"].instate(["disabled"])
-            assert not dialog._checkboxes["mapas_mentais"].instate(["disabled"])
-            assert dialog._vars["resumos"].get() is False
-            assert dialog._vars["mapas_mentais"].get() is False
-        finally:
-            root.destroy()
+        assert AtualizarTudoDialog._consultar_ia(falhar) is False
+        assert AtualizarTudoDialog._consultar_ia(None) is False
 
-    @needs_display
-    def test_ok_desabilita_sem_selecao(self):
-        root = tk.Tk()
-        try:
-            dialog = AtualizarTudoDialog(root, ia_disponivel=lambda: False)
-            dialog._vars["documentos"].set(False)
-            dialog._vars["noticias"].set(False)
-            dialog._atualizar_ok()
-            assert dialog._btn_ok.instate(["disabled"])
-            dialog._confirmar()
-            assert dialog.winfo_exists() == 1
-            assert dialog.resultado is None
-        finally:
-            root.destroy()
+    def test_selecao_respeita_ia_indisponivel(self) -> None:
+        dialogo, _ = _dialogo(False)
+        dialogo._vars["resumos"].set(True)
+        dialogo._vars["mapas_mentais"].set(True)
+        selecao = dialogo.selecao()
+        assert selecao.documentos is True
+        assert selecao.noticias is True
+        assert selecao.resumos is False
+        assert selecao.mapas_mentais is False
 
-    @needs_display
-    def test_confirmar_entrega_selecao_e_fecha(self):
-        root = tk.Tk()
-        try:
-            recebidas: list[SelecaoAtualizarTudo] = []
-            dialog = AtualizarTudoDialog(
-                root,
-                ia_disponivel=lambda: True,
-                on_confirm=recebidas.append,
+        dialogo_ia, _ = _dialogo(True)
+        dialogo_ia._vars["resumos"].set(True)
+        dialogo_ia._vars["mapas_mentais"].set(True)
+        assert dialogo_ia.selecao().resumos is True
+        assert dialogo_ia.selecao().mapas_mentais is True
+
+    def test_ok_desabilita_sem_selecao_e_nao_confirma(self) -> None:
+        recebidas: list[SelecaoAtualizarTudo] = []
+        dialogo, destruido = _dialogo(False, recebidas.append)
+        dialogo._vars["documentos"].set(False)
+        dialogo._vars["noticias"].set(False)
+        dialogo._atualizar_ok()
+        assert dialogo._btn_ok.instate(["disabled"])
+        dialogo._confirmar()
+        assert recebidas == []
+        assert dialogo.resultado is None
+        assert destruido == []
+
+    def test_confirmar_entrega_selecao_e_fecha(self) -> None:
+        recebidas: list[SelecaoAtualizarTudo] = []
+        dialogo, destruido = _dialogo(True, recebidas.append)
+        dialogo._vars["noticias"].set(False)
+        dialogo._vars["resumos"].set(True)
+        dialogo._confirmar()
+        assert recebidas == [
+            SelecaoAtualizarTudo(
+                documentos=True,
+                noticias=False,
+                resumos=True,
+                mapas_mentais=False,
             )
-            dialog._vars["noticias"].set(False)
-            dialog._vars["resumos"].set(True)
-            dialog._btn_ok.invoke()
-            assert recebidas == [
-                SelecaoAtualizarTudo(
-                    documentos=True,
-                    noticias=False,
-                    resumos=True,
-                    mapas_mentais=False,
-                )
-            ]
-            assert dialog.resultado == recebidas[0]
-            assert dialog.winfo_exists() == 0
-        finally:
-            root.destroy()
+        ]
+        assert dialogo.resultado == recebidas[0]
+        assert destruido == [True]
 
-    @needs_display
-    def test_cancelar_fecha_sem_executar(self):
-        root = tk.Tk()
-        try:
-            chamadas: list = []
-            dialog = AtualizarTudoDialog(
-                root,
-                ia_disponivel=lambda: True,
-                on_confirm=chamadas.append,
-            )
-            dialog._btn_cancel.invoke()
-            assert chamadas == []
-            assert dialog.resultado is None
-            assert dialog.winfo_exists() == 0
-        finally:
-            root.destroy()
+    def test_cancelar_fecha_sem_executar(self) -> None:
+        chamadas: list[SelecaoAtualizarTudo] = []
+        dialogo, destruido = _dialogo(True, chamadas.append)
+        dialogo._cancelar()
+        assert chamadas == []
+        assert dialogo.resultado is None
+        assert destruido == [True]
