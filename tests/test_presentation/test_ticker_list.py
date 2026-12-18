@@ -304,12 +304,55 @@ class TestActionButton:
         finally:
             root.destroy()
 
+    def test_acao_e_precedida_pelo_separador_de_acoes(self):
+        root = tk.Tk()
+        try:
+            ticker_list = self._ticker_list(root)
+            btn = self._add(ticker_list)
+            ordem = self._ordem(ticker_list)
+            assert ordem.index(ticker_list._btn_filter) < ordem.index(
+                ticker_list._action_sep
+            )
+            assert ordem.index(ticker_list._action_sep) < ordem.index(btn)
+            assert ordem.index(btn) < ordem.index(ticker_list._sep)
+        finally:
+            root.destroy()
+
+    def test_ocultar_e_reexibir_acao_preserva_ordem_do_grupo(self):
+        root = tk.Tk()
+        try:
+            ticker_list = self._ticker_list(root)
+            fundamentos = self._add(ticker_list)
+            documentos = ticker_list.add_action_button(
+                lambda: None,
+                icon="insert-object.png",
+                tooltip="Atualizar todos os documentos",
+            )
+            ticker_list.set_action_button_visible(fundamentos, False)
+            ordem = self._ordem(ticker_list)
+            assert ordem.index(ticker_list._action_sep) < ordem.index(documentos)
+            assert ordem.index(documentos) < ordem.index(ticker_list._sep)
+
+            ticker_list.set_action_button_visible(fundamentos, True)
+            ordem = self._ordem(ticker_list)
+            assert ordem.index(ticker_list._action_sep) < ordem.index(fundamentos)
+            assert ordem.index(fundamentos) < ordem.index(documentos)
+            assert ordem.index(documentos) < ordem.index(ticker_list._sep)
+        finally:
+            root.destroy()
+
     def test_incluido_em_all_buttons(self):
         root = tk.Tk()
         try:
             ticker_list = self._ticker_list(root)
             btn = self._add(ticker_list)
+            outro = ticker_list.add_action_button(
+                lambda: None,
+                icon="insert-object.png",
+                tooltip="Atualizar todos os documentos",
+            )
             assert btn in ticker_list.all_buttons()
+            assert outro in ticker_list.all_buttons()
         finally:
             root.destroy()
 
@@ -457,6 +500,11 @@ class TestActionButton:
         try:
             ticker_list = self._ticker_list(root)
             btn = self._add(ticker_list)
+            docs = ticker_list.add_action_button(
+                lambda: None,
+                icon="insert-object.png",
+                tooltip="Atualizar todos os documentos",
+            )
 
             bloqueados = ticker_list.edit_lock_buttons()
 
@@ -466,6 +514,7 @@ class TestActionButton:
             assert ticker_list._btn_save in bloqueados
             assert ticker_list._btn_filter in bloqueados
             assert btn in bloqueados
+            assert docs in bloqueados
         finally:
             root.destroy()
 
@@ -475,6 +524,12 @@ class TestActionButton:
         root = tk.Tk()
         try:
             ticker_list = self._ticker_list(root)
+            btn = self._add(ticker_list)
+            docs = ticker_list.add_action_button(
+                lambda: None,
+                icon="insert-object.png",
+                tooltip="Atualizar todos os documentos",
+            )
 
             class _Host(StatusMixin):
                 def __init__(self) -> None:
@@ -494,9 +549,13 @@ class TestActionButton:
                 tk.DISABLED
             )
             assert str(ticker_list._btn_new.cget("state")) == str(tk.DISABLED)
+            assert str(btn.cget("state")) == str(tk.DISABLED)
+            assert str(docs.cget("state")) == str(tk.DISABLED)
             host.restore_all_buttons()
             assert str(ticker_list._btn_filter.cget("state")) == str(tk.NORMAL)
             assert str(ticker_list._btn_new.cget("state")) == str(tk.NORMAL)
+            assert str(btn.cget("state")) == str(tk.NORMAL)
+            assert str(docs.cget("state")) == str(tk.NORMAL)
         finally:
             root.destroy()
 

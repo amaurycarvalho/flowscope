@@ -130,6 +130,7 @@ class TickerList:
             "Filtrar Fundamentos: definir regras sobre as colunas de Fundamentos",
         )
 
+        self._action_sep = self._toolbar_separator()
         self._sep = self._toolbar_separator()
 
         self._index_buttons: list[tk.Button] = []
@@ -207,7 +208,9 @@ class TickerList:
     ) -> None:
         """Exibe ou oculta um botão de ação da barra de ferramentas."""
         if visible:
-            button.pack(side=tk.LEFT, padx=2, before=self._sep)
+            if button.winfo_manager() != "pack":
+                button.pack(side=tk.LEFT, padx=2, before=self._sep)
+            self._repack_action_buttons()
         else:
             button.pack_forget()
 

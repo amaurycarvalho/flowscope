@@ -8,19 +8,18 @@ pelos subcomandos ``flowscope resumir ...`` e pela preparação do ``mcp``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 
 from flowscope.application.document_preview import (
     SELETOR_CONTEUDO_DETALHE,
-    ExtracaoTexto,
     tem_texto,
 )
 from flowscope.application.documentos.lote_execucao import executar_resumos
-from flowscope.application.documentos.preparacao import PreparacaoTexto
-from flowscope.application.extracao_orcada import extrair_arquivo_com_orcamento
 from flowscope.application.noticias.lote import pendentes_ordenados
 from flowscope.domain.documents import DocumentoArquivo
-from flowscope.domain.noticias import SECAO_GERAL
+from flowscope.presentation.documentos_lote import (
+    PainelDocumentosHeadless,
+    detectar_pendencias_documentos,
+)
 
 logger = logging.getLogger("flowscope")
 
@@ -91,106 +90,6 @@ class _ContextoHeadless:
         """Ignora o resultado por item (a contagem é derivada do desfecho)."""
 
 
-class _PainelHeadless:
-    """Fachada headless mínima para o lote de resumos."""
-
-    def __init__(
-        self: _PainelHeadless,
-        summary: object,
-        text_store: object,
-        guidance: object | None = None,
-        seletor: str | None = None,
-        baixar_vinculo: Callable | None = None,
-        resolver_vinculo: bool = False,
-    ) -> None:
-        """Guarda os serviços de resumo, texto, guidance e extração."""
-        self._summary = summary
-        self._text_store = text_store
-        self._guidance = guidance
-        self._seletor = seletor
-        self._baixar_vinculo = baixar_vinculo
-        self._resolver_vinculo = resolver_vinculo
-
-    def chave(self: _PainelHeadless, arquivo: DocumentoArquivo) -> str:
-        """Chave de texto/resumo do documento."""
-        return self._summary.chave(arquivo)
-
-    def texto_cacheado(
-        self: _PainelHeadless, arquivo: DocumentoArquivo
-    ) -> str | None:
-        """Texto persistido do documento, se houver."""
-        return self._text_store.obter(arquivo.ticker, self.chave(arquivo))
-
-    def preparar_texto(
-        self: _PainelHeadless, arquivo: DocumentoArquivo, senha: str | None = None
-    ) -> ExtracaoTexto:
-        """Extrai e persiste o texto do documento (resultado definitivo)."""
-        return PreparacaoTexto(
-            ler_cache=self.texto_cacheado,
-            extrair=self._extrair,
-            chave=self.chave,
-            salvar=self._text_store.salvar,
-        ).preparar(arquivo, senha)
-
-    def _extrair(
-        self: _PainelHeadless, arquivo: DocumentoArquivo, senha: str | None
-    ) -> ExtracaoTexto:
-        """Extrai o texto e, quando aplicável, resolve o documento vinculado."""
-        resultado = extrair_arquivo_com_orcamento(
-            arquivo.caminho, self._seletor, senha=senha
-        )
-        if self._resolver_vinculo:
-            return self._resolver(arquivo, resultado, senha)
-        return resultado
-
-    def _resolver(
-        self: _PainelHeadless,
-        arquivo: DocumentoArquivo,
-        resultado: ExtracaoTexto,
-        senha: str | None,
-    ) -> ExtracaoTexto:
-        """Resolve o documento vinculado da notícia "Geral" (CVM RAD/FNET)."""
-        if getattr(arquivo, "secao", "") != SECAO_GERAL or self._baixar_vinculo is None:
-            return resultado
-        try:
-            vinculo = self._baixar_vinculo(resultado.texto, senha)
-        except Exception:
-            logger.warning(
-                "Falha ao resolver o vínculo de %s", arquivo.caminho, exc_info=True
-            )
-            return resultado
-        if vinculo is None or not tem_texto(vinculo.texto):
-            return resultado
-        return vinculo
-
-    def persistir_no_lote(self: _PainelHeadless) -> bool:
-        """Grava cada resumo na thread de trabalho."""
-        return True
-
-    def gerar_e_persistir(
-        self: _PainelHeadless, arquivo: DocumentoArquivo, texto: str
-    ) -> object:
-        """Gera o resumo e o persiste."""
-        return self._summary.gerar_e_persistir(arquivo, texto)
-
-    def gerar_resumo_estrito(
-        self: _PainelHeadless, arquivo: DocumentoArquivo, texto: str
-    ) -> object:
-        """Gera o resumo propagando falhas, sem gravar."""
-        return self._summary.gerar_estrito(arquivo, texto)
-
-    def avaliar_guidance(
-        self: _PainelHeadless,
-        arquivo: DocumentoArquivo,
-        texto: str,
-        resumo: object = None,
-    ) -> object:
-        """Avalia o guidance do documento, quando há serviço."""
-        if self._guidance is None:
-            return None
-        return self._guidance.avaliar(arquivo, texto, resumo)
-
-
 def _exigir_llm(disponivel: bool) -> None:
     """Falha com erro estruturado quando a LLM não está configurada."""
     if not disponivel:
@@ -202,62 +101,16 @@ def _exigir_llm(disponivel: bool) -> None:
 
 def _pendentes_documentos(nucleo: object, ticker: str) -> list[DocumentoArquivo]:
     """Resolve os documentos pendentes (resumo e guidance) de um ticker."""
-    textos = _textos_do_ticker(nucleo, ticker)
-    arquivos = _arquivos_do_ticker(nucleo, ticker)
-    pendentes = [
-        arquivo
-        for arquivo in arquivos
-        if nucleo.documentos.summary_service.precisa_resumo_ausente(
-            arquivo, sem_texto=_sem_texto(textos, nucleo, arquivo)
-        )
-    ]
-    pendentes.extend(_rgs_pendentes(nucleo, ticker, arquivos))
-    return pendentes
-
-
-def _arquivos_do_ticker(nucleo: object, ticker: str) -> list[DocumentoArquivo]:
-    """Achata o catálogo do ticker na lista de arquivos."""
-    catalogo = nucleo.documentos.catalogo_use_case.executar(ticker)
-    return [
-        arquivo
-        for ano in catalogo.anos
-        for mes in ano.meses
-        for categoria in mes.categorias
-        for arquivo in categoria.arquivos
-    ]
-
-
-def _textos_do_ticker(nucleo: object, ticker: str) -> dict:
-    """Lê os textos persistidos do ticker, quando o store em massa suportar."""
-    store = nucleo.documentos.text_store
-    bulk = getattr(store, "textos", None)
-    if not callable(bulk):
-        return {}
-    try:
-        return bulk(ticker) or {}
-    except Exception:
-        return {}
-
-
-def _sem_texto(textos: dict, nucleo: object, arquivo: DocumentoArquivo) -> bool:
-    """Indica se o texto do documento é marcador de ausência ou branco."""
-    chave = nucleo.documentos.summary_service.chave(arquivo)
-    texto = textos.get(chave)
-    return texto is not None and not tem_texto(texto)
-
-
-def _rgs_pendentes(
-    nucleo: object, ticker: str, arquivos: list[DocumentoArquivo]
-) -> list[DocumentoArquivo]:
-    """Resolve os RGs já resumidos pendentes de avaliação de guidance."""
-    servico = nucleo.documentos.guidance_service
-    com_resumo = [a for a in arquivos if a.long_summary is not None]
-    try:
-        pendentes, _ = servico.estado_arvore(ticker, com_resumo)
-    except Exception:
-        return []
-    caminhos = {a.caminho for a in pendentes}
-    return [a for a in arquivos if a.caminho in caminhos]
+    documentos = nucleo.documentos
+    pendencias = detectar_pendencias_documentos(
+        catalogo_use_case=documentos.catalogo_use_case,
+        summary_service=documentos.summary_service,
+        text_store=documentos.text_store,
+        guidance_service=getattr(documentos, "guidance_service", None),
+        inferencia=_inferencia_de(nucleo),
+        ticker=ticker,
+    )
+    return list(pendencias.documentos)
 
 
 def _erro_resumo(excecao: BaseException) -> dict:
@@ -272,7 +125,7 @@ def _inferencia_de(nucleo: object) -> object | None:
 
 
 def _processar_ticker(
-    nucleo: object, painel: _PainelHeadless, ticker: str
+    nucleo: object, painel: PainelDocumentosHeadless, ticker: str
 ) -> tuple[dict, bool]:
     """Processa os pendentes do ticker e devolve ``(desfecho, falhou)``."""
     contexto = _ContextoHeadless()
@@ -343,7 +196,7 @@ def resumir_documentos(ticker: str | None = None) -> dict:
 
     nucleo = montar_nucleo()
     _exigir_llm(nucleo.documentos.llm_available())
-    painel = _PainelHeadless(
+    painel = PainelDocumentosHeadless(
         nucleo.documentos.summary_service,
         nucleo.documentos.text_store,
         nucleo.documentos.guidance_service,
@@ -376,7 +229,7 @@ def resumir_noticias() -> dict:
         arquivos,
         precisa=lambda arquivo: _precisa_noticia(nucleo, arquivo, textos),
     )
-    painel = _PainelHeadless(
+    painel = PainelDocumentosHeadless(
         nucleo.noticias.summary_service,
         nucleo.noticias.text_store,
         seletor=SELETOR_CONTEUDO_DETALHE,

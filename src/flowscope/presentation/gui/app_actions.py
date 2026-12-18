@@ -9,6 +9,9 @@ from flowscope.application.performance import filtrar_payload
 from flowscope.domain.sampling import SamplingConfig
 from flowscope.presentation.gui import evolucao_job
 from flowscope.presentation.gui.app_documentos_actions import DocumentosAquisicaoMixin
+from flowscope.presentation.gui.app_documentos_watchlist_actions import (
+    DocumentosWatchlistActionsMixin,
+)
 from flowscope.presentation.gui.app_filter_actions import FilterActionsMixin
 from flowscope.presentation.gui.app_tabs import (
     ABOUT_TAB,
@@ -31,7 +34,9 @@ def _watchlist_em_edicao(host: object) -> bool:
     return callable(em_modo) and em_modo() is True
 
 
-class ActionsMixin(FilterActionsMixin, DocumentosAquisicaoMixin):
+class ActionsMixin(
+    FilterActionsMixin, DocumentosWatchlistActionsMixin, DocumentosAquisicaoMixin
+):
     """Lida com eventos de seleção de período, amostragem e atualização dos gráficos."""
 
     #: Porta de cópia de gráficos; injetada pelo composition root.

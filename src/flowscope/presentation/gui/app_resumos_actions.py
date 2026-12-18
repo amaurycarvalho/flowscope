@@ -22,6 +22,7 @@ from flowscope.presentation.gui.background.events import (
     Progresso,
     Resultado,
 )
+from flowscope.presentation.gui.documentos_watchlist_job import lote_ativo
 from flowscope.presentation.gui.llm.mensagens import mensagem_erro_llm
 from flowscope.presentation.gui.progress import ProgressReporter
 from flowscope.presentation.gui.resumos_job import (
@@ -40,7 +41,9 @@ class ResumosActionsMixin(ResumosFinalizacaoMixin):
     def _resumos_em_andamento(self: "ResumosActionsMixin") -> bool:
         """Indica se há um resumo em lote em andamento."""
         background = getattr(self, "_background", None)
-        return background is not None and background.tem_ativo(GRUPO)
+        return background is not None and (
+            background.tem_ativo(GRUPO) or lote_ativo(background)
+        )
 
     def _noticias_resumos_em_andamento(self: "ResumosActionsMixin") -> bool:
         """Indica se há um resumo em lote em andamento (notícias)."""

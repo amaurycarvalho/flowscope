@@ -1,0 +1,283 @@
+"""Testes da ação de atualização em lote da watchlist na GUI."""
+
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from flowscope.application.cancellation import CancellationToken
+from flowscope.presentation.gui import documentos_watchlist_job as job
+from flowscope.presentation.gui.app_actions import ActionsMixin
+from flowscope.presentation.gui.app_documentos_actions import (
+    DocumentosAquisicaoMixin,
+)
+from flowscope.presentation.gui.app_resumos_actions import ResumosActionsMixin
+from flowscope.presentation.gui.app_tab_actions import TabActionsMixin
+from flowscope.presentation.gui.app_wiring import WiringMixin
+from flowscope.presentation.gui.background.events import (
+    Outcome,
+    Progresso,
+    Termino,
+)
+from flowscope.presentation.gui.documentos_watchlist_job import (
+    GRUPO,
+    POLITICA,
+)
+from flowscope.presentation.gui.documentos_watchlist_resultado import (
+    ResultadoLoteDocumentos,
+    mensagem_lote_documentos,
+)
+from flowscope.presentation.gui.documentos_job import ResultadoAtualizacao
+
+
+class _BackgroundFake:
+    def __init__(self, ativos=()) -> None:
+        self.ativos = set(ativos)
+        self.chamadas: list[tuple] = []
+
+    def tem_ativo(self, grupo: str) -> bool:
+        return grupo in self.ativos
+
+    def submit(self, trabalho, **kwargs):
+        self.chamadas.append((trabalho, kwargs))
+
+
+class _Host(ActionsMixin):
+    def __init__(self, tickers=("PETR4", "VALE3")) -> None:
+        self._ticker_list = SimpleNamespace(get_tickers=lambda: list(tickers))
+        self._background = _BackgroundFake()
+        self._date_entry = MagicMock()
+        self._date_entry.get_date.return_value = date(2026, 12, 18)
+        self._aquisicao_documentos = object()
+        self._aquisicao_titulos = None
+        self._deduplicar_documentos = MagicMock()
+        self._documentos_adapters = None
+        self._renda_fixa_adapters = None
+        self._presenter = MagicMock()
+        self._documents_panel = MagicMock()
+        self._ticker_selecionado = "PETR4"
+        self.flashs: list[tuple[str, str]] = []
+        self.agendados: list = []
+        self.reloads: list = []
+
+    def _ticker_apresentado(self):
+        return self._ticker_selecionado
+
+    def after(self, _ms, callback):
+        self.agendados.append(callback)
+        return "id"
+
+    def _flash_status(self, mensagem, icone=""):
+        self.flashs.append((mensagem, icone))
+
+    def _submeter_leitura_documentos(self, ticker):
+        self.reloads.append(ticker)
+
+
+class _CtxFake:
+    def __init__(self) -> None:
+        self.token = CancellationToken()
+        self.progressos: list[dict] = []
+
+    def progress(self, **kwargs) -> None:
+        self.progressos.append(kwargs)
+
+
+class TestAcaoAtualizarTodosDocumentos:
+    def test_submete_job_com_watchlist_completa_e_data_de_referencia(self, monkeypatch):
+        chamadas = []
+
+        def executar(ctx, tickers, ref, **kwargs):
+            chamadas.append((list(tickers), ref, kwargs))
+            return ResultadoLoteDocumentos(
+                atualizacoes={"PETR4": ResultadoAtualizacao()}
+            )
+
+        monkeypatch.setattr(
+            "flowscope.presentation.gui.app_documentos_watchlist_actions."
+            "executar_atualizacao_watchlist",
+            executar,
+        )
+        host = _Host()
+
+        host._on_atualizar_todos_documentos()
+        trabalho, opcoes = host._background.chamadas[0]
+        trabalho(_CtxFake())
+
+        assert len(chamadas) == 1
+        tickers, ref, kwargs = chamadas[0]
+        assert tickers == ["PETR4", "VALE3"]
+        assert ref == date(2026, 12, 18)
+        assert kwargs["aquisicao_documentos"] is host._aquisicao_documentos
+        assert kwargs["deduplicar"] is host._deduplicar_documentos
+        assert kwargs["resumo"] is None
+        assert opcoes["grupo"] == GRUPO
+        assert opcoes["politica"] == POLITICA
+        assert opcoes["cancelavel"] is True
+        assert opcoes["ao_progresso"] == host._ao_progresso_lote_watchlist
+        assert callable(opcoes["ao_termino"])
+
+    def test_watchlist_vazia_nao_submete(self):
+        host = _Host(tickers=())
+        host._on_atualizar_todos_documentos()
+        assert host._background.chamadas == []
+
+    def test_lote_ativo_nao_submete(self):
+        host = _Host()
+        host._background = _BackgroundFake(ativos={GRUPO})
+        host._on_atualizar_todos_documentos()
+        assert host._background.chamadas == []
+
+    def test_progresso_e_repassado_ao_apresentador(self):
+        host = _Host()
+        host._ao_progresso_lote_watchlist(
+            Progresso(detalhe="Atualizando PETR4", atual=1, total=3)
+        )
+        host._presenter.on_progress.assert_called_once_with(
+            1, 3, "Atualizando PETR4"
+        )
+
+    def test_conclusao_agenda_recarga_e_reporta_desfecho(self, monkeypatch):
+        resultado = ResultadoLoteDocumentos(
+            atualizacoes={"PETR4": ResultadoAtualizacao()}
+        )
+        monkeypatch.setattr(
+            "flowscope.presentation.gui.app_documentos_watchlist_actions."
+            "executar_atualizacao_watchlist",
+            lambda ctx, tickers, ref, **kwargs: resultado,
+        )
+        host = _Host()
+        host._on_atualizar_todos_documentos()
+        trabalho, opcoes = host._background.chamadas[0]
+        trabalho(_CtxFake())
+        opcoes["ao_termino"](Termino(outcome=Outcome.SUCESSO))
+
+        assert len(host.agendados) == 1
+        host.agendados[0]()
+        assert host.reloads == ["PETR4"]
+        host._documents_panel.refresh_resumir_button.assert_called_once_with()
+        assert host.flashs == [
+            mensagem_lote_documentos(resultado)
+        ]
+
+    def test_cancelamento_agenda_recarga_sem_mensagem_agregada(self):
+        host = _Host()
+        host._finalizar_lote_watchlist(
+            Termino(outcome=Outcome.CANCELADO), ResultadoLoteDocumentos()
+        )
+        assert len(host.agendados) == 1
+        assert host.flashs == []
+
+    def test_recarga_usa_ticker_apresentado_no_momento_do_termino(self):
+        host = _Host()
+        host._finalizar_lote_watchlist(
+            Termino(outcome=Outcome.SUCESSO), ResultadoLoteDocumentos()
+        )
+        host._ticker_selecionado = "VALE3"
+        host.agendados[0]()
+        assert host.reloads == ["VALE3"]
+
+    def test_recursos_resumo_montam_fachada_com_inferencia(self):
+        adaptadores = SimpleNamespace(
+            catalogo_use_case=MagicMock(),
+            summary_service=SimpleNamespace(disponivel=lambda: True),
+            text_store=MagicMock(),
+            guidance_service=MagicMock(),
+            llm_available=lambda: True,
+        )
+        inferencia = object()
+        host = _Host()
+        host._documentos_adapters = adaptadores
+        host._renda_fixa_adapters = SimpleNamespace(inferencia=inferencia)
+
+        recursos = host._recursos_resumo_watchlist()
+
+        assert recursos is not None
+        assert recursos.disponivel() is True
+        assert recursos.inferencia is inferencia
+        assert callable(recursos.detectar_pendencias)
+
+
+class TestGuardsIntegracaoLote:
+    def test_resumos_em_andamento_considera_grupo_do_lote(self):
+        class _HostResumo(ResumosActionsMixin):
+            def __init__(self, background):
+                self._background = background
+
+        host = _HostResumo(_BackgroundFake(ativos={GRUPO}))
+        assert host._resumos_em_andamento() is True
+
+    def test_resumos_em_andamento_considera_grupo_resumos(self):
+        class _HostResumo(ResumosActionsMixin):
+            def __init__(self, background):
+                self._background = background
+
+        host = _HostResumo(_BackgroundFake(ativos={"resumos"}))
+        assert host._resumos_em_andamento() is True
+
+    def test_aquisicao_por_ticker_bloqueada_durante_lote(self):
+        class _HostDocumentos(DocumentosAquisicaoMixin):
+            def __init__(self) -> None:
+                self._documents_panel = MagicMock()
+                self._aquisicao_documentos = object()
+                self._background = _BackgroundFake(ativos={GRUPO})
+
+        host = _HostDocumentos()
+        host._adquirir_documentos("PETR4")
+
+        assert host._background.chamadas == []
+        host._documents_panel.mostrar_carregando.assert_not_called()
+
+
+class TestWiringAcoesWatchlist:
+    def test_wiring_cria_icones_tooltips_e_botao_ao_lado(self):
+        host = WiringMixin()
+        host._ticker_list = MagicMock()
+        host._on_atualizar_fundamentos = MagicMock()
+        host._on_atualizar_todos_documentos = MagicMock()
+        host._ticker_list.add_action_button.side_effect = [
+            "btn_fundamentos",
+            "btn_documentos",
+        ]
+
+        host._wire_watchlist_action_buttons()
+
+        chamadas = host._ticker_list.add_action_button.call_args_list
+        assert chamadas[0].args == (host._on_atualizar_fundamentos,)
+        assert chamadas[0].kwargs == {
+            "icon": "view-refresh-plus.png",
+            "tooltip": "Atualizar fundamentos",
+        }
+        assert chamadas[1].args == (host._on_atualizar_todos_documentos,)
+        assert chamadas[1].kwargs == {
+            "icon": "insert-object.png",
+            "tooltip": "Atualizar todos os documentos",
+        }
+        host._ticker_list.set_action_button_visible.assert_called_once_with(
+            "btn_fundamentos", False
+        )
+        assert host._watchlist_docs_refresh_btn == "btn_documentos"
+
+    def test_visibilidade_de_fundamentos_nao_oculta_documentos(self):
+        host = WiringMixin()
+        host._ticker_list = MagicMock()
+        host._on_atualizar_fundamentos = MagicMock()
+        host._on_atualizar_todos_documentos = MagicMock()
+        host._ticker_list.add_action_button.side_effect = [
+            "btn_fundamentos",
+            "btn_documentos",
+        ]
+        host._wire_watchlist_action_buttons()
+        host._ticker_list.set_action_button_visible.reset_mock()
+
+        TabActionsMixin._sync_fundamental_refresh_visibility(
+            host, "Análise Geral", "VWAP"
+        )
+        TabActionsMixin._sync_fundamental_refresh_visibility(
+            host, "Análise Geral", "Fundamentos"
+        )
+
+        chamadas = host._ticker_list.set_action_button_visible.call_args_list
+        assert [c.args for c in chamadas] == [
+            ("btn_fundamentos", False),
+            ("btn_fundamentos", True),
+        ]

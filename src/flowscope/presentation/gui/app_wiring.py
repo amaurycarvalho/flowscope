@@ -156,11 +156,20 @@ class WiringMixin:
                 "IFIX": lambda: self._on_index_click("IFIX"),
             },
         )
+        self._wire_watchlist_action_buttons()
+
+    def _wire_watchlist_action_buttons(self: "WiringMixin") -> None:
+        """Cria os botões de ação de atualização da watchlist."""
         self._fundamental_refresh_btn = self._ticker_list.add_action_button(
             self._on_atualizar_fundamentos,
-            icon="edit-redo.png",
+            icon="view-refresh-plus.png",
             tooltip="Atualizar fundamentos",
         )
         self._ticker_list.set_action_button_visible(
             self._fundamental_refresh_btn, False
+        )
+        self._watchlist_docs_refresh_btn = self._ticker_list.add_action_button(
+            self._on_atualizar_todos_documentos,
+            icon="insert-object.png",
+            tooltip="Atualizar todos os documentos",
         )
