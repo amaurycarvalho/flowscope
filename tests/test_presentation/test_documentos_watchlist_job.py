@@ -153,6 +153,35 @@ class TestAtualizacaoWatchlist:
         assert resultado.atualizacoes["ITUB4"].falhas == 0
         assert resultado.tickers_com_falha == 1
 
+    def test_progresso_inicial_avisa_antes_da_aquisicao(self):
+        ctx = _CtxFake()
+        progressos_no_inicio: list[str] = []
+
+        class _DocumentosObservado(_DocumentosFake):
+            def adquirir(
+                self, ticker, reference_date, progress=None, cancel_token=None
+            ):
+                progressos_no_inicio.extend(
+                    p["detalhe"] for p in ctx.progressos
+                )
+                return super().adquirir(
+                    ticker, reference_date, progress, cancel_token
+                )
+
+        executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosObservado(),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False
+            ),
+        )
+        assert any(
+            "Atualizando documentos (1/1): PETR4 — consultando fontes…" in d
+            for d in progressos_no_inicio
+        )
+
     def test_watchlist_vazia_nao_executa_nada(self):
         ctx = _CtxFake()
         documentos = _DocumentosFake()
@@ -1064,6 +1093,36 @@ class TestResumoNoticiasWatchlist:
         )
 
         assert ordem == ["documentos", "noticias"]
+
+    def test_anuncia_noticias_antes_da_aquisicao(self):
+        ctx = _CtxFake()
+        progressos_no_inicio: list[str] = []
+
+        class _NoticiasObservado(_NoticiasAquisicaoFake):
+            def adquirir(
+                self, reference_date, progress=None, cancel_token=None
+            ):
+                progressos_no_inicio.extend(
+                    p["detalhe"] for p in ctx.progressos
+                )
+                return super().adquirir(
+                    reference_date, progress, cancel_token
+                )
+
+        executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            aquisicao_noticias=_NoticiasObservado(),
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=True
+            ),
+        )
+        assert any(
+            "Atualizando notícias — consultando fontes…" in d
+            for d in progressos_no_inicio
+        )
 
     def test_cota_no_resumo_noticias_interrompe_e_preserva(self, monkeypatch):
         def executar_resumos(ctx, painel, arquivos, **kwargs):

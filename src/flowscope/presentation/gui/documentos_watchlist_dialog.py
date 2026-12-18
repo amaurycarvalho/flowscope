@@ -118,9 +118,27 @@ class AtualizarTudoDialog(tk.Toplevel):
         if selecao.vazia:
             return
         self._resultado = selecao
-        if self._on_confirm is not None:
-            self._on_confirm(selecao)
-        self.destroy()
+        try:
+            if self._on_confirm is not None:
+                self._on_confirm(selecao)
+        except Exception:
+            logger.exception("Falha ao iniciar o lote Atualizar tudo")
+            self._resultado = None
+            self._avisar_falha_inicio()
+        finally:
+            self.destroy()
+
+    def _avisar_falha_inicio(self: AtualizarTudoDialog) -> None:
+        """Informa na barra de status que o lote não pôde ser iniciado."""
+        master = getattr(self, "master", None)
+        for nome in ("_set_status", "_flash_status"):
+            notificar = getattr(master, nome, None)
+            if callable(notificar):
+                notificar(
+                    "Não foi possível iniciar Atualizar tudo. Consulte os logs.",
+                    "⚠",
+                )
+                return
 
     def _cancelar(self: AtualizarTudoDialog) -> None:
         """Cancela sem executar nada nem alterar caches."""

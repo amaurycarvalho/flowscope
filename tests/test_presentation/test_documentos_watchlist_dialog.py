@@ -160,3 +160,21 @@ class TestDialogoAtualizarTudo:
         assert chamadas == []
         assert dialogo.resultado is None
         assert destruido == [True]
+
+    def test_falha_ao_iniciar_fecha_e_avisa_status(self) -> None:
+        from types import SimpleNamespace
+
+        def falhar(_selecao):
+            raise RuntimeError("falha inesperada")
+
+        avisos: list[tuple[str, str]] = []
+        dialogo, destruido = _dialogo(
+            True, falhar
+        )
+        dialogo.master = SimpleNamespace(
+            _set_status=lambda msg, icone="": avisos.append((msg, icone))
+        )
+        dialogo._confirmar()
+        assert dialogo.resultado is None
+        assert destruido == [True]
+        assert avisos and "Não foi possível iniciar Atualizar tudo" in avisos[0][0]

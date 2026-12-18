@@ -155,6 +155,7 @@ class TestAcaoAtualizarTodosDocumentos:
         assert opcoes["limite_inatividade_s"] == 600.0
         assert opcoes["ao_progresso"] == host._ao_progresso_lote_watchlist
         assert callable(opcoes["ao_termino"])
+        assert callable(opcoes["ao_erro"])
 
     def test_watchlist_vazia_nao_abre_dialogo_nem_submete(self, monkeypatch):
         capturado = _montar_dialogo_fake(monkeypatch)
@@ -162,6 +163,7 @@ class TestAcaoAtualizarTodosDocumentos:
         host._on_atualizar_todos_documentos()
         assert capturado == {}
         assert host._background.chamadas == []
+        assert any("Watchlist vazia" in msg for msg, _ in host.flashs)
 
     def test_lote_ativo_nao_abre_dialogo_nem_submete(self, monkeypatch):
         capturado = _montar_dialogo_fake(monkeypatch)
@@ -170,6 +172,7 @@ class TestAcaoAtualizarTodosDocumentos:
         host._on_atualizar_todos_documentos()
         assert capturado == {}
         assert host._background.chamadas == []
+        assert any("em andamento" in msg for msg, _ in host.flashs)
 
     def test_aquisicao_indisponivel_nao_abre_dialogo(self, monkeypatch):
         capturado = _montar_dialogo_fake(monkeypatch)
@@ -178,6 +181,16 @@ class TestAcaoAtualizarTodosDocumentos:
         host._on_atualizar_todos_documentos()
         assert capturado == {}
         assert host._background.chamadas == []
+        assert any("indisponível" in msg for msg, _ in host.flashs)
+
+    def test_erro_inesperado_reporta_motivo_na_barra_de_status(self):
+        host = _Host()
+        evento = SimpleNamespace(excecao=RuntimeError("sem rede"))
+        host._ao_erro_lote_watchlist(evento)
+        assert any(
+            "Não foi possível concluir Atualizar tudo: sem rede" in msg
+            for msg, _ in host.flashs
+        )
 
     def test_cancelar_dialogo_nao_submete(self, monkeypatch):
         _montar_dialogo_fake(monkeypatch, confirmar=False)

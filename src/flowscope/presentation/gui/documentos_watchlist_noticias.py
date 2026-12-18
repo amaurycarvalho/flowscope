@@ -110,6 +110,8 @@ def _executar_resumo_noticias_watchlist(
         return None
     if _cancelado(ctx):
         return ResultadoResumoNoticias(cancelado=True)
+    progresso = _ContextoResumoWatchlist(ctx, "Resumindo notícias", 1, 1, "")
+    progresso.progress(detalhe="detectando pendências…", atual=0, total=1)
     try:
         pendentes = _detectar_pendencias_noticias(noticias)
     except Exception:
@@ -121,7 +123,6 @@ def _executar_resumo_noticias_watchlist(
         return ResultadoResumoNoticias(cancelado=True)
     if not pendentes:
         return None
-    progresso = _ContextoResumoWatchlist(ctx, "Resumindo notícias", 1, 1, "")
     executar = executor_resumos or executar_resumos
     try:
         resultado = executar(
@@ -156,6 +157,10 @@ def _executar_noticias_watchlist(
     if aquisicao is None:
         return ResultadoNoticiasWatchlist()
     progresso = _ContextoNoticiasWatchlist(ctx)
+    progresso.progress(detalhe="consultando fontes…", atual=0, total=1)
+    descrever = getattr(progresso, "descrever", None)
+    if callable(descrever):
+        descrever("Atualizando notícias")
     executar = executor_noticias or executar_noticias
     try:
         adquiridos = executar(

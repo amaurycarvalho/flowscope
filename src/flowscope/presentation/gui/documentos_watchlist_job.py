@@ -96,6 +96,9 @@ def _atualizar_ticker(
     progresso = _ContextoProgressoWatchlist(
         ctx, "Atualizando documentos", indice, total_tickers, ticker
     )
+    descrever = getattr(progresso, "descrever", None)
+    if callable(descrever):
+        descrever(f"Atualizando documentos de {ticker}")
     if aquisicao_titulos is None:
         documentos = executar_documentos(
             progresso,
@@ -129,6 +132,14 @@ def _executar_atualizacoes(
     for indice, ticker in enumerate(tickers, start=1):
         if _cancelado(ctx):
             break
+        ctx.progress(
+            detalhe=(
+                f"Atualizando documentos ({indice}/{total}): "
+                f"{ticker} — consultando fontes…"
+            ),
+            atual=indice - 1,
+            total=max(total, 1),
+        )
         resultado = _atualizar_ticker(
             ctx,
             ticker,
@@ -257,6 +268,11 @@ def _resumos_documentos_watchlist(
         return ResultadoLoteDocumentos()
     if _cancelado(ctx):
         return ResultadoLoteDocumentos(resumo_cancelado=True)
+    ctx.progress(
+        detalhe="Resumindo pendentes: detectando pendências…",
+        atual=0,
+        total=max(len(tickers), 1),
+    )
     alvos = _detectar_alvos_resumo(ctx, tickers, resumo)
     if _cancelado(ctx):
         return ResultadoLoteDocumentos(resumo_cancelado=True)
