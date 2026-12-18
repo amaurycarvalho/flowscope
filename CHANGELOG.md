@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/amaurycarvalho/flowscope/compare/v1.9.0...v1.10.0) (2026-12-18)
+
+
+### Features
+
+* adicionar mapa mental e melhorias da watchlist ([#7](https://github.com/amaurycarvalho/flowscope/issues/7)) ([46ef6f9](https://github.com/amaurycarvalho/flowscope/commit/46ef6f9e1d471704c626304f67821e844368132a))
+
 ## [1.9.0](https://github.com/amaurycarvalho/flowscope/compare/v1.8.3...v1.9.0) (2026-12-18)
 
 
