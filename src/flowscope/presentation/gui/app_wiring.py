@@ -176,5 +176,5 @@ class WiringMixin:
         self._watchlist_docs_refresh_btn = self._ticker_list.add_action_button(
             self._on_atualizar_todos_documentos,
             icon="insert-object.png",
-            tooltip="Atualizar todos os documentos",
+            tooltip="Atualizar tudo",
         )

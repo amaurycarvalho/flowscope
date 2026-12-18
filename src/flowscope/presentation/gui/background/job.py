@@ -95,3 +95,4 @@ class JobHandle:
     falha_reportada: bool = False
     termino_entregue: bool = False
     substituido: bool = False
+    limite_inatividade_s: float | None = None

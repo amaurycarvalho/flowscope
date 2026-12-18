@@ -18,13 +18,19 @@ from flowscope.presentation.gui.background.events import (
     Progresso,
     Termino,
 )
+from flowscope.presentation.gui import app_documentos_watchlist_actions
 from flowscope.presentation.gui.documentos_watchlist_job import (
     GRUPO,
     POLITICA,
 )
 from flowscope.presentation.gui.documentos_watchlist_resultado import (
     ResultadoLoteDocumentos,
+    ResultadoNoticiasWatchlist,
+    ResultadoResumoNoticias,
     mensagem_lote_documentos,
+)
+from flowscope.presentation.gui.documentos_watchlist_selecao import (
+    SelecaoAtualizarTudo,
 )
 from flowscope.presentation.gui.documentos_job import ResultadoAtualizacao
 
@@ -50,7 +56,10 @@ class _Host(ActionsMixin):
         self._aquisicao_documentos = object()
         self._aquisicao_titulos = None
         self._deduplicar_documentos = MagicMock()
+        self._aquisicao_noticias = object()
+        self._deduplicar_noticias = MagicMock()
         self._documentos_adapters = None
+        self._noticias_adapters = None
         self._renda_fixa_adapters = None
         self._presenter = MagicMock()
         self._documents_panel = MagicMock()
@@ -58,6 +67,7 @@ class _Host(ActionsMixin):
         self.flashs: list[tuple[str, str]] = []
         self.agendados: list = []
         self.reloads: list = []
+        self.noticias_reloads: list = []
 
     def _ticker_apresentado(self):
         return self._ticker_selecionado
@@ -72,6 +82,9 @@ class _Host(ActionsMixin):
     def _submeter_leitura_documentos(self, ticker):
         self.reloads.append(ticker)
 
+    def _remontar_noticias(self):
+        self.noticias_reloads.append(True)
+
 
 class _CtxFake:
     def __init__(self) -> None:
@@ -80,6 +93,27 @@ class _CtxFake:
 
     def progress(self, **kwargs) -> None:
         self.progressos.append(kwargs)
+
+
+def _montar_dialogo_fake(
+    monkeypatch,
+    selecao: SelecaoAtualizarTudo | None = None,
+    confirmar: bool = True,
+):
+    capturado: dict = {}
+
+    class _DialogFake:
+        def __init__(self, parent, *, ia_disponivel, on_confirm):
+            capturado["parent"] = parent
+            capturado["ia"] = ia_disponivel()
+            capturado["on_confirm"] = on_confirm
+            if confirmar:
+                on_confirm(selecao or SelecaoAtualizarTudo())
+
+    monkeypatch.setattr(
+        app_documentos_watchlist_actions, "AtualizarTudoDialog", _DialogFake
+    )
+    return capturado
 
 
 class TestAcaoAtualizarTodosDocumentos:
@@ -98,6 +132,8 @@ class TestAcaoAtualizarTodosDocumentos:
             executar,
         )
         host = _Host()
+        selecao = SelecaoAtualizarTudo(documentos=True, noticias=False)
+        _montar_dialogo_fake(monkeypatch, selecao)
 
         host._on_atualizar_todos_documentos()
         trabalho, opcoes = host._background.chamadas[0]
@@ -110,22 +146,58 @@ class TestAcaoAtualizarTodosDocumentos:
         assert kwargs["aquisicao_documentos"] is host._aquisicao_documentos
         assert kwargs["deduplicar"] is host._deduplicar_documentos
         assert kwargs["resumo"] is None
+        assert kwargs["selecao"] is selecao
+        assert kwargs["aquisicao_noticias"] is host._aquisicao_noticias
+        assert kwargs["deduplicar_noticias"] is host._deduplicar_noticias
         assert opcoes["grupo"] == GRUPO
         assert opcoes["politica"] == POLITICA
         assert opcoes["cancelavel"] is True
+        assert opcoes["limite_inatividade_s"] == 600.0
         assert opcoes["ao_progresso"] == host._ao_progresso_lote_watchlist
         assert callable(opcoes["ao_termino"])
 
-    def test_watchlist_vazia_nao_submete(self):
+    def test_watchlist_vazia_nao_abre_dialogo_nem_submete(self, monkeypatch):
+        capturado = _montar_dialogo_fake(monkeypatch)
         host = _Host(tickers=())
         host._on_atualizar_todos_documentos()
+        assert capturado == {}
         assert host._background.chamadas == []
 
-    def test_lote_ativo_nao_submete(self):
+    def test_lote_ativo_nao_abre_dialogo_nem_submete(self, monkeypatch):
+        capturado = _montar_dialogo_fake(monkeypatch)
         host = _Host()
         host._background = _BackgroundFake(ativos={GRUPO})
         host._on_atualizar_todos_documentos()
+        assert capturado == {}
         assert host._background.chamadas == []
+
+    def test_aquisicao_indisponivel_nao_abre_dialogo(self, monkeypatch):
+        capturado = _montar_dialogo_fake(monkeypatch)
+        host = _Host()
+        host._aquisicao_documentos = None
+        host._on_atualizar_todos_documentos()
+        assert capturado == {}
+        assert host._background.chamadas == []
+
+    def test_cancelar_dialogo_nao_submete(self, monkeypatch):
+        _montar_dialogo_fake(monkeypatch, confirmar=False)
+        host = _Host()
+        host._on_atualizar_todos_documentos()
+        assert host._background.chamadas == []
+
+    def test_dialogo_recebe_disponibilidade_de_ia(self, monkeypatch):
+        host = _Host()
+        host._documentos_adapters = SimpleNamespace(
+            catalogo_use_case=MagicMock(),
+            summary_service=SimpleNamespace(disponivel=lambda: True),
+            text_store=MagicMock(),
+            guidance_service=MagicMock(),
+            llm_available=lambda: True,
+        )
+        capturado = _montar_dialogo_fake(monkeypatch, confirmar=False)
+        host._on_atualizar_todos_documentos()
+        assert capturado["ia"] is True
+        assert capturado["parent"] is host
 
     def test_progresso_e_repassado_ao_apresentador(self):
         host = _Host()
@@ -146,6 +218,7 @@ class TestAcaoAtualizarTodosDocumentos:
             lambda ctx, tickers, ref, **kwargs: resultado,
         )
         host = _Host()
+        _montar_dialogo_fake(monkeypatch)
         host._on_atualizar_todos_documentos()
         trabalho, opcoes = host._background.chamadas[0]
         trabalho(_CtxFake())
@@ -250,7 +323,7 @@ class TestWiringAcoesWatchlist:
         assert chamadas[1].args == (host._on_atualizar_todos_documentos,)
         assert chamadas[1].kwargs == {
             "icon": "insert-object.png",
-            "tooltip": "Atualizar todos os documentos",
+            "tooltip": "Atualizar tudo",
         }
         host._ticker_list.set_action_button_visible.assert_called_once_with(
             "btn_fundamentos", False
@@ -308,3 +381,57 @@ class TestMapaMentalNoLoteWatchlist:
         host._mapa_mental_panel = MagicMock()
         host._recarregar_painel_apos_lote_watchlist()
         host._mapa_mental_panel.recarregar.assert_called_once_with()
+
+    def test_recarga_inclui_noticias_e_mapa_quando_executados(self):
+        from flowscope.application.mapa_mental.modelos import (
+            ResultadoMapa,
+            StatusMapa,
+        )
+
+        host = _Host()
+        host._mapa_mental_panel = MagicMock()
+        resultado = ResultadoLoteDocumentos(
+            noticias=ResultadoNoticiasWatchlist(adquiridos=2),
+            resumo_noticias=ResultadoResumoNoticias(resumidos=1),
+            mapas={"PETR4": ResultadoMapa("PETR4", StatusMapa.ATUALIZADO)},
+        )
+        host._recarregar_painel_apos_lote_watchlist(resultado)
+        assert host.noticias_reloads == [True]
+        host._mapa_mental_panel.recarregar.assert_called_once_with()
+
+    def test_nao_recarrega_paineis_de_etapas_nao_executadas(self):
+        host = _Host()
+        host._mapa_mental_panel = MagicMock()
+        resultado = ResultadoLoteDocumentos(
+            atualizacoes={"PETR4": ResultadoAtualizacao()}
+        )
+        host._recarregar_painel_apos_lote_watchlist(resultado)
+        assert host.noticias_reloads == []
+        host._mapa_mental_panel.recarregar.assert_not_called()
+
+
+class TestRecursosNoticiasWatchlist:
+    def test_monta_fachada_e_detector_de_pendencias(self):
+        from flowscope.presentation.noticias_lote import PainelNoticiasHeadless
+
+        adaptadores = SimpleNamespace(
+            catalogo_use_case=MagicMock(),
+            summary_service=SimpleNamespace(disponivel=lambda: True),
+            text_store=MagicMock(),
+            baixar_vinculo=MagicMock(),
+            llm_available=lambda: True,
+        )
+        host = _Host()
+        host._noticias_adapters = adaptadores
+
+        recursos = host._recursos_noticias_watchlist()
+
+        assert recursos is not None
+        assert recursos.disponivel() is True
+        assert isinstance(recursos.painel, PainelNoticiasHeadless)
+        assert callable(recursos.detectar_pendencias)
+
+    def test_ia_disponivel_considera_adaptadores_de_noticias(self):
+        host = _Host()
+        host._noticias_adapters = SimpleNamespace(llm_available=lambda: True)
+        assert host._ia_disponivel_watchlist() is True

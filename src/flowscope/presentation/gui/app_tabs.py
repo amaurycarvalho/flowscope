@@ -91,7 +91,8 @@ TAB_CONTENT = {
             ("Responde a pergunta: ", "bold"),
             ("\"O que é o FlowScopeBR, qual a versão que estou usando e onde encontro o código e o log?\"\n\n", "italic"),
             ("Conteúdo: ", "bold"),
-            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos, notícias regulatórias, feriados e recursos opcionais de IA para resumir conteúdo e conversar sobre os dados, além de CLI e servidor MCP;\n"
+            (("• Apresentação do projeto: plataforma open source de análise de ativos da B3 que reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short interest, documentos corporativos, notícias regulatórias, feriados, mapas mentais por ticker e recursos opcionais de IA para resumir conteúdo e conversar sobre os dados, além de CLI e servidor MCP;\n"
+              "• Recursos de atualização em lote pelo botão \"Atualizar tudo\", que permite selecionar documentos, notícias, resumos e mapas mentais, e busca nas árvores de Documentos e Notícias;\n"
               "• Versão e data de release, licença (GNU GPLv3) e endereço do repositório oficial;\n"
               "• Aviso de nova versão disponível, quando houver, com atalho para a página da release.\n\n"), ""),
             ("Como interpretar: ", "bold"),
@@ -422,7 +423,7 @@ TAB_CONTENT = {
             (("A árvore tem o ticker como raiz e os agrupamentos Empresa e contexto, Fatos relevantes, Fatos acessórios, "
               "Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. "
               "Cada elemento traz descrição, premissas, evidências e conexões. A atualização é manual: use \"Atualizar mapa\" com a I.A. "
-              "configurada (o botão \"Atualizar todos os documentos\" também atualiza os mapas ao final, quando há I.A.). "
+              "configurada (o botão \"Atualizar tudo\" permite selecionar documentos, notícias, resumos e mapas mentais; com a I.A. configurada, resumos e mapas podem ser incluídos no lote). "
               "Sem mapa em cache, a árvore mostra orientação de geração. \"Copiar mapa\" copia a representação em Markdown. "
               "Fatos, declarações, interpretações, inferências e hipóteses são distinguidos visualmente; trate inferências e hipóteses como não confirmadas."), ""),
         ]

@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from flowscope.application.documentos.lote_execucao import (
     ResultadoResumos,
     executar_resumos,
 )
-from flowscope.domain.llm import LLMRateLimitError
 from flowscope.presentation.documentos_lote import PendenciasDocumentos
 from flowscope.presentation.gui.background.job import Politica
 from flowscope.presentation.gui.documentos_job import (
@@ -24,13 +23,27 @@ from flowscope.presentation.gui.documentos_job import (
     executar_atualizacao,
     executar_documentos,
 )
+from flowscope.presentation.gui.documentos_watchlist_contexto import (
+    _cancelado,
+    _ContextoProgressoWatchlist,
+    _ContextoResumoWatchlist,
+)
 from flowscope.presentation.gui.documentos_watchlist_mapas import (
     executar_mapas_watchlist,
+)
+from flowscope.presentation.gui.documentos_watchlist_noticias import (
+    _executar_noticias_watchlist,
+    _executar_resumo_noticias_watchlist,
 )
 from flowscope.presentation.gui.documentos_watchlist_resultado import (
     ResultadoLoteDocumentos,
     ResultadoResumoTicker,
 )
+from flowscope.presentation.gui.documentos_watchlist_selecao import (
+    SelecaoAtualizarTudo,
+)
+from flowscope.presentation.gui.noticias_job import executar_noticias
+from flowscope.presentation.noticias_lote import RecursosNoticiasWatchlist
 
 logger = logging.getLogger("flowscope")
 
@@ -56,101 +69,6 @@ class RecursosResumoWatchlist:
     painel: object
     inferencia: object | None = None
     mapa: object | None = None
-
-
-class _ContextoProgressoWatchlist:
-    """Contexto que prefixa ticker, fase e contagem ao progresso do lote."""
-
-    def __init__(
-        self: _ContextoProgressoWatchlist,
-        ctx: object,
-        prefixo: str,
-        indice: int,
-        total_tickers: int,
-        ticker: str,
-    ) -> None:
-        self._ctx = ctx
-        self._prefixo = prefixo
-        self._indice = indice
-        self._total_tickers = max(total_tickers, 1)
-        self._ticker = ticker
-
-    @property
-    def token(self: _ContextoProgressoWatchlist) -> object:
-        """Retorna o token de cancelamento do job."""
-        return self._ctx.token
-
-    def raise_if_cancelled(self: _ContextoProgressoWatchlist) -> None:
-        """Repassa a verificação de cancelamento ao contexto do job."""
-        self._ctx.raise_if_cancelled()
-
-    def progress(
-        self: _ContextoProgressoWatchlist,
-        detalhe: str = "",
-        atual: int | None = None,
-        total: int | None = None,
-        dados: object = None,
-    ) -> None:
-        """Publica o progresso com ticker, fase e contagem interna."""
-        label = (
-            f"{self._prefixo} ({self._indice}/{self._total_tickers}): "
-            f"{self._ticker}"
-        )
-        if detalhe:
-            label = f"{label} — {detalhe}"
-        if atual is not None and total:
-            label = f"{label} ({atual}/{total})"
-        self._ctx.progress(
-            detalhe=label,
-            atual=self._indice - 1,
-            total=self._total_tickers,
-            dados=dados,
-        )
-
-    def __getattr__(self: _ContextoProgressoWatchlist, nome: str) -> object:
-        return getattr(self._ctx, nome)
-
-
-class _ContextoResumoWatchlist(_ContextoProgressoWatchlist):
-    """Contexto do lote de resumo que contabiliza erros, cota e resultados."""
-
-    def __init__(
-        self: _ContextoResumoWatchlist,
-        ctx: object,
-        prefixo: str,
-        indice: int,
-        total_tickers: int,
-        ticker: str,
-    ) -> None:
-        super().__init__(ctx, prefixo, indice, total_tickers, ticker)
-        self.erros: list[BaseException] = []
-        self.resumidos = 0
-        self.cota_esgotada = False
-
-    def erro(
-        self: _ContextoResumoWatchlist,
-        excecao: BaseException,
-        dados: object = None,
-    ) -> None:
-        """Registra falha por item e sinaliza esgotamento de cota."""
-        self.erros.append(excecao)
-        if isinstance(excecao, LLMRateLimitError):
-            self.cota_esgotada = True
-
-    def resultado(
-        self: _ContextoResumoWatchlist,
-        valor: object = None,
-        dados: object = None,
-    ) -> None:
-        """Contabiliza resumos efetivamente gerados no lote."""
-        if isinstance(valor, tuple) and valor and valor[0] is not None:
-            self.resumidos += 1
-
-
-def _cancelado(ctx: object) -> bool:
-    """Indica se o token do job recebeu solicitação de cancelamento."""
-    token = getattr(ctx, "token", None)
-    return bool(getattr(token, "is_set", False))
 
 
 def _resumo_disponivel(resumo: RecursosResumoWatchlist | None) -> bool:
@@ -329,34 +247,127 @@ def _executar_alvos_resumo(
     return resumos, cota
 
 
-def _executar_resumos_watchlist(
+def _resumos_documentos_watchlist(
     ctx: object,
     tickers: Sequence[str],
-    atualizacoes: dict[str, ResultadoAtualizacao],
     resumo: RecursosResumoWatchlist | None,
 ) -> ResultadoLoteDocumentos:
-    """Executa a fase de resumo automático após a atualização em lote."""
+    """Executa apenas a fase de resumo de documentos do lote."""
     if not _resumo_disponivel(resumo):
-        return ResultadoLoteDocumentos(atualizacoes=atualizacoes)
+        return ResultadoLoteDocumentos()
     if _cancelado(ctx):
-        return ResultadoLoteDocumentos(
-            atualizacoes=atualizacoes, resumo_cancelado=True
-        )
+        return ResultadoLoteDocumentos(resumo_cancelado=True)
     alvos = _detectar_alvos_resumo(ctx, tickers, resumo)
     if _cancelado(ctx):
-        return ResultadoLoteDocumentos(
-            atualizacoes=atualizacoes, resumo_cancelado=True
-        )
+        return ResultadoLoteDocumentos(resumo_cancelado=True)
     if not alvos:
-        return ResultadoLoteDocumentos(atualizacoes=atualizacoes)
+        return ResultadoLoteDocumentos()
     resumos, cota = _executar_alvos_resumo(ctx, resumo, alvos)
     return ResultadoLoteDocumentos(
-        atualizacoes=atualizacoes,
         resumos=resumos,
         resumo_cota_esgotada=cota,
         resumo_cancelado=_cancelado(ctx)
         or any(item.cancelado for item in resumos.values()),
     )
+
+
+def _aplicar_resumos_watchlist(
+    ctx: object,
+    tickers: Sequence[str],
+    resultado: ResultadoLoteDocumentos,
+    resumo: RecursosResumoWatchlist | None,
+    noticias: RecursosNoticiasWatchlist | None,
+) -> ResultadoLoteDocumentos:
+    """Executa resumos de documentos e, em seguida, resumos de notícias."""
+    docs = _resumos_documentos_watchlist(ctx, tickers, resumo)
+    resultado = replace(
+        resultado,
+        resumos=docs.resumos,
+        resumo_cota_esgotada=docs.resumo_cota_esgotada,
+        resumo_cancelado=docs.resumo_cancelado,
+    )
+    if _cancelado(ctx) or docs.resumo_cota_esgotada:
+        return resultado
+    resumo_noticias = _executar_resumo_noticias_watchlist(
+        ctx, noticias, executar_resumos
+    )
+    if resumo_noticias is None:
+        return resultado
+    return replace(resultado, resumo_noticias=resumo_noticias)
+
+
+def _etapa_documentos(
+    ctx: object,
+    escolha: SelecaoAtualizarTudo,
+    resultado: ResultadoLoteDocumentos,
+    alvos: Sequence[str],
+    reference_date: date,
+    aquisicao_documentos: object,
+    aquisicao_titulos: object | None,
+    deduplicar: Callable[[str, object], None] | None,
+) -> ResultadoLoteDocumentos:
+    """Executa a etapa de documentos somente se selecionada e não cancelada."""
+    if not escolha.documentos or _cancelado(ctx):
+        return resultado
+    atualizacoes = _executar_atualizacoes(
+        ctx,
+        alvos,
+        reference_date,
+        aquisicao_documentos,
+        aquisicao_titulos,
+        deduplicar,
+    )
+    return replace(resultado, atualizacoes=atualizacoes)
+
+
+def _etapa_noticias(
+    ctx: object,
+    escolha: SelecaoAtualizarTudo,
+    resultado: ResultadoLoteDocumentos,
+    reference_date: date,
+    aquisicao_noticias: object | None,
+    deduplicar_noticias: Callable[[object], None] | None,
+) -> ResultadoLoteDocumentos:
+    """Executa a etapa de notícias somente se selecionada e não cancelada."""
+    if not escolha.noticias or _cancelado(ctx):
+        return resultado
+    noticias = _executar_noticias_watchlist(
+        ctx,
+        reference_date,
+        aquisicao_noticias,
+        deduplicar_noticias,
+        executar_noticias,
+    )
+    return replace(resultado, noticias=noticias)
+
+
+def _etapa_resumos(
+    ctx: object,
+    escolha: SelecaoAtualizarTudo,
+    resultado: ResultadoLoteDocumentos,
+    alvos: Sequence[str],
+    resumo: RecursosResumoWatchlist | None,
+    noticias: RecursosNoticiasWatchlist | None,
+) -> ResultadoLoteDocumentos:
+    """Executa a etapa de resumos somente se selecionada e não cancelada."""
+    if not escolha.resumos or _cancelado(ctx):
+        return resultado
+    return _aplicar_resumos_watchlist(
+        ctx, alvos, resultado, resumo, noticias
+    )
+
+
+def _etapa_mapas(
+    ctx: object,
+    escolha: SelecaoAtualizarTudo,
+    resultado: ResultadoLoteDocumentos,
+    alvos: Sequence[str],
+    resumo: RecursosResumoWatchlist | None,
+) -> ResultadoLoteDocumentos:
+    """Executa a etapa de mapas somente se selecionada e não cancelada."""
+    if not escolha.mapas_mentais or _cancelado(ctx):
+        return resultado
+    return executar_mapas_watchlist(ctx, alvos, resultado, resumo)
 
 
 def executar_atualizacao_watchlist(
@@ -368,18 +379,36 @@ def executar_atualizacao_watchlist(
     aquisicao_titulos: object | None = None,
     deduplicar: Callable[[str, object], None] | None = None,
     resumo: RecursosResumoWatchlist | None = None,
+    selecao: SelecaoAtualizarTudo | None = None,
+    aquisicao_noticias: object | None = None,
+    deduplicar_noticias: Callable[[object], None] | None = None,
+    noticias: RecursosNoticiasWatchlist | None = None,
 ) -> ResultadoLoteDocumentos:
-    """Atualiza os documentos de todos os tickers e resume pendentes ao final."""
+    """Executa somente as etapas selecionadas de "Atualizar tudo", em ordem."""
     alvos = list(tickers)
     if not alvos:
         return ResultadoLoteDocumentos()
-    atualizacoes = _executar_atualizacoes(
+    escolha = selecao if selecao is not None else SelecaoAtualizarTudo()
+    resultado = ResultadoLoteDocumentos()
+    resultado = _etapa_documentos(
         ctx,
+        escolha,
+        resultado,
         alvos,
         reference_date,
         aquisicao_documentos,
         aquisicao_titulos,
         deduplicar,
     )
-    resultado = _executar_resumos_watchlist(ctx, alvos, atualizacoes, resumo)
-    return executar_mapas_watchlist(ctx, alvos, resultado, resumo)
+    resultado = _etapa_noticias(
+        ctx,
+        escolha,
+        resultado,
+        reference_date,
+        aquisicao_noticias,
+        deduplicar_noticias,
+    )
+    resultado = _etapa_resumos(
+        ctx, escolha, resultado, alvos, resumo, noticias
+    )
+    return _etapa_mapas(ctx, escolha, resultado, alvos, resumo)

@@ -17,9 +17,15 @@ from flowscope.presentation.gui.documentos_watchlist_job import (
 )
 from flowscope.presentation.gui.documentos_watchlist_resultado import (
     ResultadoLoteDocumentos,
+    ResultadoNoticiasWatchlist,
+    ResultadoResumoNoticias,
     ResultadoResumoTicker,
     mensagem_lote_documentos,
 )
+from flowscope.presentation.gui.documentos_watchlist_selecao import (
+    SelecaoAtualizarTudo,
+)
+from flowscope.presentation.noticias_lote import RecursosNoticiasWatchlist
 
 _REFERENCIA = date(2026, 12, 18)
 
@@ -181,6 +187,9 @@ class TestAtualizacaoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=documentos,
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert [t for t, _ in documentos.chamadas] == ["PETR4"]
@@ -241,6 +250,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert [ticker for ticker, _ in chamadas] == ["PETR4", "ITUB4"]
@@ -272,6 +284,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert detectou == []
@@ -288,6 +303,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=_resumo_disponivel({}),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert resultado.resumos == {}
@@ -315,6 +333,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert chamadas == ["PETR4", "VALE3"]
@@ -342,6 +363,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert chamadas == ["PETR4"]
@@ -369,6 +393,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert chamadas == ["PETR4"]
@@ -389,6 +416,9 @@ class TestResumoAutomaticoWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, resumos=True
+            ),
         )
 
         assert resultado.total_nao_conclusivos == 2
@@ -515,6 +545,9 @@ class TestMapasMentaisNoLoteWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=_recursos_com_mapa(mapa),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, mapas_mentais=True
+            ),
         )
         assert mapa.chamadas == ["PETR4", "VALE3"]
         assert resultado.total_mapas_atualizados == 1
@@ -529,6 +562,9 @@ class TestMapasMentaisNoLoteWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=_recursos_com_mapa(mapa, disponivel=False),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, mapas_mentais=True
+            ),
         )
         assert mapa.chamadas == []
         assert resultado.mapas == {}
@@ -541,6 +577,9 @@ class TestMapasMentaisNoLoteWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=_recursos_com_mapa(mapa),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, mapas_mentais=True
+            ),
         )
         assert mapa.chamadas == ["PETR4", "VALE3", "ITUB4"]
         assert resultado.total_falhas_mapa == 1
@@ -557,6 +596,9 @@ class TestMapasMentaisNoLoteWatchlist:
             _REFERENCIA,
             aquisicao_documentos=_DocumentosFake(),
             resumo=_recursos_com_mapa(mapa),
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=False, mapas_mentais=True
+            ),
         )
         assert mapa.chamadas == ["PETR4"]
         assert resultado.mapa_cota_esgotada is True
@@ -570,3 +612,638 @@ class TestMapasMentaisNoLoteWatchlist:
         mensagem, icone = mensagem_lote_documentos(resultado)
         assert "Mapas mentais: 1 atualizado(s)" in mensagem
         assert icone == "✓"
+
+
+class _NoticiasAquisicaoFake:
+    def __init__(self, adquiridos=2, erro=False, cancela=False, ordem=None):
+        self.adquiridos = adquiridos
+        self.erro = erro
+        self.cancela = cancela
+        self.ordem = ordem
+        self.chamadas: list[tuple[date, object]] = []
+
+    def adquirir(self, reference_date, progress=None, cancel_token=None):
+        self.chamadas.append((reference_date, cancel_token))
+        if self.ordem is not None:
+            self.ordem.append("noticias")
+        if self.erro:
+            raise RuntimeError("falha noticias")
+        if self.cancela and cancel_token is not None:
+            cancel_token.request()
+        if progress is not None:
+            progress(1, 1, "Notícias (1/1)")
+        return self.adquiridos
+
+
+class TestEtapasSeletivasWatchlist:
+    def test_somente_etapas_marcadas_sao_executadas(self, monkeypatch):
+        ordem: list[str] = []
+        documentos = _DocumentosFake()
+        original = documentos.adquirir
+
+        def adquirir(ticker, reference_date, progress=None, cancel_token=None):
+            ordem.append("documentos")
+            return original(ticker, reference_date, progress, cancel_token)
+
+        documentos.adquirir = adquirir
+        noticias = _NoticiasAquisicaoFake(ordem=ordem)
+        detectou_resumo = []
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: (
+                detectou_resumo.append(ticker) or PendenciasDocumentos()
+            ),
+            painel=MagicMock(),
+        )
+        executar = MagicMock()
+        monkeypatch.setattr(job, "executar_resumos", executar)
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=documentos,
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=True, resumos=False
+            ),
+        )
+
+        assert ordem == ["documentos", "noticias"]
+        assert detectou_resumo == []
+        executar.assert_not_called()
+        assert resultado.noticias == ResultadoNoticiasWatchlist(adquiridos=2)
+        assert resultado.resumos == {}
+        assert resultado.mapas == {}
+
+    def test_ordem_documentos_noticias_resumos_mapas(self, monkeypatch):
+        ordem: list[str] = []
+        documentos = _DocumentosFake()
+        original = documentos.adquirir
+
+        def adquirir(ticker, reference_date, progress=None, cancel_token=None):
+            ordem.append("documentos")
+            return original(ticker, reference_date, progress, cancel_token)
+
+        documentos.adquirir = adquirir
+        noticias = _NoticiasAquisicaoFake(ordem=ordem)
+
+        def detectar(ticker):
+            ordem.append("resumos")
+            return PendenciasDocumentos(documentos=(object(),))
+
+        def executar_resumos(ctx, painel, arquivos, **kwargs):
+            for arquivo in arquivos:
+                ctx.resultado(valor=(object(), None), dados=arquivo)
+            return ResultadoResumos()
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        mapa = _MapaFake()
+        mapa.atualizar_original = mapa.atualizar
+        mapa.atualizar = lambda *a, **k: (ordem.append("mapas"), mapa.atualizar_original(*a, **k))[1]
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=detectar,
+            painel=MagicMock(),
+            mapa=mapa,
+        )
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=MagicMock(),
+            detectar_pendencias=lambda: (
+                ordem.append("resumos"),
+                [object()],
+            )[1],
+        )
+
+        executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=documentos,
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True,
+                noticias=True,
+                resumos=True,
+                mapas_mentais=True,
+            ),
+        )
+
+        assert ordem[0] == "documentos"
+        assert ordem[1] == "noticias"
+        assert ordem[2].startswith("resumos")
+        assert ordem[3].startswith("resumos")
+        assert ordem[-1] == "mapas"
+
+    def test_resumos_sem_aquisicao_usa_cache_existente(self, monkeypatch):
+        detectou: list[str] = []
+        chamadas: list = []
+
+        def executar_resumos(ctx, painel, arquivos, **kwargs):
+            chamadas.append((painel, list(arquivos)))
+            return ResultadoResumos()
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        documentos = MagicMock()
+        noticias = MagicMock()
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: (
+                detectou.append(f"doc:{ticker}") or PendenciasDocumentos(documentos=(object(),))
+            ),
+            painel="painel-docs",
+        )
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel="painel-noticias",
+            detectar_pendencias=lambda: (
+                detectou.append("noticias") or [object()]
+            ),
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=documentos,
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        assert detectou == ["doc:PETR4", "noticias"]
+        assert [c[0] for c in chamadas] == ["painel-docs", "painel-noticias"]
+        documentos.adquirir.assert_not_called()
+        noticias.adquirir.assert_not_called()
+        assert resultado.atualizacoes == {}
+        assert resultado.noticias is None
+        assert resultado.resumo_noticias is not None
+
+    def test_noticias_e_mapas_sem_documentos_nem_resumos(self, monkeypatch):
+        ordem: list[str] = []
+        noticias = _NoticiasAquisicaoFake(ordem=ordem)
+        mapa = _MapaFake()
+        mapa.atualizar_original = mapa.atualizar
+        mapa.atualizar = lambda *a, **k: (ordem.append("mapas"), mapa.atualizar_original(*a, **k))[1]
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: PendenciasDocumentos(),
+            painel=MagicMock(),
+            mapa=mapa,
+        )
+        executar = MagicMock()
+        monkeypatch.setattr(job, "executar_resumos", executar)
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=True, mapas_mentais=True
+            ),
+        )
+
+        assert ordem == ["noticias", "mapas"]
+        executar.assert_not_called()
+        assert resultado.atualizacoes == {}
+        assert resultado.noticias == ResultadoNoticiasWatchlist(adquiridos=2)
+        assert resultado.total_mapas_atualizados == 1
+
+    def test_falha_noticias_isola_e_continua_mapas(self):
+        noticias = _NoticiasAquisicaoFake(erro=True)
+        mapa = _MapaFake()
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: PendenciasDocumentos(),
+            painel=MagicMock(),
+            mapa=mapa,
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=True, mapas_mentais=True
+            ),
+        )
+
+        assert resultado.noticias == ResultadoNoticiasWatchlist(
+            adquiridos=0, falha=True
+        )
+        assert mapa.chamadas == ["PETR4"]
+
+    def test_cancelamento_entre_etapas_nao_inicia_seguintes(self, monkeypatch):
+        ctx = _CtxFake()
+        documentos = _DocumentosFake()
+        original = documentos.adquirir
+
+        def adquirir(ticker, reference_date, progress=None, cancel_token=None):
+            resultado = original(ticker, reference_date, progress, cancel_token)
+            ctx.token.request()
+            return resultado
+
+        documentos.adquirir = adquirir
+        noticias = _NoticiasAquisicaoFake()
+        mapa = _MapaFake()
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: PendenciasDocumentos(
+                documentos=(object(),)
+            ),
+            painel=MagicMock(),
+            mapa=mapa,
+        )
+        executar = MagicMock()
+        monkeypatch.setattr(job, "executar_resumos", executar)
+
+        resultado = executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=documentos,
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=True, noticias=True, resumos=True, mapas_mentais=True
+            ),
+        )
+
+        assert noticias.chamadas == []
+        assert mapa.chamadas == []
+        executar.assert_not_called()
+        assert resultado.noticias is None
+        assert resultado.resumos == {}
+        assert resultado.mapas == {}
+
+    def test_cancelamento_durante_noticias_interrompe_etapas_seguintes(self):
+        ctx = _CtxFake()
+        noticias = _NoticiasAquisicaoFake(cancela=True)
+        mapa = _MapaFake()
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: PendenciasDocumentos(),
+            painel=MagicMock(),
+            mapa=mapa,
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            aquisicao_noticias=noticias,
+            resumo=resumo,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=True, mapas_mentais=True
+            ),
+        )
+
+        assert resultado.noticias is not None
+        assert resultado.noticias.cancelado is True
+        assert resultado.mapas == {}
+
+
+class _PainelResumoNoticiasFake:
+    def __init__(self, ordem=None, persistir=True):
+        self.ordem = ordem if ordem is not None else []
+        self.persistir = persistir
+        self.persistidos: list = []
+
+    def preparar_texto(self, arquivo, senha=None):
+        from flowscope.application.document_preview import (
+            ExtracaoTexto,
+            StatusExtracao,
+        )
+
+        return ExtracaoTexto(f"texto {arquivo.nome}", StatusExtracao.OK)
+
+    def texto_utilizavel(self, arquivo, texto):
+        return True
+
+    def persistir_no_lote(self):
+        return self.persistir
+
+    def gerar_resumo_estrito(self, arquivo, texto):
+        return object()
+
+    def gerar_e_persistir(self, arquivo, texto):
+        self.persistidos.append(arquivo.nome)
+        self.ordem.append(arquivo.nome)
+        return object()
+
+    def avaliar_guidance(self, arquivo, texto, resumo=None):
+        return None
+
+
+class _ArquivoNoticiaFake:
+    def __init__(self, nome):
+        self.nome = nome
+        self.ticker = "NOTICIAS"
+        self.caminho = nome
+
+
+class TestResumoNoticiasWatchlist:
+    def test_processa_pendentes_em_ordem_e_persiste(self, monkeypatch):
+        ordem: list[str] = []
+        painel = _PainelResumoNoticiasFake(ordem=ordem)
+        pendentes = [
+            _ArquivoNoticiaFake("primeira"),
+            _ArquivoNoticiaFake("segunda"),
+        ]
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=painel,
+            detectar_pendencias=lambda: list(pendentes),
+        )
+        confirmacao = MagicMock(
+            side_effect=AssertionError("não deve confirmar")
+        )
+        monkeypatch.setattr(
+            "flowscope.presentation.gui.app_resumos_actions.messagebox.askyesno",
+            confirmacao,
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        confirmacao.assert_not_called()
+        assert ordem == ["primeira", "segunda"]
+        assert resultado.resumo_noticias is not None
+        assert resultado.resumo_noticias.resumidos == 2
+        assert resultado.total_resumidos_noticias == 2
+        assert "Resumos de notícias: 2 gerado(s)" in mensagem_lote_documentos(resultado)[0]
+
+    def test_resumo_noticias_ocorre_apos_resumos_de_documentos(self, monkeypatch):
+        ordem: list[str] = []
+
+        def executar_resumos(ctx, painel, arquivos, **kwargs):
+            ordem.append("noticias" if ticker_is_none(kwargs) else "documentos")
+            return ResultadoResumos()
+
+        def ticker_is_none(kwargs):
+            return kwargs.get("ticker") is None
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        painel_noticias = _PainelResumoNoticiasFake()
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=painel_noticias,
+            detectar_pendencias=lambda: [_ArquivoNoticiaFake("n")],
+        )
+        resumo = RecursosResumoWatchlist(
+            disponivel=lambda: True,
+            detectar_pendencias=lambda ticker: PendenciasDocumentos(
+                documentos=(_ArquivoNoticiaFake("d"),)
+            ),
+            painel=MagicMock(),
+        )
+
+        executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=resumo,
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        assert ordem == ["documentos", "noticias"]
+
+    def test_cota_no_resumo_noticias_interrompe_e_preserva(self, monkeypatch):
+        def executar_resumos(ctx, painel, arquivos, **kwargs):
+            ctx.resultado(valor=(object(), None), dados=arquivos[0])
+            ctx.erro(LLMRateLimitError("cota"))
+            return ResultadoResumos()
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=MagicMock(),
+            detectar_pendencias=lambda: [
+                _ArquivoNoticiaFake("a"),
+                _ArquivoNoticiaFake("b"),
+            ],
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        assert resultado.resumo_noticias is not None
+        assert resultado.resumo_noticias.cota_esgotada is True
+        assert resultado.resumo_noticias.resumidos == 1
+        assert "cota da I.A. esgotada" in mensagem_lote_documentos(resultado)[0]
+
+    def test_cancelamento_no_resumo_noticias_interrompe_e_preserva(self, monkeypatch):
+        ctx = _CtxFake()
+
+        def executar_resumos(progresso, painel, arquivos, **kwargs):
+            progresso.resultado(valor=(object(), None), dados=arquivos[0])
+            ctx.token.request()
+            return ResultadoResumos()
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=MagicMock(),
+            detectar_pendencias=lambda: [_ArquivoNoticiaFake("a")],
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        assert resultado.resumo_noticias is not None
+        assert resultado.resumo_noticias.cancelado is True
+        assert resultado.resumo_noticias.resumidos == 1
+
+    def test_nao_conclusivos_noticias_sao_contabilizados_sem_dialogo(self, monkeypatch):
+        def executar_resumos(ctx, painel, arquivos, **kwargs):
+            ctx.resultado(valor=(object(), None), dados=arquivos[0])
+            return ResultadoResumos(parciais=[object(), object()])
+
+        monkeypatch.setattr(job, "executar_resumos", executar_resumos)
+        noticias_res = RecursosNoticiasWatchlist(
+            disponivel=lambda: True,
+            painel=MagicMock(),
+            detectar_pendencias=lambda: [_ArquivoNoticiaFake("a")],
+        )
+
+        resultado = executar_atualizacao_watchlist(
+            _CtxFake(),
+            ["PETR4"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            noticias=noticias_res,
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, resumos=True
+            ),
+        )
+
+        assert resultado.total_nao_conclusivos_noticias == 2
+        assert "2 não conclusivo(s)" in mensagem_lote_documentos(resultado)[0]
+
+
+class TestMensagemNoticias:
+    def test_noticias_adquiridas_e_sem_novidades(self):
+        lote = ResultadoLoteDocumentos(
+            noticias=ResultadoNoticiasWatchlist(adquiridos=3)
+        )
+        mensagem, _ = mensagem_lote_documentos(lote)
+        assert "Notícias: 3 adquirida(s)" in mensagem
+        vazio = ResultadoLoteDocumentos(
+            noticias=ResultadoNoticiasWatchlist(adquiridos=0)
+        )
+        assert "Notícias: sem novidades" in mensagem_lote_documentos(vazio)[0]
+
+    def test_noticias_falha_e_cancelamento(self):
+        falha = ResultadoLoteDocumentos(
+            noticias=ResultadoNoticiasWatchlist(adquiridos=1, falha=True)
+        )
+        texto, icone = mensagem_lote_documentos(falha)
+        assert "falha" in texto and icone == "⚠"
+        cancelado = ResultadoLoteDocumentos(
+            noticias=ResultadoNoticiasWatchlist(adquiridos=1, cancelado=True)
+        )
+        texto, icone = mensagem_lote_documentos(cancelado)
+        assert "Notícias interrompidas" in texto and icone == "⚠"
+
+    def test_resumo_noticias_interrompido_e_falhas(self):
+        cota = ResultadoLoteDocumentos(
+            resumo_noticias=ResultadoResumoNoticias(
+                resumidos=1, cota_esgotada=True
+            )
+        )
+        texto, icone = mensagem_lote_documentos(cota)
+        assert "Resumos de notícias interrompidos: cota da I.A. esgotada" in texto
+        assert icone == "⚠"
+        falhas = ResultadoLoteDocumentos(
+            resumo_noticias=ResultadoResumoNoticias(resumidos=1, falhas=2)
+        )
+        texto, icone = mensagem_lote_documentos(falhas)
+        assert "2 falha(s)" in texto and icone == "⚠"
+
+
+class TestPendenciasNoticiasHeadless:
+    def test_ordena_por_categoria_e_data_e_exclui_sem_texto(self, tmp_path):
+        from flowscope.application.noticias.catalogo import (
+            ConsultarCatalogoNoticiasUseCase,
+        )
+        from flowscope.domain.documents.entities import (
+            AnoDocumentos,
+            CatalogoTicker,
+            CategoriaDocumentos,
+            MesDocumentos,
+        )
+        from flowscope.domain.noticias import (
+            SECAO_CENSURAS,
+            SECAO_CONDICOES,
+            SECAO_PROGRAMAS,
+            CatalogoNoticias,
+            NoticiaArquivo,
+            SecaoNoticias,
+        )
+        from flowscope.presentation.noticias_lote import PainelNoticiasHeadless
+
+        def _arquivo(nome, secao, ordinal, categoria="c"):
+            caminho = tmp_path / f"{nome}.html"
+            caminho.write_text("<html><body>texto</body></html>", encoding="utf-8")
+            return NoticiaArquivo(
+                ticker="NOTICIAS",
+                ano=2026,
+                mes=9,
+                categoria=categoria,
+                nome=nome,
+                tipo="html",
+                caminho=caminho,
+                secao=secao,
+                data_ordinal=ordinal,
+            )
+
+        arquivos = [
+            _arquivo("cond_antiga", SECAO_CONDICOES, 10),
+            _arquivo("cond_nova", SECAO_CONDICOES, 20),
+            _arquivo("censura", SECAO_CENSURAS, 5),
+            _arquivo("programa", SECAO_PROGRAMAS, 30),
+        ]
+
+        class _CatalogoFake:
+            def secoes(self):
+                catalogo = CatalogoTicker(
+                    "Notícias",
+                    (
+                        AnoDocumentos(
+                            2026,
+                            (
+                                MesDocumentos(
+                                    9,
+                                    (
+                                        CategoriaDocumentos(
+                                            "c", tuple(arquivos)
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                return CatalogoNoticias(
+                    "Notícias",
+                    (SecaoNoticias("Geral", catalogo),),
+                )
+
+        class _SummaryFake:
+            def chave(self, arquivo):
+                return arquivo.nome
+
+            def precisa_resumo_ausente(self, arquivo, *, sem_texto):
+                return not sem_texto and arquivo.long_summary is None
+
+        class _TextStoreFake:
+            def textos(self, ticker):
+                return {"cond_antiga": "   "}
+
+        painel = PainelNoticiasHeadless(
+            _CatalogoFake(), _SummaryFake(), _TextStoreFake()
+        )
+        nomes = [a.nome for a in painel.pendentes_ordenados()]
+        assert nomes == ["censura", "cond_nova", "programa"]

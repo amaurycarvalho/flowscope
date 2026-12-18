@@ -46,8 +46,9 @@ def executar_noticias(
             ) or 0
     except OperacaoCancelada:
         logger.debug("Aquisição de notícias interrompida pelo usuário")
-    except Exception:  # falha inesperada não deve travar a interface
+    except Exception as exc:  # falha inesperada não deve travar a interface
         logger.warning("Falha na aquisição de notícias", exc_info=True)
+        ctx.erro(exc)
     if deduplicar is None:
         return adquiridos
     try:
@@ -55,6 +56,7 @@ def executar_noticias(
             deduplicar(ctx.token)
     except OperacaoCancelada:
         logger.debug("Housekeeping de notícias interrompido pelo usuário")
-    except Exception:  # housekeeping não deve travar a interface
+    except Exception as exc:  # housekeeping não deve travar a interface
         logger.warning("Falha no housekeeping de notícias", exc_info=True)
+        ctx.erro(exc)
     return adquiridos

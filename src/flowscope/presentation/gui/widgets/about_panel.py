@@ -14,9 +14,11 @@ APRESENTACAO = (
     "O FlowScopeBR é uma plataforma open source de análise de ativos da B3 que "
     "reúne fluxo de ordens, fundamentos de ações e FIIs, dividendos, short "
     "interest, documentos corporativos, notícias e informações regulatórias, "
-    "feriados e recursos opcionais de IA para resumir conteúdo e conversar "
-    "sobre os dados. Oferece interface gráfica, linha de comando (CLI) e "
-    "servidor MCP, com suporte a Linux, Windows e macOS."
+    "feriados, mapas mentais por ticker e recursos opcionais de IA para resumir "
+    "conteúdo e conversar sobre os dados. O botão \"Atualizar tudo\" permite "
+    "selecionar e executar em lote documentos, notícias, resumos e mapas "
+    "mentais. Oferece interface gráfica, linha de comando (CLI) e servidor MCP, "
+    "com suporte a Linux, Windows e macOS."
 )
 
 #: Licença de software livre declarada no projeto.

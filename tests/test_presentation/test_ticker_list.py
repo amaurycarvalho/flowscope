@@ -326,7 +326,7 @@ class TestActionButton:
             documentos = ticker_list.add_action_button(
                 lambda: None,
                 icon="insert-object.png",
-                tooltip="Atualizar todos os documentos",
+                tooltip="Atualizar tudo",
             )
             ticker_list.set_action_button_visible(fundamentos, False)
             ordem = self._ordem(ticker_list)
@@ -349,7 +349,7 @@ class TestActionButton:
             outro = ticker_list.add_action_button(
                 lambda: None,
                 icon="insert-object.png",
-                tooltip="Atualizar todos os documentos",
+                tooltip="Atualizar tudo",
             )
             assert btn in ticker_list.all_buttons()
             assert outro in ticker_list.all_buttons()
@@ -503,7 +503,7 @@ class TestActionButton:
             docs = ticker_list.add_action_button(
                 lambda: None,
                 icon="insert-object.png",
-                tooltip="Atualizar todos os documentos",
+                tooltip="Atualizar tudo",
             )
 
             bloqueados = ticker_list.edit_lock_buttons()
@@ -528,7 +528,7 @@ class TestActionButton:
             docs = ticker_list.add_action_button(
                 lambda: None,
                 icon="insert-object.png",
-                tooltip="Atualizar todos os documentos",
+                tooltip="Atualizar tudo",
             )
 
             class _Host(StatusMixin):

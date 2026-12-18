@@ -746,3 +746,97 @@ class TestExcepthookWorker:
         assert handle.outcome is Outcome.FALHA
         assert handle.falha_reportada is False
         assert "Exceção não tratada" in caplog.text
+
+
+class TestLimiteInatividadePorJob:
+    def test_job_com_limite_proprio_sofre_timeout_apenas_em_600s(self):
+        relogio = _Relogio()
+        manager = BackgroundManager(limite_inatividade_s=120.0, relogio=relogio)
+        liberar = threading.Event()
+
+        handle = manager.submit(
+            lambda ctx: liberar.wait(2),
+            grupo="lote",
+            limite_inatividade_s=600.0,
+        )
+        assert handle.limite_inatividade_s == 600.0
+        relogio.avancar(121.0)
+        manager.drenar()
+        assert handle.estado is EstadoJob.EXECUTANDO
+        relogio.avancar(480.0)
+        manager.drenar()
+        assert handle.outcome is Outcome.ABORTADO
+        assert handle.token.is_set is True
+        liberar.set()
+        handle.thread.join(2)
+
+    def test_job_sem_limite_proprio_usa_global(self):
+        relogio = _Relogio()
+        manager = BackgroundManager(limite_inatividade_s=120.0, relogio=relogio)
+        liberar = threading.Event()
+
+        handle = manager.submit(lambda ctx: liberar.wait(2), grupo="geral")
+        assert handle.limite_inatividade_s is None
+        relogio.avancar(121.0)
+        manager.drenar()
+        assert handle.outcome is Outcome.ABORTADO
+        liberar.set()
+        handle.thread.join(2)
+
+    def test_limite_proprio_nao_altera_outro_job(self):
+        relogio = _Relogio()
+        manager = BackgroundManager(limite_inatividade_s=120.0, relogio=relogio)
+        liberar = threading.Event()
+
+        lote = manager.submit(
+            lambda ctx: liberar.wait(2),
+            grupo="lote",
+            limite_inatividade_s=600.0,
+        )
+        outro = manager.submit(lambda ctx: liberar.wait(2), grupo="geral")
+        relogio.avancar(121.0)
+        manager.drenar()
+
+        assert outro.outcome is Outcome.ABORTADO
+        assert lote.estado is EstadoJob.EXECUTANDO
+        relogio.avancar(480.0)
+        manager.drenar()
+        assert lote.outcome is Outcome.ABORTADO
+        liberar.set()
+        lote.thread.join(2)
+        outro.thread.join(2)
+
+    def test_progresso_renova_atividade_do_job_com_limite_proprio(self):
+        relogio = _Relogio()
+        manager = BackgroundManager(limite_inatividade_s=120.0, relogio=relogio)
+        liberar = threading.Event()
+        liberar2 = threading.Event()
+        iniciado = threading.Event()
+        publicado = threading.Event()
+
+        def trabalho(ctx):
+            ctx.progress("inicio")
+            iniciado.set()
+            liberar.wait(2)
+            ctx.progress("meio")
+            publicado.set()
+            liberar2.wait(2)
+
+        handle = manager.submit(
+            trabalho, grupo="lote", limite_inatividade_s=600.0
+        )
+        assert iniciado.wait(2)
+        relogio.avancar(500.0)
+        manager.drenar()
+        assert handle.estado is EstadoJob.EXECUTANDO
+        liberar.set()
+        assert publicado.wait(2)
+        manager.drenar()
+        relogio.avancar(300.0)
+        manager.drenar()
+        assert handle.estado is EstadoJob.EXECUTANDO
+        relogio.avancar(310.0)
+        manager.drenar()
+        assert handle.outcome is Outcome.ABORTADO
+        liberar2.set()
+        handle.thread.join(2)

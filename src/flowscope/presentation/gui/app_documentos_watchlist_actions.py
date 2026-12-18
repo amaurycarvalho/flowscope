@@ -2,93 +2,82 @@
 
 from __future__ import annotations
 
-from flowscope.presentation.documentos_lote import (
-    PainelDocumentosHeadless,
-    PendenciasDocumentos,
-    detectar_pendencias_documentos,
-)
 from flowscope.presentation.gui.background.events import Outcome
+from flowscope.presentation.gui.documentos_watchlist_dialog import (
+    AtualizarTudoDialog,
+)
 from flowscope.presentation.gui.documentos_watchlist_job import (
     GRUPO,
     POLITICA,
-    RecursosResumoWatchlist,
     executar_atualizacao_watchlist,
     lote_ativo,
+)
+from flowscope.presentation.gui.documentos_watchlist_recarga import (
+    DocumentosWatchlistRecargaMixin,
+)
+from flowscope.presentation.gui.documentos_watchlist_recursos import (
+    DocumentosWatchlistRecursosMixin,
 )
 from flowscope.presentation.gui.documentos_watchlist_resultado import (
     ResultadoLoteDocumentos,
     mensagem_lote_documentos,
 )
+from flowscope.presentation.gui.documentos_watchlist_selecao import (
+    SelecaoAtualizarTudo,
+)
+
+#: Limite de inatividade aplicado somente ao lote de "Atualizar tudo".
+LIMITE_INATIVIDADE_LOTE_S = 600.0
 
 
-class DocumentosWatchlistActionsMixin:
+class DocumentosWatchlistActionsMixin(
+    DocumentosWatchlistRecursosMixin,
+    DocumentosWatchlistRecargaMixin,
+):
     """Submete o lote da watchlist e aplica progresso e desfecho na GUI."""
-
-    def _recursos_resumo_watchlist(
-        self: DocumentosWatchlistActionsMixin,
-    ) -> RecursosResumoWatchlist | None:
-        """Monta a fachada headless de resumo a partir dos adaptadores."""
-        adaptadores = getattr(self, "_documentos_adapters", None)
-        if adaptadores is None:
-            return None
-        summary = getattr(adaptadores, "summary_service", None)
-        text_store = getattr(adaptadores, "text_store", None)
-        catalogo = getattr(adaptadores, "catalogo_use_case", None)
-        if summary is None or text_store is None or catalogo is None:
-            return None
-        renda_fixa = getattr(self, "_renda_fixa_adapters", None)
-        inferencia = getattr(renda_fixa, "inferencia", None)
-        guidance = getattr(adaptadores, "guidance_service", None)
-        disponivel = getattr(adaptadores, "llm_available", summary.disponivel)
-
-        def detectar(ticker: str) -> PendenciasDocumentos:
-            return detectar_pendencias_documentos(
-                catalogo_use_case=catalogo,
-                summary_service=summary,
-                text_store=text_store,
-                guidance_service=guidance,
-                inferencia=inferencia,
-                ticker=ticker,
-            )
-
-        mapa_adaptadores = getattr(self, "_mapa_mental_adapters", None)
-        if mapa_adaptadores is None:
-            montar_mapa = getattr(self, "_adaptadores_mapa_mental", None)
-            if callable(montar_mapa):
-                try:
-                    mapa_adaptadores = montar_mapa()
-                except Exception:
-                    mapa_adaptadores = None
-        atualizar_mapa = getattr(mapa_adaptadores, "atualizar", None)
-        return RecursosResumoWatchlist(
-            disponivel=disponivel,
-            detectar_pendencias=detectar,
-            painel=PainelDocumentosHeadless(
-                summary, text_store, guidance
-            ),
-            inferencia=inferencia,
-            mapa=atualizar_mapa,
-        )
 
     def _on_atualizar_todos_documentos(
         self: DocumentosWatchlistActionsMixin,
     ) -> None:
-        """Submete a atualização dos documentos de toda a watchlist."""
+        """Abre o diálogo de etapas e submete o lote somente após OK."""
+        if not self._pode_atualizar_tudo():
+            return
+        AtualizarTudoDialog(
+            self,
+            ia_disponivel=self._ia_disponivel_watchlist,
+            on_confirm=self._submeter_lote_watchlist,
+        )
+
+    def _pode_atualizar_tudo(
+        self: DocumentosWatchlistActionsMixin,
+    ) -> bool:
+        """Valida watchlist, ausência de lote ativo e aquisição disponível."""
         lista = getattr(self, "_ticker_list", None)
         tickers = lista.get_tickers() if lista is not None else []
         if not tickers:
-            return
+            return False
         background = getattr(self, "_background", None)
         if background is None or lote_ativo(background):
+            return False
+        return getattr(self, "_aquisicao_documentos", None) is not None
+
+    def _submeter_lote_watchlist(
+        self: DocumentosWatchlistActionsMixin,
+        selecao: SelecaoAtualizarTudo,
+    ) -> None:
+        """Submete o lote com a seleção confirmada e suas dependências."""
+        if selecao.vazia or not self._pode_atualizar_tudo():
             return
-        aquisicao = getattr(self, "_aquisicao_documentos", None)
-        if aquisicao is None:
-            return
+        lista = getattr(self, "_ticker_list", None)
+        alvos = list(lista.get_tickers()) if lista is not None else []
         reference_date = self._data_referencia()
+        aquisicao = getattr(self, "_aquisicao_documentos", None)
         aquisicao_titulos = getattr(self, "_aquisicao_titulos", None)
         deduplicar = getattr(self, "_deduplicar_documentos", None)
         resumo = self._recursos_resumo_watchlist()
-        alvos = list(tickers)
+        noticias = self._recursos_noticias_watchlist()
+        aquisicao_noticias = getattr(self, "_aquisicao_noticias", None)
+        deduplicar_noticias = getattr(self, "_deduplicar_noticias", None)
         estado: dict = {"resultado": ResultadoLoteDocumentos()}
 
         def trabalho(ctx: object) -> None:
@@ -100,13 +89,21 @@ class DocumentosWatchlistActionsMixin:
                 aquisicao_titulos=aquisicao_titulos,
                 deduplicar=deduplicar,
                 resumo=resumo,
+                selecao=selecao,
+                aquisicao_noticias=aquisicao_noticias,
+                deduplicar_noticias=deduplicar_noticias,
+                noticias=noticias,
             )
 
+        background = getattr(self, "_background", None)
+        if background is None:
+            return
         background.submit(
             trabalho,
             grupo=GRUPO,
             politica=POLITICA,
             cancelavel=True,
+            limite_inatividade_s=LIMITE_INATIVIDADE_LOTE_S,
             ao_progresso=self._ao_progresso_lote_watchlist,
             ao_termino=lambda evento: self._finalizar_lote_watchlist(
                 evento, estado["resultado"]
@@ -133,28 +130,12 @@ class DocumentosWatchlistActionsMixin:
         evento: object,
         resultado: ResultadoLoteDocumentos,
     ) -> None:
-        """Agenda a recarga do painel e reporta o desfecho agregado."""
-        self.after(0, self._recarregar_painel_apos_lote_watchlist)
+        """Agenda a recarga dos painéis e reporta o desfecho agregado."""
+        self.after(
+            0,
+            lambda: self._recarregar_painel_apos_lote_watchlist(resultado),
+        )
         if getattr(evento, "outcome", None) is not Outcome.SUCESSO:
             return
         mensagem, icone = mensagem_lote_documentos(resultado)
         self._flash_status(mensagem, icone)
-
-    def _recarregar_painel_apos_lote_watchlist(
-        self: DocumentosWatchlistActionsMixin,
-    ) -> None:
-        """Recarrega o catálogo do ticker apresentado e reevalua o resumo."""
-        painel = getattr(self, "_documents_panel", None)
-        if painel is None:
-            return
-        obter_ticker = getattr(self, "_ticker_apresentado", None)
-        ticker = obter_ticker() if callable(obter_ticker) else None
-        submeter = getattr(self, "_submeter_leitura_documentos", None)
-        if callable(submeter):
-            submeter(ticker)
-        refresh = getattr(painel, "refresh_resumir_button", None)
-        if callable(refresh):
-            refresh()
-        painel_mapa = getattr(self, "_mapa_mental_panel", None)
-        if painel_mapa is not None:
-            painel_mapa.recarregar()

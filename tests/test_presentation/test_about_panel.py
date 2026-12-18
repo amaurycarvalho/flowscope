@@ -54,6 +54,11 @@ class TestConteudo:
         assert textos[2] == LICENCA
         assert textos[3] == APRESENTACAO
 
+    def test_apresentacao_cita_recursos_adicionados(self):
+        assert "mapas mentais" in APRESENTACAO
+        assert "Atualizar tudo" in APRESENTACAO
+        assert "documentos, notícias, resumos e mapas" in APRESENTACAO
+
     def test_icone_renderizado_quando_informado(self, root):
         icone = tk.PhotoImage(width=2, height=2)
         panel = AboutPanel(root, icon=icone)

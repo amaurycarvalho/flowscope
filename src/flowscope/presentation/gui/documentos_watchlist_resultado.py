@@ -7,9 +7,6 @@ from dataclasses import dataclass, field
 from flowscope.application.documentos.lote_execucao import ResultadoResumos
 from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
 from flowscope.presentation.gui.documentos_job import ResultadoAtualizacao
-from flowscope.presentation.gui.documentos_watchlist_mapas_msg import (
-    mensagem_mapas,
-)
 
 
 @dataclass(frozen=True)
@@ -30,13 +27,40 @@ class ResultadoResumoTicker:
 
 
 @dataclass(frozen=True)
+class ResultadoNoticiasWatchlist:
+    """Desfecho da aquisição de notícias dentro do lote."""
+
+    adquiridos: int = 0
+    falha: bool = False
+    cancelado: bool = False
+
+
+@dataclass(frozen=True)
+class ResultadoResumoNoticias:
+    """Desfecho do resumo em lote das notícias pendentes do lote."""
+
+    resultado: ResultadoResumos = field(default_factory=ResultadoResumos)
+    resumidos: int = 0
+    falhas: int = 0
+    cota_esgotada: bool = False
+    cancelado: bool = False
+
+    @property
+    def nao_conclusivos(self: ResultadoResumoNoticias) -> int:
+        """Quantidade de itens de extração não conclusiva processados."""
+        return len(self.resultado.nao_conclusivos)
+
+
+@dataclass(frozen=True)
 class ResultadoLoteDocumentos:
     """Desfecho agregado da atualização e do resumo automático da watchlist."""
 
     atualizacoes: dict[str, ResultadoAtualizacao] = field(default_factory=dict)
+    noticias: ResultadoNoticiasWatchlist | None = None
     resumos: dict[str, ResultadoResumoTicker] = field(default_factory=dict)
     resumo_cota_esgotada: bool = False
     resumo_cancelado: bool = False
+    resumo_noticias: ResultadoResumoNoticias | None = None
     mapas: dict[str, ResultadoMapa] = field(default_factory=dict)
     mapa_cota_esgotada: bool = False
     mapa_cancelado: bool = False
@@ -90,6 +114,27 @@ class ResultadoLoteDocumentos:
         return sum(resumo.falhas for resumo in self.resumos.values())
 
     @property
+    def total_resumidos_noticias(self: ResultadoLoteDocumentos) -> int:
+        """Total de resumos de notícias gerados na fase automática."""
+        if self.resumo_noticias is None:
+            return 0
+        return self.resumo_noticias.resumidos
+
+    @property
+    def total_nao_conclusivos_noticias(self: ResultadoLoteDocumentos) -> int:
+        """Total de itens não conclusivos no resumo de notícias."""
+        if self.resumo_noticias is None:
+            return 0
+        return self.resumo_noticias.nao_conclusivos
+
+    @property
+    def total_falhas_resumo_noticias(self: ResultadoLoteDocumentos) -> int:
+        """Total de falhas registradas no resumo de notícias."""
+        if self.resumo_noticias is None:
+            return 0
+        return self.resumo_noticias.falhas
+
+    @property
     def total_mapas_atualizados(self: ResultadoLoteDocumentos) -> int:
         """Tickers com mapa mental gerado ou atualizado."""
         return sum(
@@ -120,63 +165,14 @@ class ResultadoLoteDocumentos:
         )
 
 
-def _mensagem_atualizacoes(
-    resultado: ResultadoLoteDocumentos,
-) -> tuple[str | None, str]:
-    """Monta a parte da mensagem referente à atualização dos tickers."""
-    if not resultado.atualizacoes:
-        return None, ""
-    falhas = resultado.tickers_com_falha
-    texto = (
-        f"Atualização: {resultado.tickers_atualizados} atualizado(s), "
-        f"{resultado.tickers_sem_novidades} sem novidades, "
-        f"{falhas} com falha"
-    )
-    return texto, "⚠" if falhas else ""
+from flowscope.presentation.gui.documentos_watchlist_mensagens import (
+    mensagem_lote_documentos,
+)
 
-
-def _mensagem_resumos(
-    resultado: ResultadoLoteDocumentos,
-) -> tuple[str | None, str]:
-    """Monta a parte da mensagem referente ao resumo automático."""
-    houve_resumo = bool(
-        resultado.resumos
-        or resultado.resumo_cota_esgotada
-        or resultado.resumo_cancelado
-    )
-    if not houve_resumo:
-        return None, ""
-    total = resultado.total_resumidos
-    if resultado.resumo_cota_esgotada:
-        return (
-            f"Resumos interrompidos: cota da I.A. esgotada ({total} gerado(s))",
-            "⚠",
-        )
-    if resultado.resumo_cancelado:
-        return f"Resumos interrompidos ({total} gerado(s))", "⚠"
-    falhas = resultado.total_falhas_resumo
-    texto = (
-        f"Resumos: {total} gerado(s), "
-        f"{resultado.total_nao_conclusivos} não conclusivo(s), "
-        f"{falhas} falha(s)"
-    )
-    return texto, "⚠" if falhas else ""
-
-
-def mensagem_lote_documentos(
-    resultado: ResultadoLoteDocumentos,
-) -> tuple[str, str]:
-    """Monta a mensagem agregada do desfecho do lote da watchlist."""
-    partes: list[str] = []
-    icone = ""
-    for texto, icone_parte in (
-        _mensagem_atualizacoes(resultado),
-        _mensagem_resumos(resultado),
-        mensagem_mapas(resultado),
-    ):
-        if texto:
-            partes.append(texto)
-            icone = icone or icone_parte
-    if not partes:
-        return ("Nenhuma atualização de documentos realizada.", "ℹ")
-    return ("; ".join(partes) + ".", icone or "✓")
+__all__ = [
+    "ResultadoLoteDocumentos",
+    "ResultadoNoticiasWatchlist",
+    "ResultadoResumoNoticias",
+    "ResultadoResumoTicker",
+    "mensagem_lote_documentos",
+]

@@ -87,6 +87,10 @@ class TestOrientacaoSobre:
         titulo, corpo = TAB_CONTENT[(ABOUT_TAB, ABOUT_TAB)]
         assert "Sobre" in titulo
         assert corpo
+        texto = "".join(parte for parte, _formato in corpo)
+        assert "Atualizar tudo" in texto
+        assert "mapas mentais" in texto
+        assert "busca nas árvores" in texto
 
 
 class _FakeNotebook:
