@@ -1,14 +1,14 @@
-# Spec Delta
+# mapa-mental-ticker Specification
 
 ## Purpose
 
 Define a geração investigativa, o armazenamento incremental em cache e a apresentação do mapa mental de conhecimento financeiro de um ticker, com rastreabilidade das evidências e atualização disparada por ações explícitas do usuário.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Sub-aba Mapa Mental com toolbar própria
 
-O sistema DEVE oferecer a sub-aba "Mapa Mental" na aba "Análise do Ticker", posicionada imediatamente após "Documentos". A sub-aba DEVE conter uma treeview única com o ticker como raiz e uma toolbar com `Atualizar mapa`, `Copiar mapa` e o seletor/configuração de IA reutilizados de Documentos.
+O sistema DEVE oferecer a sub-aba "Mapa Mental" na aba "Análise do Ticker", posicionada imediatamente após "Documentos". A sub-aba DEVE conter uma treeview única com o ticker como raiz, rolagem horizontal, largura automática e um painel lateral somente-leitura com o conteúdo em Markdown do nó selecionado e de todos os descendentes, além de uma toolbar com `Atualizar mapa`, `Copiar mapa` e o seletor/configuração de IA reutilizados de Documentos.
 
 #### Scenario: Sub-aba exibida após Documentos
 - **WHEN** o usuário seleciona a aba "Análise do Ticker"
@@ -21,6 +21,10 @@ O sistema DEVE oferecer a sub-aba "Mapa Mental" na aba "Análise do Ticker", pos
 #### Scenario: Toolbar reutiliza seletor de IA
 - **WHEN** o usuário interage com o seletor de modelo ou a configuração de IA na sub-aba "Mapa Mental"
 - **THEN** o seletor e o diálogo de configuração DEVEM ser os mesmos utilizados em Documentos
+
+#### Scenario: Detalhes da subárvore em Markdown
+- **WHEN** o usuário seleciona um elemento, grupo ou o ticker na treeview
+- **THEN** o painel lateral DEVE exibir em Markdown o conteúdo do nó selecionado e de todos os nós e folhas abaixo dele
 
 ### Requirement: Estado vazio com orientação de geração
 
@@ -41,6 +45,10 @@ O mapa DEVE ser gerado ou atualizado pelo botão `Atualizar mapa` e, ao final do
 #### Scenario: Clique em Atualizar mapa com IA ativa
 - **WHEN** o usuário clica em `Atualizar mapa` com IA configurada e há fontes elegíveis
 - **THEN** o sistema DEVE gerar ou atualizar o mapa em background com indicação de progresso
+
+#### Scenario: Progresso numérico durante a geração
+- **WHEN** o usuário acompanha a barra de progresso durante a geração ou atualização de um mapa
+- **THEN** o progresso numérico DEVE avançar ao longo das fases, lotes de investigação e consolidação, chegando a 100% ao concluir
 
 #### Scenario: Final de Atualizar todos os documentos com IA ativa
 - **WHEN** o lote de `Atualizar todos os documentos` da watchlist termina com IA configurada
@@ -82,6 +90,10 @@ A atualização DEVE processar apenas fontes novas ou alteradas quando modelo e 
 - **WHEN** documento ou notícia relevante nova ou alterada é detectada
 - **THEN** a atualização DEVE processar apenas as fontes pendentes e consolidá-las com o mapa anterior
 
+#### Scenario: Prompt ou modelo diferente em atualização explícita
+- **WHEN** o usuário atualiza explicitamente um mapa cujo `prompt_version` ou modelo difere do cache
+- **THEN** todas as fontes elegíveis DEVEM ser reprocessadas com a versão/modelo atuais, sem alteração automática do cache por mudança de configuração
+
 #### Scenario: Falha preserva mapa anterior
 - **WHEN** a geração falha após existir um mapa em cache
 - **THEN** o mapa anterior DEVE permanecer disponível para navegação e cópia
@@ -120,7 +132,7 @@ A geração DEVE considerar documentos em cache do ticker e notícias relacionad
 
 ### Requirement: Pipeline dos três analistas financeiros
 
-A geração DEVE operar em ciclo investigativo: cada fonte nova é analisada pelo Questionador (perguntas), seguida pelo Respondedor (respostas fundamentadas em evidências, incluindo investigação cruzada entre fontes) e consolidada incrementalmente pelo Consolidador. O ciclo DEVE ser limitado por tetos de fontes, perguntas e rodadas para evitar repetição e custo descontrolado.
+A geração DEVE operar em ciclo investigativo: fontes novas são analisadas pelo Questionador em lotes (perguntas), seguidas pelo Respondedor em lotes de perguntas (respostas fundamentadas em evidências, incluindo investigação cruzada entre fontes) e consolidadas incrementalmente pelo Consolidador. O ciclo DEVE ser limitado por tetos de fontes, perguntas e rodadas para evitar repetição e custo descontrolado. O Consolidador DEVE receber descobertas compactadas e ter orçamento de saída limitado para evitar truncamento; JSON truncado com objetos completos DEVE permitir recuperação parcial antes de uma falha segura.
 
 #### Scenario: Perguntas formuladas por fonte
 - **WHEN** uma fonte nova é processada
@@ -137,6 +149,14 @@ A geração DEVE operar em ciclo investigativo: cada fonte nova é analisada pel
 #### Scenario: Limite de rodadas
 - **WHEN** o ciclo investigativo atinge o teto configurado de rodadas ou perguntas
 - **THEN** o sistema DEVE encerrar a investigação e consolidar o conhecimento obtido
+
+#### Scenario: Lote de respostas inválido
+- **WHEN** o Respondedor devolve resposta inválida para um lote com mais de uma fonte
+- **THEN** o lote DEVE ser dividido recursivamente antes de registrar lacuna
+
+#### Scenario: Consolidação extensa ou truncada
+- **WHEN** o Consolidador recebe muitas descobertas e sua resposta é cortada durante uma lista JSON
+- **THEN** o sistema DEVE recuperar os objetos completos já emitidos e, se a consolidação continuar inválida, falhar preservando o mapa anterior
 
 #### Scenario: Separação entre fato e inferência
 - **WHEN** uma conclusão resulta da combinação de evidências sem estar explícita em uma fonte isolada
@@ -177,6 +197,18 @@ O mapa DEVE conter um nó raiz no ticker e os agrupamentos Empresa e contexto, F
 #### Scenario: Distinção visual e navegação
 - **WHEN** o mapa é exibido na treeview
 - **THEN** fatos, interpretações, hipóteses, riscos e oportunidades DEVEM ser distinguíveis e os agrupamentos DEVEM poder ser expandidos e recolhidos
+
+### Requirement: Folhas e conteúdo Markdown dos detalhes
+
+Na treeview, `Descrição`, `Premissas`, `Evidências` e `Conexões` NÃO DEVEM ser nós ou folhas separados; eles DEVEM compor o conteúdo Markdown da folha do elemento associado. Elementos DEVEM ser folhas sob seu agrupamento.
+
+#### Scenario: Elemento como folha
+- **WHEN** o mapa é exibido na treeview
+- **THEN** cada elemento DEVE aparecer como folha do seu agrupamento, sem filhos `Descrição`, `Premissas`, `Evidências` ou `Conexões`
+
+#### Scenario: Conteúdo do elemento em Markdown
+- **WHEN** o usuário seleciona a folha de um elemento
+- **THEN** o painel de detalhes DEVE exibir o Markdown desse elemento com Descrição, Premissas, Evidências e Conexões
 
 ### Requirement: Cópia do mapa em Markdown
 

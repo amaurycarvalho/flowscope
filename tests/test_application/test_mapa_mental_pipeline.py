@@ -611,3 +611,22 @@ def test_prompt_version_antiga_forca_reprocessamento() -> None:
     assert resultado.status is StatusMapa.ATUALIZADO
     assert llm.chamadas.count("questionador") == 1
     assert store.mapas["PETR4"].prompt_version == "3"
+
+
+def test_progresso_numerico_avanca_e_termina_em_cem() -> None:
+    store, coletor = _StoreFake(), _ColetorFake([_fonte()])
+    llm = _LLMSequencial()
+    eventos: list[tuple[str, int, int]] = []
+
+    def progresso(detalhe: str, atual: int, total: int) -> None:
+        eventos.append((detalhe, atual, total))
+
+    resultado = _use(store, coletor, llm).atualizar(
+        "PETR4", progress=progresso
+    )
+    assert resultado.status is StatusMapa.ATUALIZADO
+    assert eventos[0][1:] == (1, 100)
+    assert eventos[-1][1:] == (100, 100)
+    valores = [atual for _, atual, _ in eventos]
+    assert valores == sorted(valores)
+    assert any("Investigando" in detalhe for detalhe, _, _ in eventos)

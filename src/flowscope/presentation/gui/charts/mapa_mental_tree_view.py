@@ -236,6 +236,7 @@ class MapaMentalTreeView:
             )
             self._aplicar_largura()
             return
+        self._registrar_detalhe("root", raiz.detalhe)
         for filho in raiz.filhos:
             self._inserir("root", filho, aberto=False, profundidade=1)
         self._aplicar_largura()

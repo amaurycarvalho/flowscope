@@ -23,6 +23,8 @@ from flowscope.domain.mapa_mental.regras import (
     NoMapa,
     derivar_arvore,
     normalizar_id,
+    renderizar_elemento_markdown,
+    renderizar_grupo_markdown,
     renderizar_markdown,
     validar_mapa,
 )
@@ -47,6 +49,8 @@ __all__ = [
     "UnidadeInvestigacao",
     "derivar_arvore",
     "normalizar_id",
+    "renderizar_elemento_markdown",
+    "renderizar_grupo_markdown",
     "renderizar_markdown",
     "rotulo_grupo",
     "validar_mapa",

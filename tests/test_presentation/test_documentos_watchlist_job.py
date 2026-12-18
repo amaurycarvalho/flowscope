@@ -603,6 +603,37 @@ class TestMapasMentaisNoLoteWatchlist:
         assert mapa.chamadas == ["PETR4"]
         assert resultado.mapa_cota_esgotada is True
 
+    def test_progresso_interno_do_mapa_avanca_por_ticker(self):
+        from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
+
+        class _MapaProgresso(_MapaFake):
+            def atualizar(self, ticker, cancel_token=None, progress=None):
+                self.chamadas.append(ticker)
+                if progress is not None:
+                    progress("Investigando fontes", 50, 100)
+                return ResultadoMapa(ticker, StatusMapa.ATUALIZADO)
+
+        ctx = _CtxFake()
+        mapa = _MapaProgresso()
+        executar_atualizacao_watchlist(
+            ctx,
+            ["PETR4", "VALE3"],
+            _REFERENCIA,
+            aquisicao_documentos=_DocumentosFake(),
+            resumo=_recursos_com_mapa(mapa),
+            selecao=SelecaoAtualizarTudo(
+                documentos=False, noticias=False, mapas_mentais=True
+            ),
+        )
+        mapas = [
+            p for p in ctx.progressos
+            if "Atualizando mapas mentais" in p["detalhe"]
+        ]
+        assert [(p["atual"], p["total"]) for p in mapas] == [
+            (50, 200),
+            (150, 200),
+        ]
+
     def test_mensagem_agregada_inclui_mapas(self):
         from flowscope.application.mapa_mental.modelos import ResultadoMapa, StatusMapa
 

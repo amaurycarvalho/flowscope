@@ -39,6 +39,22 @@ def _resultado_mapa_falha(ticker: str, exc: BaseException) -> ResultadoMapa:
     return ResultadoMapa(ticker, StatusMapa.FALHA, detalhe=str(exc))
 
 
+def _progresso_do_ticker(
+    indice: int,
+    total: int,
+    atual: int | None,
+    total_interno: int | None,
+) -> tuple[int, int]:
+    """Retorna a posição global do lote a partir do progresso do ticker."""
+    if atual is None or not total_interno:
+        return indice - 1, total
+    limitado = max(0, min(atual, total_interno))
+    return (
+        (indice - 1) * total_interno + limitado,
+        total * total_interno,
+    )
+
+
 def _executar_mapa_ticker(
     ctx: object,
     caso_uso: object,
@@ -49,15 +65,22 @@ def _executar_mapa_ticker(
     """Atualiza o mapa de um ticker, isolando exceções inesperadas."""
     progresso = getattr(ctx, "progress", None)
 
-    def reportar(detalhe: str) -> None:
+    def reportar(
+        detalhe: str,
+        atual: int | None = None,
+        total_interno: int | None = None,
+    ) -> None:
         if callable(progresso):
+            atual_global, total_global = _progresso_do_ticker(
+                indice, total, atual, total_interno
+            )
             progresso(
                 detalhe=(
                     f"Atualizando mapas mentais ({indice}/{total}): "
                     f"{ticker} — {detalhe}"
                 ),
-                atual=indice - 1,
-                total=total,
+                atual=atual_global,
+                total=total_global,
             )
 
     try:

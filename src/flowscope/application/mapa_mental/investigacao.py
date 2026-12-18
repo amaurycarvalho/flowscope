@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from flowscope.application.cancellation import OperacaoCancelada
 from flowscope.application.mapa_mental.completions import (
@@ -20,6 +20,11 @@ from flowscope.application.mapa_mental.modelos import (
     PerguntaInvestigacao,
 )
 from flowscope.application.mapa_mental.parser import parse_perguntas_lote
+from flowscope.application.mapa_mental.progresso import (
+    ProgressoCallback,
+    escalonar,
+    notificar,
+)
 from flowscope.application.mapa_mental.prompts import (
     SYSTEM_PROMPT_QUESTIONADOR,
     prompt_lote,
@@ -31,11 +36,13 @@ from flowscope.domain.mapa_mental import UnidadeInvestigacao
 
 
 def _reportar(
-    progress: Callable[[str], None] | None, mensagem: str
+    progress: ProgressoCallback | None,
+    mensagem: str,
+    atual: int,
+    total: int = 100,
 ) -> None:
     """Publica progresso tolerando ausência do callback."""
-    if progress is not None:
-        progress(mensagem)
+    notificar(progress, mensagem, atual, total)
 
 
 def _perguntar_lote(
@@ -82,25 +89,30 @@ def _rodada_inicial(
     *,
     max_perguntas: int,
     cancel_token: object | None,
-    progress: Callable[[str], None] | None,
+    progress: ProgressoCallback | None,
 ) -> list[UnidadeInvestigacao]:
     """Executa a primeira rodada em lotes de fontes."""
     unidades: list[UnidadeInvestigacao] = []
+    lotes = list(_lotes_fontes(pendentes))
     total = len(pendentes)
+    total_lotes = max(len(lotes), 1)
     processadas = 0
-    for lote in _lotes_fontes(pendentes):
+    for numero, lote in enumerate(lotes):
         if cancelado(cancel_token):
             raise OperacaoCancelada()
         inicio = processadas + 1
         processadas += len(lote)
         marca = _marca(inicio, processadas, total)
-        _reportar(progress, f"Investigando fontes ({marca})")
-        _reportar(progress, f"Formulando perguntas ({marca})")
+        inicio_p = escalonar(numero, total_lotes, 15, 80)
+        fim_p = escalonar(numero + 1, total_lotes, 15, 80)
+        meio_p = inicio_p + max((fim_p - inicio_p) // 3, 1)
+        _reportar(progress, f"Investigando fontes ({marca})", inicio_p)
+        _reportar(progress, f"Formulando perguntas ({marca})", inicio_p)
         perguntas_lote = _perguntar_lote(ticker, lote, llm, max_perguntas)
         itens, lacunas = _itens_do_lote(lote, perguntas_lote)
         unidades.extend(lacunas)
         if itens:
-            _reportar(progress, f"Respondendo perguntas ({marca})")
+            _reportar(progress, f"Respondendo perguntas ({marca})", meio_p)
             unidades.extend(
                 _responder_perguntas(
                     ticker, itens, fontes, llm, rodada=1, indice=indice
@@ -118,7 +130,7 @@ def _rodada_followup(
     rodada: int,
     max_extras: int,
     cancel_token: object | None,
-    progress: Callable[[str], None] | None,
+    progress: ProgressoCallback | None,
 ) -> list[UnidadeInvestigacao]:
     """Executa follow-up apenas para fontes que geraram novas perguntas."""
     por_fonte = _perguntas_seguintes_por_fonte(
@@ -131,10 +143,14 @@ def _rodada_followup(
         (fontes_por_chave[chave], por_fonte[chave])
         for chave in sorted(por_fonte)
     ]
-    _reportar(progress, f"Investigando follow-up (rodada {rodada})")
-    return _responder_perguntas(
+    inicio_p = 80 + min(max(rodada - 2, 0) * 3, 6)
+    fim_p = min(inicio_p + 3, 89)
+    _reportar(progress, f"Investigando follow-up (rodada {rodada})", inicio_p)
+    extras = _responder_perguntas(
         ticker, itens, fontes, llm, rodada=rodada, indice=indice
     )
+    _reportar(progress, f"Follow-up concluído (rodada {rodada})", fim_p)
+    return extras
 
 
 def investigar(
@@ -147,7 +163,7 @@ def investigar(
     max_rodadas: int,
     max_extras: int,
     cancel_token: object | None,
-    progress: Callable[[str], None] | None,
+    progress: ProgressoCallback | None,
 ) -> list[UnidadeInvestigacao]:
     """Executa o ciclo investigativo em lotes com orçamentos de rodadas."""
     indice = IndiceLexical(fontes)

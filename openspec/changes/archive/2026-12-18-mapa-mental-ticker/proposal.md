@@ -10,11 +10,11 @@ O FlowScope já mantém documentos e notícias em cache, resumos e uma árvore d
   - botão `Atualizar mapa`, habilitado somente com IA ativa e fora de execução;
   - botão `Copiar mapa`, que copia o mapa em cache como Markdown;
   - reuso do seletor de modelo e do botão de configuração de IA já existentes em Documentos;
-  - treeview única com o ticker como raiz.
+  - treeview única com o ticker como raiz, rolagem horizontal, largura automática e painel lateral de detalhes em Markdown; clicar em um nó exibe o Markdown do nó e de todos os descendentes.
 - Geração e atualização **manuais**: pelo botão `Atualizar mapa` e, ao final do botão `Atualizar todos os documentos` da watchlist, para os tickers do lote quando a IA estiver configurada. Sem item no treeview de Documentos, sem duplo clique e sem vínculo com o botão `Resumir pendentes`.
 - Estado vazio da sub-aba com orientação de como gerar o mapa quando ainda não existe cache.
 - Cache JSON por ticker em `~/.cache/flowscope/mind-maps/<TICKER>.json`, com versão de schema, versão de prompt, modelo, datas, hashes das fontes processadas, mapa consolidado, relações e evidências.
-- Pipeline investigativo com três analistas (Questionador, Respondedor e Consolidador), incremental e limitado, usando documentos do ticker e notícias relacionadas (pré-filtro determinístico por ticker + triagem LLM cacheada por hash do item).
+- Pipeline investigativo com três analistas (Questionador, Respondedor e Consolidador), incremental e limitado, usando documentos do ticker e notícias relacionadas (pré-filtro determinístico por ticker + triagem LLM cacheada por hash do item), processado em lotes de fontes e perguntas com proteção contra truncamento da consolidação.
 - Integração de técnicas causais (RCA, 5 Whys, Ishikawa) e da estrutura A3 ao raciocínio e às relações do mapa, sem ramo A3 obrigatório.
 - Estrutura do mapa organizada em agrupamentos (Empresa e contexto, Fatos relevantes, Fatos acessórios, Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT), com relações transversais e classificação epistemológica (fato, declaração, interpretação, inferência, hipótese, expectativa).
 - Novo ramo somente-leitura `/mapa-mental` na árvore de conhecimento do Chat AI.

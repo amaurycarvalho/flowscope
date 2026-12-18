@@ -158,17 +158,22 @@ def test_derivar_arvore_inclui_grupos_vazios_e_detalhes() -> None:
     assert grupo_fato.rotulo == "Fatos relevantes"
     elemento = grupo_fato.filhos[0]
     assert elemento.tags == ("fato_documentado", "alta-materialidade")
-    rotulos = [filho.rotulo for filho in elemento.filhos]
-    assert "Descrição" in rotulos
-    assert "Premissas" in rotulos
-    assert "Evidências" in rotulos
-    assert "Conexões" in rotulos
-    por_rotulo = {filho.rotulo: filho.detalhe for filho in elemento.filhos}
-    assert por_rotulo["Descrição"] == "Investimento relevante aprovado."
-    assert por_rotulo["Premissas"]
-    assert por_rotulo["Evidências"]
-    assert por_rotulo["Conexões"]
-    assert all(filho.filhos == () for filho in arvore.filhos[0].filhos)
+    assert elemento.filhos == ()
+    assert not any(
+        filho.rotulo in {"Descrição", "Premissas", "Evidências", "Conexões"}
+        for filho in elemento.filhos
+    )
+    assert elemento.detalhe.startswith("### Investimento anunciado")
+    assert "Descrição:" in elemento.detalhe
+    assert "Investimento relevante aprovado." in elemento.detalhe
+    assert "Premissas:" in elemento.detalhe
+    assert "Evidências:" in elemento.detalhe
+    assert "Conexões:" in elemento.detalhe
+    assert "→ risco" in elemento.detalhe
+    assert grupo_fato.detalhe.startswith("## Fatos relevantes")
+    assert "### Investimento anunciado" in grupo_fato.detalhe
+    assert "_Sem elementos._" in arvore.filhos[0].detalhe
+    assert arvore.detalhe == renderizar_markdown(mapa)
 
 
 def test_renderizar_markdown_e_deterministico_e_contem_secoes() -> None:

@@ -23,6 +23,10 @@ from flowscope.application.mapa_mental.modelos import (
     agora_iso,
 )
 from flowscope.application.mapa_mental.portas import MindMapStore
+from flowscope.application.mapa_mental.progresso import (
+    ProgressoCallback,
+    notificar,
+)
 from flowscope.application.mapa_mental.prompts import PROMPT_VERSION
 from flowscope.application.mapa_mental.triagem import triar_noticias
 from flowscope.domain.llm import LLMError, LLMPort, LLMRateLimitError
@@ -84,7 +88,7 @@ class AtualizarMapaMentalUseCase:
         ticker: str,
         *,
         cancel_token: object | None = None,
-        progress: Callable[[str], None] | None = None,
+        progress: ProgressoCallback | None = None,
     ) -> ResultadoMapa:
         """Gera ou atualiza o mapa do ticker, preservando o cache em falha."""
         codigo = ticker.strip().upper()
@@ -122,7 +126,7 @@ class AtualizarMapaMentalUseCase:
         anterior: MapaMental | None,
         *,
         cancel_token: object | None,
-        progress: Callable[[str], None] | None,
+        progress: ProgressoCallback | None,
     ) -> ResultadoMapa:
         """Executa coleta, triagem, investigação e consolidação."""
         llm = self._criar_llm()
@@ -131,7 +135,7 @@ class AtualizarMapaMentalUseCase:
                 ticker, StatusMapa.SEM_IA, detalhe="IA indisponível"
             )
         modelo = self._resolver_modelo(llm)
-        self._reportar(progress, "Coletando fontes")
+        self._reportar(progress, "Coletando fontes", 1, 100)
         fontes, triagens = self._coletar(
             ticker, anterior, llm, modelo, progress
         )
@@ -172,7 +176,7 @@ class AtualizarMapaMentalUseCase:
                 StatusMapa.FALHA,
                 detalhe="Nenhuma descoberta válida na investigação",
             )
-        self._reportar(progress, "Consolidando mapa")
+        self._reportar(progress, "Consolidando mapa", 90, 100)
         agora = self._clock()
         consolidado = consolidar(
             ticker,
@@ -196,6 +200,7 @@ class AtualizarMapaMentalUseCase:
                 ticker, StatusMapa.FALHA, detalhe="Consolidação inválida"
             )
         self._store.salvar(consolidado)
+        self._reportar(progress, "Mapa mental atualizado", 100, 100)
         return ResultadoMapa(ticker, StatusMapa.ATUALIZADO, consolidado)
 
     def _criar_llm(self: AtualizarMapaMentalUseCase) -> LLMPort | None:
@@ -225,11 +230,13 @@ class AtualizarMapaMentalUseCase:
 
     @staticmethod
     def _reportar(
-        progress: Callable[[str], None] | None, detalhe: str
+        progress: ProgressoCallback | None,
+        detalhe: str,
+        atual: int,
+        total: int,
     ) -> None:
         """Publica progresso tolerando ausência de callback."""
-        if progress is not None:
-            progress(detalhe)
+        notificar(progress, detalhe, atual, total)
 
     def _coletar(
         self: AtualizarMapaMentalUseCase,
@@ -237,7 +244,7 @@ class AtualizarMapaMentalUseCase:
         anterior: MapaMental | None,
         llm: LLMPort,
         modelo: str,
-        progress: Callable[[str], None] | None = None,
+        progress: ProgressoCallback | None = None,
     ) -> tuple[list[FonteColetada], tuple[TriagemNoticia, ...]]:
         """Coleta documentos e notícias relevantes com triagem cacheada."""
         documentos = self._coletor.coletar_documentos(
@@ -247,7 +254,7 @@ class AtualizarMapaMentalUseCase:
             ticker, progress=progress
         )
         cache = anterior.triagem_por_hash if anterior is not None else {}
-        self._reportar(progress, "Triagem de notícias")
+        self._reportar(progress, "Triagem de notícias", 5, 100)
         selecionadas, triagens = triar_noticias(
             ticker,
             candidatas,

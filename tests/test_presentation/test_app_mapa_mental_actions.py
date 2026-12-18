@@ -200,3 +200,22 @@ def test_execucao_sincrona_sem_background(monkeypatch) -> None:
     host._atualizar_mapa_mental()
     assert host._mapa_mental_panel.atualizando == [True, False]
     assert host.statuses[-1][0] == "Mapa mental já está atualizado."
+
+
+def test_job_propaga_progresso_numerico_do_caso_de_uso() -> None:
+    from flowscope.presentation.gui.mapa_mental_job import (
+        executar_atualizacao_mapa,
+    )
+
+    class _Caso:
+        def atualizar(self, ticker, cancel_token=None, progress=None):
+            progress("Investigando fontes", 42, 100)
+            return _resultado(StatusMapa.ATUALIZADO)
+
+    ctx = _CtxFake()
+    executar_atualizacao_mapa(ctx, _Caso(), "PETR4")
+    assert ctx.progressos[-1] == {
+        "detalhe": "Investigando fontes",
+        "atual": 42,
+        "total": 100,
+    }

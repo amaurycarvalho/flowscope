@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from pathlib import Path
 
 from flowscope.application.document_text_port import DocumentTextStore
@@ -20,6 +19,10 @@ from flowscope.application.mapa_mental.fontes_noticias import (
     menciona_ticker,
 )
 from flowscope.application.mapa_mental.modelos import FonteColetada
+from flowscope.application.mapa_mental.progresso import (
+    ProgressoCallback,
+    notificar,
+)
 from flowscope.application.noticias.catalogo import NoticiasCatalogo
 from flowscope.domain.documents import DocumentoArquivo
 
@@ -81,13 +84,15 @@ class ColetorFontesMapa:
     def coletar_documentos(
         self: ColetorFontesMapa,
         ticker: str,
-        progress: Callable[[str], None] | None = None,
+        progress: ProgressoCallback | None = None,
     ) -> list[FonteColetada]:
         """Retorna documentos do ticker com resumo ou texto em cache."""
         codigo = ticker.strip().upper()
         if self._consultar is None:
             return []
-        self._reportar(progress, "Lendo catálogo de documentos do cache")
+        self._reportar(
+            progress, "Lendo catálogo de documentos do cache", 1
+        )
         try:
             catalogo = self._consultar.executar(codigo)
         except Exception:
@@ -109,17 +114,16 @@ class ColetorFontesMapa:
             if len(fontes) >= self._max_fontes:
                 break
         self._reportar(
-            progress, f"Documentos elegíveis em cache: {len(fontes)}"
+            progress, f"Documentos elegíveis em cache: {len(fontes)}", 3
         )
         return fontes
 
     @staticmethod
     def _reportar(
-        progress: Callable[[str], None] | None, mensagem: str
+        progress: ProgressoCallback | None, mensagem: str, atual: int
     ) -> None:
         """Publica progresso tolerando ausência do callback."""
-        if progress is not None:
-            progress(mensagem)
+        notificar(progress, mensagem, atual, 100)
 
     def _textos_em_lote(
         self: ColetorFontesMapa, ticker: str
@@ -174,7 +178,7 @@ class ColetorFontesMapa:
     def coletar_noticias_candidatas(
         self: ColetorFontesMapa,
         ticker: str,
-        progress: Callable[[str], None] | None = None,
+        progress: ProgressoCallback | None = None,
     ) -> list[FonteColetada]:
         """Retorna notícias em cache que mencionam o ticker."""
         return self._noticias.coletar(ticker, progress=progress)

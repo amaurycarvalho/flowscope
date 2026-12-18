@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from functools import lru_cache
 
 from flowscope.application.document_text_port import DocumentTextStore
@@ -13,6 +12,11 @@ from flowscope.application.mapa_mental.fontes_comum import (
     hash_fonte,
 )
 from flowscope.application.mapa_mental.modelos import FonteColetada
+from flowscope.application.mapa_mental.progresso import (
+    ProgressoCallback,
+    escalonar,
+    notificar,
+)
 from flowscope.application.noticias.catalogo import NoticiasCatalogo
 from flowscope.domain.noticias import ESCOPO_NOTICIAS
 
@@ -56,12 +60,14 @@ class ColetorNoticiasMapa:
     def coletar(
         self: ColetorNoticiasMapa,
         ticker: str,
-        progress: Callable[[str], None] | None = None,
+        progress: ProgressoCallback | None = None,
     ) -> list[FonteColetada]:
         """Retorna notícias candidatas que mencionam o ticker."""
         if self._noticias is None:
             return []
-        self._reportar(progress, "Lendo catálogo de notícias do cache")
+        self._reportar(
+            progress, "Lendo catálogo de notícias do cache", 3
+        )
         try:
             arquivos = self._noticias.arquivos()
         except Exception:
@@ -70,7 +76,7 @@ class ColetorNoticiasMapa:
             )
             return []
         self._reportar(
-            progress, f"Filtrando {len(arquivos)} notícias em cache"
+            progress, f"Filtrando {len(arquivos)} notícias em cache", 4
         )
         textos = self._textos_em_lote()
         candidatas: list[FonteColetada] = []
@@ -82,6 +88,7 @@ class ColetorNoticiasMapa:
                 self._reportar(
                     progress,
                     f"Filtrando notícias ({indice}/{len(arquivos)})",
+                    escalonar(indice, len(arquivos), 4, 5),
                 )
             fonte = self._fonte(ticker, arquivo, textos)
             if fonte is None or fonte.hash in vistos:
@@ -130,11 +137,10 @@ class ColetorNoticiasMapa:
 
     @staticmethod
     def _reportar(
-        progress: Callable[[str], None] | None, mensagem: str
+        progress: ProgressoCallback | None, mensagem: str, atual: int
     ) -> None:
         """Publica progresso tolerando ausência do callback."""
-        if progress is not None:
-            progress(mensagem)
+        notificar(progress, mensagem, atual, 100)
 
     def _textos_em_lote(self: ColetorNoticiasMapa) -> dict[str, str] | None:
         """Lê os textos das notícias de uma vez quando o store suporta."""

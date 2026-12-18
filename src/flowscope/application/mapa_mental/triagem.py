@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from flowscope.application.mapa_mental.modelos import FonteColetada
 from flowscope.application.mapa_mental.parser import parse_triagem
+from flowscope.application.mapa_mental.progresso import (
+    ProgressoCallback,
+    escalonar,
+    notificar,
+)
 from flowscope.application.mapa_mental.prompts import (
     PROMPT_CORRECAO_JSON,
     SYSTEM_PROMPT_TRIAGEM,
@@ -73,15 +78,19 @@ def triar_noticias(
     prompt_version: str,
     modelo: str,
     agora: str,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressoCallback | None = None,
 ) -> tuple[list[FonteColetada], tuple[TriagemNoticia, ...]]:
     """Seleciona notícias relevantes reutilizando triagens por hash."""
     selecionadas: list[FonteColetada] = []
     atualizadas: dict[str, TriagemNoticia] = dict(cache)
     total = len(candidatas)
     for indice, fonte in enumerate(candidatas, start=1):
-        if progress is not None:
-            progress(f"Triagem de notícias ({indice}/{total})")
+        notificar(
+            progress,
+            f"Triagem de notícias ({indice}/{total})",
+            escalonar(indice - 1, total, 5, 15),
+            100,
+        )
         existente = _triagem_existente(cache, fonte.hash)
         if existente is not None:
             if existente.relevante:

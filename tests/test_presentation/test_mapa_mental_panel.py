@@ -199,10 +199,15 @@ def test_treeview_popula_raiz_grupos_e_orientacao() -> None:
     assert len(grupos) == len(GrupoMapa.valores())
     assert view.tree.itens[grupos[0]]["text"] == "Empresa e contexto"
     assert any(
-        item["text"] == "Descrição"
+        item["text"] == "Fato relevante"
+        for item in view.tree.itens.values()
+    )
+    assert not any(
+        item["text"] in {"Descrição", "Premissas", "Evidências", "Conexões"}
         for item in view.tree.itens.values()
     )
     assert any("Descrição." in detalhe for detalhe in view._detalhes.values())
+    assert "root" in view._detalhes
     view.expandir_tudo()
     for iid, item in view.tree.itens.items():
         if view.tree.get_children(iid):
@@ -388,21 +393,30 @@ def test_treeview_mostra_detalhe_completo_da_folha_selecionada() -> None:
     view._configurar_tags = lambda: None
     view.popular(derivar_arvore(mapa), "PETR4", TEXTO_SEM_MAPA)
 
-    descricao_iid = next(
+    assert not any(
+        item["text"] in {"Descrição", "Premissas", "Evidências", "Conexões"}
+        for item in view.tree.itens.values()
+    )
+    folha_iid = next(
         iid
         for iid, item in view.tree.itens.items()
-        if item["text"] == "Descrição"
+        if item["text"] == "Fato relevante"
     )
-    assert view.tree.itens[descricao_iid]["text"] == "Descrição"
-    view.tree.selecionados = (descricao_iid,)
+    view.tree.selecionados = (folha_iid,)
     view._on_select()
-    assert view.texto_detalhe() == "Texto longo da descrição " * 20
+    detalhe_folha = view.texto_detalhe()
+    assert detalhe_folha.startswith("### Fato relevante")
+    assert "Texto longo da descrição " * 20 in detalhe_folha
+    assert "Trecho completo da evidência" in detalhe_folha
 
-    evidencias_iid = next(
-        iid
-        for iid, item in view.tree.itens.items()
-        if item["text"] == "Evidências"
-    )
-    view.tree.selecionados = (evidencias_iid,)
+    grupo_iid = view.tree.itens[folha_iid]["pai"]
+    view.tree.selecionados = (grupo_iid,)
     view._on_select()
-    assert "Trecho completo da evidência" in view.texto_detalhe()
+    detalhe_grupo = view.texto_detalhe()
+    assert detalhe_grupo.startswith("## Fatos relevantes")
+    assert "### Fato relevante" in detalhe_grupo
+
+    view.tree.selecionados = ("root",)
+    view._on_select()
+    assert "# Mapa Mental — PETR4" in view.texto_detalhe()
+    assert "### Fato relevante" in view.texto_detalhe()

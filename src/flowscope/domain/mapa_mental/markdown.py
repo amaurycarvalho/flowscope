@@ -30,7 +30,7 @@ def _linhas_elemento(
     ]
     if elemento.subgrupo:
         linhas.append(f"- Subgrupo: {elemento.subgrupo}")
-    linhas.extend(["", elemento.texto, ""])
+    linhas.extend(["", "Descrição:", "", elemento.texto, ""])
     if elemento.premissas:
         linhas.append("Premissas:")
         linhas.extend(f"- {item}" for item in elemento.premissas)
@@ -66,6 +66,22 @@ def _linhas_grupo(
     for elemento in elementos:
         linhas.extend(_linhas_elemento(elemento, relacoes))
     return linhas
+
+
+def renderizar_elemento_markdown(
+    elemento: ElementoMapa, relacoes: tuple[RelacaoMapa, ...]
+) -> str:
+    """Retorna o Markdown completo de um elemento e seus detalhes."""
+    return "\n".join(_linhas_elemento(elemento, relacoes)).rstrip() + "\n"
+
+
+def renderizar_grupo_markdown(
+    grupo: GrupoMapa,
+    elementos: list[ElementoMapa],
+    relacoes: tuple[RelacaoMapa, ...],
+) -> str:
+    """Retorna o Markdown de um grupo com todos os elementos abaixo."""
+    return "\n".join(_linhas_grupo(grupo, elementos, relacoes)).rstrip() + "\n"
 
 
 def _linhas_relacoes(relacoes: tuple[RelacaoMapa, ...]) -> list[str]:

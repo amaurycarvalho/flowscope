@@ -16,9 +16,17 @@ def executar_atualizacao_mapa(
     """Executa o caso de uso propagando progresso e cancelamento do job."""
     progresso = getattr(ctx, "progress", None)
 
-    def reportar(detalhe: str) -> None:
+    def reportar(
+        detalhe: str,
+        atual: int | None = None,
+        total: int | None = None,
+    ) -> None:
         if callable(progresso):
-            progresso(detalhe=detalhe, atual=0, total=1)
+            progresso(
+                detalhe=detalhe,
+                atual=0 if atual is None else atual,
+                total=1 if total is None else total,
+            )
 
     try:
         resultado = caso_uso.atualizar(
