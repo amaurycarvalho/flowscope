@@ -8,6 +8,7 @@ transferência.
 
 import tkinter as tk
 from collections.abc import Callable, Sequence
+from tkinter import ttk
 
 from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -15,6 +16,7 @@ from matplotlib.figure import Figure
 from matplotlib.text import Annotation
 
 from flowscope.application.vwap import (
+    DadosVwap,
     collect_ticker_data,
     compute_violin_shapes,
 )
@@ -23,7 +25,16 @@ from flowscope.presentation.gui.charts.empty_state import (
     hide_empty,
     show_empty,
 )
+from flowscope.presentation.gui.charts.line_filter import (
+    FILTRO_TODOS,
+    OPCOES_FILTRO,
+    mensagem_vazio_filtro,
+    normalizar_filtro,
+    passa_filtro,
+)
 from flowscope.presentation.gui.charts.toolbar import ToolbarBR
+
+MENSAGEM_SEM_DADOS = "Sem dados"
 
 
 class VWAPHistChart:
@@ -37,6 +48,18 @@ class VWAPHistChart:
     ) -> None:
         """Cria o gráfico de distribuição de preços com sua toolbar."""
         self.frame = tk.Frame(parent)
+        controles = tk.Frame(self.frame)
+        controles.pack(side=tk.TOP, fill=tk.X)
+        tk.Label(controles, text="Exibir:").pack(side=tk.LEFT)
+        self._filtro = FILTRO_TODOS
+        self._filtro_var = tk.StringVar(value=self._filtro)
+        self._filtro_combo = ttk.Combobox(
+            controles, textvariable=self._filtro_var,
+            values=list(OPCOES_FILTRO), state="disabled", width=16,
+        )
+        self._filtro_combo.pack(side=tk.LEFT, padx=6)
+        self._filtro_combo.bind("<<ComboboxSelected>>", self._on_filtro_changed)
+        self._ultimo_data: dict = {}
         self._figure = Figure(figsize=(5, 3), dpi=100)
         self._axes = self._figure.add_subplot(111)
         self._canvas = FigureCanvasTkAgg(self._figure, master=self.frame)
@@ -70,10 +93,33 @@ class VWAPHistChart:
         self._hover_last_pct = []
         self._violin_polygons = []
 
-    def _show_empty(self: "VWAPHistChart") -> None:
-        """Exibe o estado vazio e redesenha a tela do gráfico."""
+    def _show_empty(self: "VWAPHistChart", mensagem: str = MENSAGEM_SEM_DADOS) -> None:
+        """Exibe o estado vazio com a mensagem informada e redesenha o gráfico."""
+        self._empty_label.set_text(mensagem)
         show_empty(self._figure, self._all_axes, self._empty_label)
         self._canvas.draw()
+
+    def _obter_filtro(self: "VWAPHistChart") -> str:
+        """Retorna o filtro de exibição atual normalizado."""
+        return normalizar_filtro(getattr(self, "_filtro", FILTRO_TODOS))
+
+    def _aplicar_estado_filtro(self: "VWAPHistChart", ativo: bool) -> None:
+        """Atualiza o valor exibido e o estado habilitado do combobox de filtro."""
+        filtro = self._obter_filtro()
+        var = getattr(self, "_filtro_var", None)
+        if var is not None:
+            var.set(filtro)
+        combo = getattr(self, "_filtro_combo", None)
+        if combo is not None:
+            combo.configure(state="readonly" if ativo else "disabled")
+
+    def _on_filtro_changed(self: "VWAPHistChart", event: object = None) -> None:
+        """Reaplica o filtro selecionado sobre os dados correntes."""
+        var = getattr(self, "_filtro_var", None)
+        if var is not None:
+            self._filtro = normalizar_filtro(var.get())
+        if getattr(self, "_ultimo_data", None):
+            self.update(self._ultimo_data)
 
     def _store_hover_state(
         self: "VWAPHistChart",
@@ -172,11 +218,15 @@ class VWAPHistChart:
 
     def update(self: "VWAPHistChart", data: dict) -> None:
         """Atualiza o gráfico com a distribuição de preços em relação ao VWAP."""
+        data = data or {}
+        self._ultimo_data = dict(data)
         self._clear_hover_state()
         if not data:
+            self._aplicar_estado_filtro(False)
             self._show_empty()
             return
 
+        self._aplicar_estado_filtro(True)
         hide_empty(self._empty_label)
         self._axes.clear()
 
@@ -184,6 +234,12 @@ class VWAPHistChart:
 
         if not dados.tickers:
             self._show_empty()
+            return
+
+        filtro = self._obter_filtro()
+        dados = _filtrar_dados(dados, filtro)
+        if not dados.tickers:
+            self._show_empty(mensagem_vazio_filtro(filtro))
             return
 
         x_positions = list(range(len(dados.tickers)))
@@ -256,3 +312,22 @@ class VWAPHistChart:
     def get_figure(self: "VWAPHistChart") -> Figure:
         """Retorna a figura matplotlib utilizada pelo gráfico."""
         return self._figure
+
+
+def _filtrar_dados(dados: DadosVwap, filtro: str) -> DadosVwap:
+    """Restringe a read-model do VWAP aos tickers que atendem ao filtro."""
+    if filtro == FILTRO_TODOS:
+        return dados
+    indices = [
+        indice
+        for indice, valor in enumerate(dados.last_prices_pct)
+        if passa_filtro(valor, filtro)
+    ]
+    return DadosVwap(
+        tickers=tuple(dados.tickers[indice] for indice in indices),
+        violin_data=tuple(dados.violin_data[indice] for indice in indices),
+        vwap_values_abs=tuple(dados.vwap_values_abs[indice] for indice in indices),
+        min_prices_pct=tuple(dados.min_prices_pct[indice] for indice in indices),
+        max_prices_pct=tuple(dados.max_prices_pct[indice] for indice in indices),
+        last_prices_pct=tuple(dados.last_prices_pct[indice] for indice in indices),
+    )

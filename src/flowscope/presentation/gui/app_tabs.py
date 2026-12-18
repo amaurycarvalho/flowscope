@@ -100,7 +100,9 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("O VWAP é a referência de preço justo do período. Negociações acima do VWAP indicam viés comprador; abaixo, viés vendedor. "
              "A largura do violino mostra em quais faixas de preço houve maior concentração de volume. "
-             "O último preço (losango vermelho) em relação ao VWAP indica se o fechamento reforça ou contradiz a tendência do período."), ""),
+             "O último preço (losango vermelho) em relação ao VWAP indica se o fechamento reforça ou contradiz a tendência do período. "
+             "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do último preço em relação ao VWAP do período; "
+             "ativos exatamente sobre a linha aparecem apenas em Todos."), ""),
         ]
     ),
     ("Análise Geral", "Quadrantes"): (
@@ -151,6 +153,8 @@ TAB_CONTENT = {
             ("Como interpretar: ", "bold"),
             (("Cada barra parte do zero, que representa o índice: barras verdes para a direita indicam desempenho acima do índice e barras vermelhas para a esquerda, abaixo. "
               "Passe o mouse sobre uma barra para ver o retorno do ticker, o retorno do índice e o excesso em pontos percentuais. "
+              "O combobox Exibir filtra a visualização entre Todos, Acima da linha e Abaixo da linha pelo sinal do excesso de retorno em relação ao índice; "
+              "ativos com excesso zero aparecem apenas em Todos. "
               "O combobox de benchmark oferece IFIX quando há FIIs na seleção e IBOV/IDIV quando há ações; o default é IFIX para o primeiro FII e IBOV para a primeira ação, "
               "e cada benchmark exibe apenas os tickers do tipo correspondente (ETF, BDR e tipo desconhecido ficam fora). O cálculo respeita o período e a amostragem dos combos globais, "
               "sem seletor próprio, e reaproveita resultados já calculados no cache.\n\n"
