@@ -576,8 +576,15 @@ class TestSeletorModelo:
                 painel._open_btn,
                 painel._model_selector,
                 painel._resumir_btn,
+                painel._busca_toolbar.frame,
             ]
             assert painel._resumir_btn.cget("text") == "Resumir pendentes"
+            assert painel._busca_toolbar.regex.get() is False
+            assert not hasattr(painel._busca_toolbar, "clear_btn")
+            assert (
+                str(painel._busca_toolbar.search_btn.cget("state"))
+                == tk.DISABLED
+            )
         finally:
             root.destroy()
 

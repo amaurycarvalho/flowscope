@@ -332,6 +332,19 @@ class TestConstrucao:
             assert len(painel.all_buttons()) == 5
             assert painel.texto_atual() == ""
             assert "Atualizar" in painel._empty_label.cget("text")
+            assert painel._busca_toolbar.regex.get() is False
+            assert not hasattr(painel._busca_toolbar, "clear_btn")
+            assert str(painel._busca_toolbar.search_btn.pack_info()["side"]) == "right"
+            assert str(painel._busca_toolbar.regex_check.pack_info()["side"]) == "right"
+            assert str(painel._busca_toolbar.entry.pack_info()["fill"]) == "x"
+            assert str(painel._busca_toolbar.frame.pack_info()["expand"]) == "1"
+            assert str(painel._busca_toolbar.search_btn.cget("state")) == tk.DISABLED
+            painel._busca_toolbar.texto.set("abc")
+            assert str(painel._busca_toolbar.search_btn.cget("state")) == tk.NORMAL
+            geracao = getattr(painel, "_busca_geracao", 0)
+            painel._busca_toolbar.texto.set("")
+            assert str(painel._busca_toolbar.search_btn.cget("state")) == tk.DISABLED
+            assert getattr(painel, "_busca_geracao", 0) > geracao
         finally:
             root.destroy()
 

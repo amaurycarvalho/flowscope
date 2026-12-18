@@ -123,6 +123,7 @@ class TabsLayoutMixin:
                 self, "_noticias_resumos_em_andamento", None
             ),
             reference_date_provider=getattr(self, "_data_referencia", None),
+            icon_loader=getattr(self, "_load_icon", None),
         )
         self._noticias_panel.frame.pack(fill=tk.BOTH, expand=True)
 
@@ -191,6 +192,7 @@ class TabsLayoutMixin:
                     resumir_ativo_callback=getattr(
                         self, "_resumos_em_andamento", None
                     ),
+                    icon_loader=getattr(self, "_load_icon", None),
                 )
                 self._documents_panel.frame.pack(fill=tk.BOTH, expand=True)
 

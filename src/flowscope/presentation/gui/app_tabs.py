@@ -236,7 +236,10 @@ TAB_CONTENT = {
             (("Use \"Atualizar\" para baixar o corpo dos artigos do período; a aquisição roda em segundo plano com "
              "progresso e pode ser interrompida. Selecione um artigo para ver o resumo e o texto extraído. Use \"Abrir\" "
              "para abrir a notícia no navegador e \"Resumir pendentes\" para gerar em lote os resumos que faltam. "
-             "As notícias também são oferecidas como fonte adicional de contexto na aba \"Chat AI\"."), ""),
+             "Para localizar itens na árvore, digite no campo de busca à direita, marque \"Regex\" para expressão regular "
+             "e pressione o botão de busca (ícone edit-find.png); a busca só ocorre após pressionar o botão e considera "
+             "rótulos, resumos e o texto já em cache, sem baixar nem extrair conteúdo. Apague todo o conteúdo do campo de busca para limpar o filtro e restaurar "
+             "a árvore completa. As notícias também são oferecidas como fonte adicional de contexto na aba \"Chat AI\"."), ""),
         ]
     ),
     ("Análise do Ticker", "Evolução da Dominância"): (
@@ -361,6 +364,10 @@ TAB_CONTENT = {
              "a posição na árvore informa a data de referência. Ao selecionar um arquivo, o texto é extraído sob demanda e exibido à direita "
              "(PDFs escaneados podem não ter texto extraível). Dê duplo-clique em um arquivo, pressione Enter ou use o botão \"Abrir\" para "
              "abri-lo no aplicativo padrão — PDF no leitor de PDFs e HTML no navegador. Use \"Atualizar\" para re-varrer o cache do ticker. "
+             "Para localizar itens na árvore, digite no campo de busca à direita, marque \"Regex\" para expressão regular "
+             "e pressione o botão de busca (ícone edit-find.png); a busca só ocorre após pressionar o botão e considera "
+             "rótulos, textos de agrupamentos e guidance, resumos e o texto já em cache, sem baixar nem extrair documentos. "
+             "Apague todo o conteúdo do campo de busca para limpar o filtro e restaurar a árvore completa. "
              "Somente a data de referência (caminho) e o id do arquivo identificam o documento; pastas expandem e recolhem, e apenas arquivos abrem."), ""),
         ]
     ),
