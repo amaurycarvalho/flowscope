@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/amaurycarvalho/flowscope/compare/v1.11.0...v1.12.0) (2026-12-19)
+
+
+### Features
+
+* resiliência em PDF e colunas visíveis em Fundamentos ([#11](https://github.com/amaurycarvalho/flowscope/issues/11)) ([72cbe81](https://github.com/amaurycarvalho/flowscope/commit/72cbe812678e830b2c76753d30b530222a8643c2))
+
 ## [1.11.0](https://github.com/amaurycarvalho/flowscope/compare/v1.10.0...v1.11.0) (2026-12-19)
 
 
