@@ -44,6 +44,14 @@ class B3FundRepository:
         """Retorna o tipo de fundo do ticker na B3, ou ``None`` sem dados."""
         return self._client.tipo_fundo(ticker)
 
+    def obter_tipo_fundo(self: "B3FundRepository", ticker: str) -> str | None:
+        """Retorna o tipo persistido da identidade, consultando a B3 se preciso."""
+        if self._identity_store is not None:
+            registro = self._identity_store.obter(ticker)
+            if registro is not None and registro.type_fund:
+                return registro.type_fund
+        return self.tipo_fundo(ticker)
+
     def find_by_ticker(self: "B3FundRepository", ticker: str) -> B3Fund | None:
         """Retorna a identidade do fundo do ticker, ou ``None`` sem dados.
 
@@ -88,6 +96,45 @@ class B3FundRepository:
         fonte de dados.
         """
         return self._client.obter_nome_negociacao(ticker)
+
+    def obter_empresa_listada(
+        self: "B3FundRepository", ticker: str
+    ) -> dict[str, object] | None:
+        """Retorna a identidade de empresa listada (inclui ``typeBDR``/CNPJ)."""
+        obter = getattr(self._client, "obter_empresa_listada", None)
+        if not callable(obter):
+            return None
+        try:
+            dados = obter(ticker.strip().upper())
+        except Exception:  # resolução tolerante
+            logger.warning(
+                "Falha ao obter empresa listada de %s", ticker, exc_info=True
+            )
+            return None
+        return dados if isinstance(dados, dict) else None
+
+    def obter_type_bdr(
+        self: "B3FundRepository", ticker: str
+    ) -> str | None:
+        """Retorna o ``typeBDR`` da B3 para o ticker, ou ``None``."""
+        dados = self.obter_empresa_listada(ticker)
+        if not dados:
+            return None
+        valor = dados.get("typeBDR")
+        return str(valor) if valor else None
+
+    def obter_cnpj_listada(
+        self: "B3FundRepository", ticker: str
+    ) -> str | None:
+        """Retorna o CNPJ normalizado da empresa listada, ou ``None``."""
+        dados = self.obter_empresa_listada(ticker)
+        if not dados:
+            return None
+        raw = dados.get("cnpj")
+        if not raw:
+            return None
+        cnpj = normalizar_cnpj(str(raw))
+        return cnpj if len(cnpj) == _DIGITOS_CNPJ else None
 
     def _resolver(
         self: "B3FundRepository", ticker: str

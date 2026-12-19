@@ -7,6 +7,7 @@ que também devolve o caminho do cache de PDFs e a identidade fiscal
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -20,12 +21,19 @@ from flowscope.infrastructure.b3.bdr.cache import PdfCache
 from flowscope.infrastructure.b3.bdr.client import BdrClient
 from flowscope.infrastructure.b3.bdr.constants import MESES_JANELA, PASTA_CACHE
 from flowscope.infrastructure.b3.bdr.news import listar_avisos
-from flowscope.infrastructure.b3.bdr.parser import parse_dividendo
+from flowscope.infrastructure.b3.bdr.parser import (
+    parse_dividendos,
+    parse_identidade,
+)
 from flowscope.infrastructure.b3.bdr.text import extrair_texto
+from flowscope.infrastructure.b3.fund_repository import B3FundRepository
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.content_hashes import (
     deduplicacao_documentos,
     raiz_cache,
+)
+from flowscope.infrastructure.cvm.companhias_estrangeiras import (
+    CvmCompanhiaEstrangeiraSource,
 )
 from flowscope.infrastructure.fii.fundamentus.normalizers import para_data
 
@@ -46,6 +54,11 @@ class BdrDividendProvider:
         extractor: ExtratorTexto | None = None,
         meses: int = MESES_JANELA,
         dedup_factory: Callable[[str], DeduplicacaoConteudo] | None = None,
+        fund_repository: B3FundRepository | None = None,
+        b3_repository: B3FundRepository | None = None,
+        cvm_source: CvmCompanhiaEstrangeiraSource | None = None,
+        companhias_estrangeiras: CvmCompanhiaEstrangeiraSource | None = None,
+        cnpj_resolver: Callable[[str], str | None] | None = None,
     ) -> None:
         """Inicializa o provider com o cliente, o cache e o extrator de texto."""
         self._client = client or BdrClient()
@@ -62,6 +75,9 @@ class BdrDividendProvider:
         self._dedup_factory = dedup_factory or (
             lambda ticker: deduplicacao_documentos(self._cache_root, ticker)
         )
+        self._fund_repository = fund_repository or b3_repository
+        self._cvm_source = cvm_source or companhias_estrangeiras
+        self._cnpj_resolver = cnpj_resolver
 
     def deduplicacao(
         self: "BdrDividendProvider", ticker: str
@@ -110,35 +126,114 @@ class BdrDividendProvider:
         avisos: list[AvisoBdr],
         reference_date: date,
     ) -> DadosBdr:
-        """Consolida os avisos em dividendos e identidade fiscal do BDR."""
-        dividendos: list[DividendoConsolidado] = []
-        depositario: str | None = None
-        empresa: str | None = None
-        isin: str | None = None
-        nivel: str | None = None
-        observacao: str | None = None
-        for aviso in avisos:
-            dividendo = self._extrair_dividendo(ticker, aviso, reference_date)
-            if dividendo is None:
-                continue
-            depositario = depositario or dividendo.depositario
-            empresa = empresa or dividendo.empresa
-            isin = isin or dividendo.isin
-            nivel = nivel or dividendo.nivel_programa
-            observacao = observacao or dividendo.observacao
-            consolidado = dividendo.para_consolidado()
-            if consolidado is not None:
-                dividendos.append(consolidado)
+        """Consolida os avisos em dividendos e identidade fiscal do BDR.
 
-        return DadosBdr(
+        Os avisos são processados do mais recente para o mais antigo; a
+        identidade prefere o campo válido mais recente e preserva o de avisos
+        anteriores quando o mais novo não o informa. A identidade é extraída
+        de todo aviso legível, mesmo sem evento de dividendo reconhecível.
+        """
+        identidade = _IdentidadeConsolidada()
+        dividendos: list[DividendoConsolidado] = []
+        for aviso in _ordenar_avisos(avisos, reference_date):
+            extraido = self._extrair_aviso(ticker, aviso, reference_date)
+            if extraido is None:
+                continue
+            ident, eventos = extraido
+            identidade.absorver(ident)
+            for evento in eventos:
+                identidade.absorver(evento)
+                consolidado = evento.para_consolidado()
+                if consolidado is not None:
+                    dividendos.append(consolidado)
+        dados = DadosBdr(
             dividendos=tuple(consolidar_dividendos(dividendos)),
-            nome_depositario=depositario,
-            nome_empresa=empresa,
-            isin=isin,
-            nivel_programa=nivel,
-            observacao=observacao,
+            nome_depositario=identidade.depositario,
+            nome_empresa=identidade.empresa,
+            isin=identidade.isin,
+            nivel_programa=identidade.nivel,
+            observacao=identidade.observacao,
             avisos=tuple(aviso.titulo for aviso in avisos),
         )
+        return self._enriquecer_cvm(ticker, dados, reference_date)
+
+    def _enriquecer_cvm(
+        self: "BdrDividendProvider",
+        ticker: str,
+        dados: DadosBdr,
+        reference_date: date,
+    ) -> DadosBdr:
+        """Enriquece o BDR com CNPJ/identidade CVM sem remover os avisos."""
+        try:
+            cnpj = self._resolver_cnpj(ticker)
+        except Exception:  # resolução tolerante por ticker
+            logger.warning(
+                "Falha ao resolver CNPJ de BDR de %s", ticker, exc_info=True
+            )
+            return dados
+        if not cnpj:
+            return dados
+        enriquecido = replace(dados, cnpj=cnpj)
+        if self._cvm_source is None:
+            return enriquecido
+        try:
+            companhia = self._cvm_source.get(cnpj, reference_date)
+        except Exception:  # CVM indisponível não remove identidade dos avisos
+            logger.warning(
+                "Falha ao consultar cadastro CVM de BDR de %s",
+                ticker,
+                exc_info=True,
+            )
+            return enriquecido
+        if companhia is None:
+            return enriquecido
+        return _aplicar_companhia(companhia, enriquecido)
+
+    def _resolver_cnpj(
+        self: "BdrDividendProvider", ticker: str
+    ) -> str | None:
+        """Resolve o CNPJ do BDR por resolver injetado ou pela B3."""
+        if self._cnpj_resolver is not None:
+            return self._cnpj_resolver(ticker)
+        if self._fund_repository is None:
+            return None
+        for nome in ("obter_cnpj_listada", "obter_cnpj_bdr", "obter_cnpj"):
+            obter = getattr(self._fund_repository, nome, None)
+            if callable(obter):
+                valor = obter(ticker)
+                if valor:
+                    return str(valor)
+        obter_empresa = getattr(
+            self._fund_repository, "obter_empresa_listada", None
+        )
+        if callable(obter_empresa):
+            registro = obter_empresa(ticker)
+            if isinstance(registro, dict) and registro.get("cnpj"):
+                return str(registro["cnpj"])
+        return None
+
+    def _extrair_aviso(
+        self: "BdrDividendProvider",
+        ticker: str,
+        aviso: AvisoBdr,
+        reference_date: date,
+    ) -> tuple[DividendoBdr | None, list[DividendoBdr]] | None:
+        """Baixa o PDF do aviso e extrai identidade e todos os eventos."""
+        dados_pdf = self._obter_pdf(ticker, aviso, reference_date)
+        if dados_pdf is None:
+            return None
+        try:
+            texto = self._extractor(dados_pdf)
+        except Exception:  # falha de extração isolada por aviso
+            logger.warning(
+                "Falha ao extrair texto do aviso %s",
+                aviso.id_noticia,
+                exc_info=True,
+            )
+            return None
+        if not texto or not texto.strip():
+            return None
+        return parse_identidade(texto), parse_dividendos(texto)
 
     def _extrair_dividendo(
         self: "BdrDividendProvider",
@@ -146,12 +241,12 @@ class BdrDividendProvider:
         aviso: AvisoBdr,
         reference_date: date,
     ) -> DividendoBdr | None:
-        """Baixa (ou lê do cache) o PDF do aviso e extrai o dividendo."""
-        dados_pdf = self._obter_pdf(ticker, aviso, reference_date)
-        if dados_pdf is None:
+        """Extrai o primeiro dividendo do aviso, ou ``None`` sem evento."""
+        extraido = self._extrair_aviso(ticker, aviso, reference_date)
+        if extraido is None:
             return None
-        texto = self._extractor(dados_pdf)
-        return parse_dividendo(texto)
+        _identidade, eventos = extraido
+        return eventos[0] if eventos else None
 
     def _obter_pdf(
         self: "BdrDividendProvider",
@@ -186,6 +281,57 @@ class BdrDividendProvider:
             ),
         )
         return dados
+
+
+class _IdentidadeConsolidada:
+    """Acumula identidade por campo, preferindo o primeiro valor válido."""
+
+    def __init__(self: "_IdentidadeConsolidada") -> None:
+        """Inicializa todos os campos de identidade vazios."""
+        self.depositario: str | None = None
+        self.empresa: str | None = None
+        self.isin: str | None = None
+        self.nivel: str | None = None
+        self.observacao: str | None = None
+
+    def absorver(self: "_IdentidadeConsolidada", item: DividendoBdr | None) -> None:
+        """Preenche apenas os campos ainda ausentes com os do item."""
+        if item is None:
+            return
+        self.depositario = self.depositario or item.depositario
+        self.empresa = self.empresa or item.empresa
+        self.isin = self.isin or item.isin
+        self.nivel = self.nivel or item.nivel_programa
+        self.observacao = self.observacao or item.observacao
+
+
+def _ordenar_avisos(
+    avisos: list[AvisoBdr], reference_date: date
+) -> list[AvisoBdr]:
+    """Ordena os avisos do mais recente para o mais antigo."""
+    return sorted(
+        avisos,
+        key=lambda aviso: _data_aviso(aviso, reference_date),
+        reverse=True,
+    )
+
+
+def _aplicar_companhia(companhia: object, dados: DadosBdr) -> DadosBdr:
+    """Aplica os dados do cadastro CVM preservando a identidade dos avisos."""
+    nome_cvm = getattr(companhia, "nome", None) or getattr(
+        companhia, "razao_social", None
+    )
+    return replace(
+        dados,
+        razao_social=nome_cvm or dados.razao_social,
+        nome_empresa=dados.nome_empresa or nome_cvm,
+        pais_origem=getattr(companhia, "pais_origem", None)
+        or dados.pais_origem,
+        setor=getattr(companhia, "setor", None) or dados.setor,
+        situacao_cadastral=getattr(companhia, "situacao_cadastral", None)
+        or dados.situacao_cadastral,
+        auditor=getattr(companhia, "auditor", None) or dados.auditor,
+    )
 
 
 def _data_aviso(aviso: AvisoBdr, reference_date: date) -> date:

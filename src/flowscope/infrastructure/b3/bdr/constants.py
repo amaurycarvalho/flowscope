@@ -24,7 +24,7 @@ MESES_JANELA = 12
 TTL_AVISOS_DIAS = 1
 
 #: Versão do parser/aquisição usada para versionar as chaves de cache.
-PARSER_VERSION = "bdr-1"
+PARSER_VERSION = "bdr-2"
 
 #: Trecho do título que identifica um aviso aos acionistas.
 TERMO_AVISO = "Aviso aos Acionistas"

@@ -39,6 +39,22 @@ _TIMEOUT_DOCUMENTO = 10
 #: Tipos de fundo consultados na resolução de identidade, em ordem de tentativa.
 TIPOS_FUNDO = ("FII", "FIAGRO", "FIP", "FIDC")
 
+#: Versão da lista de categorias de ETF da B3 usada na resolução de identidade.
+CATEGORIAS_ETF_VERSAO = "2026-12-18"
+
+#: Categorias de ETF consultadas na resolução de identidade, em ordem.
+CATEGORIAS_ETF = (
+    "ETF",
+    "ETF-RF",
+    "ETF-FII",
+    "ETF-CRIPTO",
+    "ETF-INT-RF",
+    "ETF-MOEDA",
+)
+
+#: Alias histórico para as categorias de ETF.
+TIPOS_ETF = CATEGORIAS_ETF
+
 #: Versão do parser/aquisição usada para versionar as chaves de cache.
 PARSER_VERSION = "b3-fii-1"
 

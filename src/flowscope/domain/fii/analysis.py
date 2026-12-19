@@ -127,6 +127,30 @@ class AnaliseFundamental:
     nome_depositario: str | None = None
     nome_empresa_bdr: str | None = None
     isin: str | None = None
+    pais_origem: str | None = None
+    setor: str | None = None
+    situacao_cadastral: str | None = None
+    auditor: str | None = None
     guidance: Guidance | None = None
     avisos: tuple[str, ...] = ()
     erro: str | None = None
+
+    @property
+    def bdr_pais_origem(self: "AnaliseFundamental") -> str | None:
+        """Alias prefixado do país de origem do BDR."""
+        return self.pais_origem
+
+    @property
+    def bdr_setor(self: "AnaliseFundamental") -> str | None:
+        """Alias prefixado do setor do BDR."""
+        return self.setor
+
+    @property
+    def bdr_situacao_cadastral(self: "AnaliseFundamental") -> str | None:
+        """Alias prefixado da situação cadastral do BDR."""
+        return self.situacao_cadastral
+
+    @property
+    def bdr_auditor(self: "AnaliseFundamental") -> str | None:
+        """Alias prefixado do auditor do BDR."""
+        return self.auditor

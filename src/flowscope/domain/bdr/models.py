@@ -61,3 +61,19 @@ class DadosBdr:
     nivel_programa: str | None = None
     observacao: str | None = None
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    cnpj: str | None = None
+    razao_social: str | None = None
+    pais_origem: str | None = None
+    setor: str | None = None
+    situacao_cadastral: str | None = None
+    auditor: str | None = None
+
+    @property
+    def nome_empresa_cvm(self: "DadosBdr") -> str | None:
+        """Alias para a razão social/nome da empresa no cadastro CVM."""
+        return self.razao_social
+
+    @property
+    def situacao(self: "DadosBdr") -> str | None:
+        """Alias para a situação cadastral do cadastro CVM."""
+        return self.situacao_cadastral

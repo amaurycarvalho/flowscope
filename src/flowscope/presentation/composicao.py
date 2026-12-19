@@ -66,8 +66,12 @@ from flowscope.infrastructure.calendar import (
 from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
 from flowscope.infrastructure.content_hashes import hash_de_caminho
 from flowscope.infrastructure.cvm.acionistas import CvmAcionistasSource
+from flowscope.infrastructure.cvm.companhias_estrangeiras import (
+    CvmCompanhiaEstrangeiraSource,
+)
 from flowscope.infrastructure.cvm.identity import resolver_identidade
 from flowscope.infrastructure.cvm.patrimonio import CvmMonthlyPatrimonioSource
+from flowscope.infrastructure.cvm.registro_fundo import CvmRegistroFundoRepository
 from flowscope.infrastructure.cvm.renda_fixa_cache import RepositorioTitulosJson
 from flowscope.infrastructure.cvm.renda_fixa_inferencias_cache import (
     RepositorioInferenciasJson,
@@ -86,13 +90,18 @@ from flowscope.infrastructure.fii.b3_fundamental_repository import (
     B3FundamentalRepository,
 )
 from flowscope.infrastructure.fii.b3_price import B3MarketPriceFromResult
+from flowscope.infrastructure.fii.bdr_classification import BdrClassifier
 from flowscope.infrastructure.fii.cvm_fund_data_provider import (
     CvmAnnualFundDataProvider,
     CvmIndexadoresProvider,
     CvmPapelCnpjProvider,
+    CvmRegistroFundDataProvider,
 )
 from flowscope.infrastructure.fii.ffo_engine_provider import FFOEngineProvider
 from flowscope.infrastructure.fii.ffo_provider import FundamentusProvider
+from flowscope.infrastructure.fii.fund_classification import (
+    CvmFundClassificationResolver,
+)
 from flowscope.infrastructure.fii.fundamental_history_store import (
     JsonFundamentalHistoryStore,
 )
@@ -411,6 +420,9 @@ class Nucleo:
     analyze: AnalyzeTickersUseCase
     b3_fund_repository: B3FundRepository
     b3_fund_identity_store: JsonFundIdentityStore
+    cvm_registro_repo: CvmRegistroFundoRepository
+    fund_classification_resolver: CvmFundClassificationResolver
+    bdr_classifier: BdrClassifier
     fundamental_repo: B3FundamentalRepository
     fundamental_provider: CompositeFundamentalProvider
     fundamental_ffo_provider: CompositeFfoProvider
@@ -431,6 +443,18 @@ class Nucleo:
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
         """Indica, por ticker, se o fundo é um FIAGRO."""
         return lambda ticker: self.b3_fund_repository.tipo_fundo(ticker) == "FIAGRO"
+
+    @property
+    def resolver_classificacao_fundo(
+        self: Nucleo,
+    ) -> CvmFundClassificationResolver:
+        """Retorna o resolvedor determinístico de classificação de fundos."""
+        return self.fund_classification_resolver
+
+    @property
+    def resolver_classificacao_bdr(self: Nucleo) -> BdrClassifier:
+        """Retorna o validador determinístico de BDRs."""
+        return self.bdr_classifier
 
     @property
     def mercado_factory(self: Nucleo) -> type:
@@ -456,6 +480,16 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
     b3_fund_identity_store = JsonFundIdentityStore(base)
     b3_fund_repository = B3FundRepository(
         identity_store=b3_fund_identity_store
+    )
+    cvm_registro_repo = CvmRegistroFundoRepository()
+    fund_classification_resolver = CvmFundClassificationResolver(
+        registry=cvm_registro_repo,
+        fund_repository=b3_fund_repository,
+    )
+    cvm_companhias_estrangeiras = CvmCompanhiaEstrangeiraSource()
+    bdr_classifier = BdrClassifier(
+        fund_repository=b3_fund_repository,
+        cvm_source=cvm_companhias_estrangeiras,
     )
 
     def resolver_identidade_fundo(ticker: str) -> FundIdentity | None:
@@ -490,6 +524,10 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
                     fundamental_acionistas_provider.obter_identidade_papel
                 )
             ),
+            CvmRegistroFundDataProvider(
+                repository=cvm_registro_repo,
+                resolver=resolver_identidade_fundo,
+            ),
         ]
     )
     return Nucleo(
@@ -512,6 +550,9 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
         analyze=AnalyzeTickersUseCase(repo, business_day=lookup),
         b3_fund_repository=b3_fund_repository,
         b3_fund_identity_store=b3_fund_identity_store,
+        cvm_registro_repo=cvm_registro_repo,
+        fund_classification_resolver=fund_classification_resolver,
+        bdr_classifier=bdr_classifier,
         fundamental_repo=fundamental_repo,
         fundamental_provider=fundamental_provider,
         fundamental_ffo_provider=CompositeFfoProvider(
@@ -522,7 +563,11 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
         fundamental_indexadores_provider=CvmIndexadoresProvider(
             resolver=resolver_identidade_fundo
         ),
-        fundamental_bdr_provider=BdrDividendProvider(cache=cache),
+        fundamental_bdr_provider=BdrDividendProvider(
+            cache=cache,
+            fund_repository=b3_fund_repository,
+            cvm_source=cvm_companhias_estrangeiras,
+        ),
         fundamental_short_interest_provider=B3ShortInterestSource(cache=cache),
         history_store=JsonFundamentalHistoryStore(cache_dir=base),
         performance_cache=performance_cache,

@@ -20,6 +20,8 @@ from flowscope.infrastructure.b3.encoder import encode_b3_payload
 from flowscope.infrastructure.b3.fund_identity_store import JsonFundIdentityStore
 from flowscope.infrastructure.b3.fund_repository import B3FundRepository
 from flowscope.infrastructure.b3.funds_client import (
+    CATEGORIAS_ETF,
+    TIPOS_FUNDO,
     B3FundosClient,
     _selecionar_fund,
 )
@@ -628,9 +630,8 @@ class TestListarFundos:
             "results": [{"acronym": "ALZR", "id": 870}],
         }
         classes = _fixture("fund_alzr.json")
-        client = self._client(
-            tmp_path, [vazio, vazio, vazio, vazio, fundos, classes]
-        )
+        vazios = [vazio] * (len(TIPOS_FUNDO) + len(CATEGORIAS_ETF))
+        client = self._client(tmp_path, [*vazios, fundos, classes])
         assert client.resolver_ticker("ALZR11") is None
         assert client.resolver_ticker("ALZR11") == "20294"
 

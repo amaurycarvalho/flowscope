@@ -13,6 +13,11 @@ from decimal import Decimal
 from typing import TypeVar
 
 from flowscope.application.cancellation import CancellationToken
+from flowscope.application.fundamental_analysis_calculos import (
+    _metricas_bdr,
+    _montar_margens,
+    _recalcular_dividend_yield,
+)
 from flowscope.application.fundamental_fields import (
     _avisos_ffo_ausente,
     _classificacao_exibicao,
@@ -34,8 +39,6 @@ from flowscope.application.fundamental_ports import (
     CAMPO_CNPJ_GESTOR,
     CAMPO_COTACAO,
     CAMPO_DATA_REFERENCIA,
-    CAMPO_FFO_3M,
-    CAMPO_FFO_12M,
     CAMPO_GESTOR,
     CAMPO_LPA,
     CAMPO_MAX_52_SEM,
@@ -43,10 +46,6 @@ from flowscope.application.fundamental_ports import (
     CAMPO_NOME,
     CAMPO_QTD_IMOVEIS,
     CAMPO_RAZAO_SOCIAL,
-    CAMPO_RECEITA_3M,
-    CAMPO_RECEITA_12M,
-    CAMPO_RENDIMENTOS_3M,
-    CAMPO_RENDIMENTOS_12M,
     CAMPO_ROE,
     CAMPO_ROIC,
     CAMPO_VACANCIA_MEDIA,
@@ -74,12 +73,10 @@ from flowscope.domain.fii import (
     ClassificacaoExibicao,
     DividendoConsolidado,
     Guidance,
-    MargensFii,
     MetricasFii,
     MetricasShort,
     PatrimonioFii,
     PrecoObservacao,
-    Quality,
     ResolverFiagro,
     TaxonomiaFii,
     TipoAtivo,
@@ -91,16 +88,12 @@ from flowscope.domain.fii import (
     classificar_ticker,
     classificar_volume_shorts,
     dividendos_12m,
-    dividendos_ffo,
-    dividendos_receita,
-    ffo_receita,
     normalizar_ticker,
     p_l_bdr,
     percentual_preco_tipico,
     preco_tipico,
     short_interest_ratio,
     shorts_percent,
-    tendencia_margem_ffo,
 )
 
 logger = logging.getLogger("flowscope")
@@ -128,6 +121,11 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         guidance_store: GuidanceStore | None = None,
         free_float_provider: FreeFloatProvider | None = None,
         short_interest_provider: ShortInterestProvider | None = None,
+        resolver_classificacao_fundo: object | None = None,
+        resolver_classificacao_bdr: object | None = None,
+        resolver_cnpj: object | None = None,
+        resolver_cvm: object | None = None,
+        resolver_bdr: object | None = None,
     ) -> None:
         """Inicializa o caso de uso com as portas de dados."""
         self._repository = repository
@@ -144,8 +142,26 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         self._guidance_store = guidance_store
         self._free_float_provider = free_float_provider
         self._short_interest_provider = short_interest_provider
+        self._resolver_classificacao_fundo = resolver_classificacao_fundo
+        self._resolver_classificacao_bdr = (
+            resolver_classificacao_bdr or resolver_bdr
+        )
+        self._resolver_cnpj = resolver_cnpj
+        self._resolver_cvm = resolver_cvm
         self.houve_atualizacao = False
         self.houve_falha_recuperavel = False
+
+    def _classificar(self: "FundamentalAnalysisUseCase", ticker: str) -> ClassificacaoAtivo:
+        """Aplica a classificação determinística com os resolvers configurados."""
+        return classificar_ticker(
+            ticker,
+            taxonomia_fii=self._taxonomia,
+            resolver_fiagro=self._resolver_fiagro,
+            resolver_cnpj=self._resolver_cnpj,
+            resolver_cvm=self._resolver_cvm,
+            resolver_fundo_cvm=self._resolver_classificacao_fundo,
+            resolver_bdr=self._resolver_classificacao_bdr,
+        )
 
     def execute(
         self: "FundamentalAnalysisUseCase",
@@ -191,11 +207,7 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
                     AnaliseFundamental(
                         ticker=normalizado,
                         nome=None,
-                        classificacao=classificar_ticker(
-                            normalizado,
-                            taxonomia_fii=self._taxonomia,
-                            resolver_fiagro=self._resolver_fiagro,
-                        ),
+                        classificacao=self._classificar(normalizado),
                         ultimo_dividendo=_sem_dividendo(),
                         dividendos_12m_por_cota=None,
                         metricas=None,
@@ -257,11 +269,7 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
 
         Retorna a análise e se os dados vieram do cache.
         """
-        classificacao = classificar_ticker(
-            ticker,
-            taxonomia_fii=self._taxonomia,
-            resolver_fiagro=self._resolver_fiagro,
-        )
+        classificacao = self._classificar(ticker)
         dados, de_cache = self._obter_dados(ticker, reference_date)
         dados_bdr = self._obter_dados_bdr(ticker, reference_date, classificacao)
         nome = _resolver_nome(dados, ticker, dados_bdr, self._repository)
@@ -339,8 +347,10 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
             preco_tipico=tipico,
             pct_preco_tipico=percentual_preco_tipico(cotacao, tipico),
             indexadores=self._obter_indexadores(ticker, reference_date),
-            cnpj=_texto(dados, CAMPO_CNPJ),
-            razao_social=_texto(dados, CAMPO_RAZAO_SOCIAL),
+            cnpj=_texto(dados, CAMPO_CNPJ)
+            or _campo_bdr(dados_bdr, "cnpj"),
+            razao_social=_texto(dados, CAMPO_RAZAO_SOCIAL)
+            or _campo_bdr(dados_bdr, "razao_social"),
             nome_administrador=_texto(dados, CAMPO_ADMINISTRADOR),
             cnpj_administrador=_texto(dados, CAMPO_CNPJ_ADMINISTRADOR),
             nome_gestor=_texto(dados, CAMPO_GESTOR),
@@ -350,6 +360,12 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
             nome_depositario=_campo_bdr(dados_bdr, "nome_depositario"),
             nome_empresa_bdr=_campo_bdr(dados_bdr, "nome_empresa"),
             isin=_campo_bdr(dados_bdr, "isin"),
+            pais_origem=_campo_bdr(dados_bdr, "pais_origem"),
+            setor=_campo_bdr(dados_bdr, "setor"),
+            situacao_cadastral=_campo_bdr(
+                dados_bdr, "situacao_cadastral"
+            ),
+            auditor=_campo_bdr(dados_bdr, "auditor"),
             guidance=self._obter_guidance(ticker, exibicao),
             avisos=avisos,
         ), de_cache
@@ -483,61 +499,6 @@ def _extremos_52_sem(
     return maximo, minimo
 
 
-def _recalcular_dividend_yield(
-    metricas: MetricasFii | None,
-    exibicao: ClassificacaoExibicao,
-    cotacao: Decimal | None,
-    ultimo_dividendo: UltimoDividendo,
-) -> MetricasFii | None:
-    """Recalcula o Dividend Yield de FII como ``(último dividendo × 12) / cotação``.
-
-    Mantém as métricas originais (Fundamentus e fallbacks) quando o ativo é
-    ``Papel`` ou quando o último dividendo/cotação não está disponível.
-    """
-    if metricas is None or exibicao.tipo != TIPO_EXIBICAO_FII:
-        return metricas
-    valor = ultimo_dividendo.valor
-    if valor is None or cotacao is None or cotacao == Decimal(0):
-        return metricas
-    return replace(metricas, dividend_yield=(valor * Decimal(12)) / cotacao)
-
-
-#: Trimestres usados para anualizar o dividendo de um BDR.
-_TRIMESTRES_ANO_BDR = Decimal(4)
-
-
-def _metricas_bdr(
-    metricas: MetricasFii | None,
-    cotacao: Decimal | None,
-    ultimo_dividendo: UltimoDividendo,
-) -> MetricasFii | None:
-    """Recalcula o Dividend Yield de BDR como ``(último dividendo × 4) / cotação``.
-
-    Mantém as métricas originais quando o último dividendo ou a cotação estão
-    ausentes ou a cotação é zero.
-    """
-    valor = ultimo_dividendo.valor
-    if valor is None or cotacao is None or cotacao == Decimal(0):
-        return metricas
-    dividend_yield = (valor * _TRIMESTRES_ANO_BDR) / cotacao
-    if metricas is None:
-        return MetricasFii(
-            market_value=None,
-            ffo_yield=None,
-            dividend_yield=dividend_yield,
-            p_ffo=None,
-            p_vp=None,
-            ffo_momentum=None,
-            ffo_trend=None,
-            ffo_trend_change=None,
-            ffo_payout=None,
-            quality=Quality.PARTIAL,
-            warnings=(),
-            evidence=(),
-        )
-    return replace(metricas, dividend_yield=dividend_yield)
-
-
 _T = TypeVar("_T")
 _R = TypeVar("_R")
 
@@ -593,8 +554,20 @@ def _resolver_cotacao(
 def _resolver_data_referencia(
     dados: dict[str, CampoFundamental], preco: PrecoObservacao | None
 ) -> date | None:
-    """Usa a data do provedor e, na ausência, a data do preço de fechamento."""
+    """Usa a data do provedor e, na ausência, a data do preço de fechamento.
+
+    Quando a data vem apenas do enriquecimento CVM do registro de fundos, a
+    data de referência do preço de fechamento é mantida se existir.
+    """
     data_referencia = _data_campo(dados, CAMPO_DATA_REFERENCIA)
+    campo = dados.get(CAMPO_DATA_REFERENCIA)
+    if (
+        data_referencia is not None
+        and campo is not None
+        and campo.fonte == "CVM"
+        and preco is not None
+    ):
+        return preco.data_preco
     if data_referencia is None and preco is not None:
         return preco.data_preco
     return data_referencia
@@ -621,26 +594,3 @@ def _campo_bdr(dados_bdr: DadosBdr | None, atributo: str) -> str | None:
     return valor if isinstance(valor, str) else None
 
 
-def _montar_margens(
-    dados: dict[str, CampoFundamental], exibicao: ClassificacaoExibicao
-) -> MargensFii | None:
-    """Monta as razões sobre a receita, apenas para tickers do tipo FII."""
-    if exibicao.tipo != TIPO_EXIBICAO_FII:
-        return None
-    ffo_12m = _decimal_campo(dados, CAMPO_FFO_12M)
-    ffo_3m = _decimal_campo(dados, CAMPO_FFO_3M)
-    receita_12m = _decimal_campo(dados, CAMPO_RECEITA_12M)
-    receita_3m = _decimal_campo(dados, CAMPO_RECEITA_3M)
-    rendimentos_12m = _decimal_campo(dados, CAMPO_RENDIMENTOS_12M)
-    rendimentos_3m = _decimal_campo(dados, CAMPO_RENDIMENTOS_3M)
-    margem_12m = ffo_receita(ffo_12m, receita_12m)
-    margem_3m = ffo_receita(ffo_3m, receita_3m)
-    return MargensFii(
-        ffo_receita_12m=margem_12m,
-        ffo_receita_3m=margem_3m,
-        dividendos_receita_12m=dividendos_receita(rendimentos_12m, receita_12m),
-        dividendos_receita_3m=dividendos_receita(rendimentos_3m, receita_3m),
-        dividendos_ffo_12m=dividendos_ffo(rendimentos_12m, ffo_12m),
-        dividendos_ffo_3m=dividendos_ffo(rendimentos_3m, ffo_3m),
-        ffo_trend=tendencia_margem_ffo(margem_12m.valor, margem_3m.valor),
-    )

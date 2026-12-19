@@ -2,12 +2,14 @@
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import requests
 
 from flowscope.infrastructure.b3.funds_client.constants import (
     _PAGE_SIZE,
     _PREFIXO_IDENTIDADE,
+    CATEGORIAS_ETF,
     TIPOS_FUNDO,
     TTL_FUNDOS_DIAS,
     TTL_IDENTIDADE_DIAS,
@@ -215,11 +217,12 @@ class FundosListagemMixin:
         """Localiza o registro primário e informa se a listagem foi completa.
 
         Com ``type_fund`` explícito consulta apenas aquele tipo; sem ele,
-        percorre ``TIPOS_FUNDO`` e retorna o primeiro tipo cujo ``acronym``
+        percorre ``TIPOS_FUNDO`` e, para tickers com sufixo ``11``, também as
+        categorias de ETF da B3, retornando o primeiro tipo cujo ``acronym``
         corresponde à raiz do ticker. Ticker sem correspondência retorna
         ``(None, None, completa)`` sem lançar exceção.
         """
-        tipos = (type_fund,) if type_fund else TIPOS_FUNDO
+        tipos = _tipos_resolucao(ticker, type_fund)
         completa = True
         for tipo in tipos:
             listagem = self.obter_listagem(tipo)
@@ -244,7 +247,29 @@ class FundosListagemMixin:
         ticker: str,
         type_fund: str | None = None,
     ) -> ResolucaoCandidato:
-        """Seleciona o candidato e propaga se a origem estava completa."""
+        """Seleciona o candidato e propaga se a origem estava completa.
+
+        Sem ``type_fund`` explícito, o resultado positivo é cacheado por 30
+        dias na mesma chave versionada da resolução do ticker, reutilizando-o
+        sem novas consultas à B3. Ausências não são cacheadas.
+        """
+        if type_fund is not None:
+            return self._obter_candidato_da_b3(ticker, type_fund)
+        chave = self._chave_cache("fund_resolution", ticker.upper())
+        cacheado = _resolucao_cacheada(self._cache.read_meta(chave))
+        if cacheado is not None:
+            return cacheado
+        resultado = self._obter_candidato_da_b3(ticker, None)
+        if resultado.candidato is not None:
+            self._cache.write_meta(chave, _payload_resolucao(resultado))
+        return resultado
+
+    def _obter_candidato_da_b3(
+        self: "FundosListagemMixin",
+        ticker: str,
+        type_fund: str | None,
+    ) -> ResolucaoCandidato:
+        """Consulta a B3 para selecionar o candidato do ticker."""
         tipo, primario, completa = self._resolver_primario_e_tipo(ticker, type_fund)
         if primario is None:
             return ResolucaoCandidato(None, completa, tipo)
@@ -275,6 +300,10 @@ class FundosListagemMixin:
         exceção. O resultado bem-sucedido é cacheado por 30 dias; uma ausência
         não é cacheada, para não congelar falhas transitórias.
         """
+        if type_fund is None:
+            candidato = self.obter_candidato(ticker).candidato
+            id_fnet = candidato.get("id") if candidato else None
+            return str(id_fnet) if id_fnet else None
 
         def _fetch() -> dict[str, object]:
             candidato = self.obter_candidato(ticker, type_fund).candidato
@@ -294,6 +323,55 @@ class FundosListagemMixin:
             self._cache.invalidate(key)
             return None
         return str(id_fnet)
+
+
+def _payload_resolucao(resultado: ResolucaoCandidato) -> dict[str, object]:
+    """Monta o payload persistido da resolução positiva do candidato."""
+    candidato = resultado.candidato or {}
+    id_fnet = candidato.get("id")
+    return {
+        "cached_at": datetime.now(timezone.utc).isoformat(),
+        "idFNET": str(id_fnet) if id_fnet else None,
+        "candidato": candidato,
+        "completa": resultado.completa,
+        "tipo_fund": resultado.tipo_fund,
+    }
+
+
+def _resolucao_cacheada(
+    payload: dict[str, object] | None,
+) -> ResolucaoCandidato | None:
+    """Reconstrói a resolução cacheada quando ainda dentro do TTL."""
+    if payload is None:
+        return None
+    try:
+        cached_at = datetime.fromisoformat(str(payload["cached_at"]))
+    except (KeyError, ValueError):
+        return None
+    if cached_at.tzinfo is None:
+        cached_at = cached_at.replace(tzinfo=timezone.utc)
+    idade = datetime.now(timezone.utc) - cached_at
+    if idade.days >= TTL_RESOLUCAO_TICKER_DIAS:
+        return None
+    candidato = payload.get("candidato")
+    if not isinstance(candidato, dict):
+        return None
+    tipo_fund = payload.get("tipo_fund")
+    return ResolucaoCandidato(
+        candidato,
+        bool(payload.get("completa", True)),
+        str(tipo_fund) if tipo_fund is not None else None,
+    )
+
+
+def _tipos_resolucao(ticker: str, type_fund: str | None) -> tuple[str, ...]:
+    """Retorna os tipos de fundo consultados na resolução do ticker."""
+    if type_fund:
+        return (type_fund,)
+    normalizado = ticker.strip().upper()
+    if normalizado.endswith("11"):
+        return TIPOS_FUNDO + CATEGORIAS_ETF
+    return TIPOS_FUNDO
 
 
 def _buscar_primario(ticker: str, fundos: list[dict]) -> dict | None:
