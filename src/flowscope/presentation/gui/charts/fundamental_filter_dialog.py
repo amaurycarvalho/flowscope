@@ -1,9 +1,10 @@
 """Diálogo modal de configuração do filtro global de Fundamentos."""
 
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from tkinter import ttk
 
+from flowscope.application.fundamental.colunas import COLUNAS_SELECIONAVEIS
 from flowscope.application.fundamental.filtros import (
     COLUNAS_FILTRO,
     CONECTOR_E,
@@ -33,17 +34,39 @@ class FundamentalFilterDialog(tk.Toplevel):
         *,
         filtro_inicial: FiltroFundamental | None = None,
         on_apply: Callable[[FiltroFundamental], None] | None = None,
+        colunas_disponiveis: Sequence[tuple[str, str]] | None = None,
+        colunas_visiveis: Iterable[str] | None = None,
+        on_apply_colunas: Callable[[frozenset[str]], None] | None = None,
     ) -> None:
-        """Constrói o diálogo modal com as regras aplicadas."""
+        """Constrói o diálogo modal com regras e seleção de colunas."""
         super().__init__(parent)
         self.title(_TITULO)
         self._on_apply = on_apply
+        self._on_apply_colunas = on_apply_colunas
         self._form = FormularioFiltroFundamental(filtro_inicial)
+        self._colunas_disponiveis = tuple(
+            colunas_disponiveis
+            if colunas_disponiveis is not None
+            else COLUNAS_SELECIONAVEIS
+        )
+        self._colunas_visiveis_iniciais = self._normalizar_visiveis(
+            colunas_visiveis
+        )
+        self._colunas_vars: dict[str, tk.BooleanVar] = {}
         self._row_widgets: list[dict[str, object]] = []
         self._status_var = tk.StringVar(value="")
         self._build()
         self._render_rows()
         self._aplicar_modal(parent)
+
+    def _normalizar_visiveis(
+        self: "FundamentalFilterDialog", colunas: Iterable[str] | None
+    ) -> frozenset[str]:
+        """Resolve as colunas inicialmente marcadas no seletor."""
+        ids = {coluna_id for coluna_id, _ in self._colunas_disponiveis}
+        if colunas is None:
+            return frozenset(ids)
+        return frozenset(colunas) & ids
 
     def _aplicar_modal(
         self: "FundamentalFilterDialog", parent: tk.Misc
@@ -63,6 +86,7 @@ class FundamentalFilterDialog(tk.Toplevel):
         ).pack(anchor=tk.W, pady=(0, 8))
         self._rows_frame = ttk.Frame(corpo)
         self._rows_frame.pack(fill=tk.BOTH, expand=True)
+        self._construir_seletor_colunas(corpo)
         ttk.Label(
             corpo,
             textvariable=self._status_var,
@@ -71,6 +95,67 @@ class FundamentalFilterDialog(tk.Toplevel):
         ).pack(anchor=tk.W, pady=(6, 0))
         self._construir_botoes(corpo)
         self._registrar_tooltips_botoes()
+
+    def _construir_seletor_colunas(
+        self: "FundamentalFilterDialog", corpo: ttk.Frame
+    ) -> None:
+        """Constrói a lista rolável de colunas visíveis na tabela."""
+        ttk.Label(
+            corpo,
+            text=(
+                "Colunas visíveis (Ticker e Nome sempre visíveis); "
+                "colunas com N/A em todas as linhas ficam ocultas por padrão."
+            ),
+            wraplength=540,
+        ).pack(anchor=tk.W, pady=(10, 2))
+        container = ttk.Frame(corpo)
+        container.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(
+            container, height=180, highlightthickness=0, borderwidth=0
+        )
+        scrollbar = ttk.Scrollbar(
+            container, orient="vertical", command=canvas.yview
+        )
+        self._colunas_frame = ttk.Frame(canvas)
+        self._colunas_frame.bind(
+            "<Configure>",
+            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        canvas.create_window(
+            (0, 0), window=self._colunas_frame, anchor="nw"
+        )
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._colunas_frame.columnconfigure(0, weight=1)
+        self._colunas_frame.columnconfigure(1, weight=1)
+        for indice, (coluna_id, rotulo) in enumerate(
+            self._colunas_disponiveis
+        ):
+            var = tk.BooleanVar(
+                value=coluna_id in self._colunas_visiveis_iniciais
+            )
+            self._colunas_vars[coluna_id] = var
+            check = ttk.Checkbutton(
+                self._colunas_frame, text=rotulo, variable=var
+            )
+            check.grid(
+                row=indice // 2,
+                column=indice % 2,
+                sticky=tk.W,
+                padx=(0, 12),
+                pady=1,
+            )
+
+    def _selecao_colunas(
+        self: "FundamentalFilterDialog",
+    ) -> frozenset[str]:
+        """Retorna os ids das colunas marcadas no seletor."""
+        return frozenset(
+            coluna_id
+            for coluna_id, var in self._colunas_vars.items()
+            if var.get()
+        )
 
     def _construir_botoes(
         self: "FundamentalFilterDialog", corpo: ttk.Frame
@@ -260,6 +345,8 @@ class FundamentalFilterDialog(tk.Toplevel):
             self._status_var.set(" ".join(erros))
             return
         filtro = self._form.filtro()
+        if self._on_apply_colunas is not None:
+            self._on_apply_colunas(self._selecao_colunas())
         if self._on_apply is not None:
             self._on_apply(filtro)
         self.destroy()

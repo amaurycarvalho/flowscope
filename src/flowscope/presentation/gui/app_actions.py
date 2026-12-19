@@ -178,8 +178,12 @@ class ActionsMixin(
         elif isinstance(chart, FundamentalTablePanel):
             dados = getattr(self, "_fundamental_data", {})
             filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+            selecionados = {t: dados[t] for t in tickers if t in dados}
+            chart.set_visible_columns(
+                self._colunas_fundamentais_visiveis(selecionados)
+            )
             chart.update(
-                {t: dados[t] for t in tickers if t in dados},
+                selecionados,
                 filtro_ativo=not filtro.vazio,
             )
             self._sincronizar_selecao_fundamental()

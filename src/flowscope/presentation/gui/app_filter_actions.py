@@ -1,9 +1,17 @@
 """Ações do filtro global de Fundamentos na interface gráfica."""
 
+from collections.abc import Mapping
+
+from flowscope.application.fundamental.colunas import (
+    PreferenciaColunasFundamental,
+    colunas_efetivas,
+    preferencia_de_selecao,
+)
 from flowscope.application.fundamental.filtros import (
     FiltroFundamental,
     tickers_ativos,
 )
+from flowscope.application.fundamental.linhas import montar_linhas
 from flowscope.presentation.gui.charts.fundamental_filter_dialog import (
     FundamentalFilterDialog,
 )
@@ -15,12 +23,47 @@ class FilterActionsMixin:
     def _abrir_filtro_fundamentos(
         self: "FilterActionsMixin",
     ) -> FundamentalFilterDialog:
-        """Abre o diálogo modal restaurando o filtro vigente."""
+        """Abre o diálogo modal restaurando o filtro e as colunas vigentes."""
         filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+        visiveis = self._colunas_fundamentais_visiveis(
+            self._dados_fundamental_atuais()
+        )
         return FundamentalFilterDialog(
             self,
             filtro_inicial=filtro,
             on_apply=self._aplicar_filtro_fundamental,
+            colunas_visiveis=visiveis,
+            on_apply_colunas=self._aplicar_colunas_fundamental,
+        )
+
+    def _dados_fundamental_atuais(
+        self: "FilterActionsMixin",
+    ) -> dict[str, object]:
+        """Retorna os dados de fundamentos dos tickers ativos atuais."""
+        dados = getattr(self, "_fundamental_data", {}) or {}
+        if getattr(self, "_ticker_list", None) is None:
+            return dict(dados)
+        ativos = self._tickers_ativos()
+        return {ticker: dados[ticker] for ticker in ativos if ticker in dados}
+
+    def _colunas_fundamentais_visiveis(
+        self: "FilterActionsMixin", dados: Mapping[str, object]
+    ) -> frozenset[str]:
+        """Resolve as colunas visíveis para os dados informados."""
+        preferencia = getattr(
+            self,
+            "_preferencia_colunas_fundamental",
+            PreferenciaColunasFundamental(),
+        )
+        return colunas_efetivas(preferencia, montar_linhas(dados))
+
+    def _aplicar_colunas_fundamental(
+        self: "FilterActionsMixin", selecionadas: frozenset[str]
+    ) -> None:
+        """Armazena a seleção de colunas como ajustes sobre o padrão atual."""
+        linhas = montar_linhas(self._dados_fundamental_atuais())
+        self._preferencia_colunas_fundamental = preferencia_de_selecao(
+            selecionadas, linhas
         )
 
     def _aplicar_filtro_fundamental(

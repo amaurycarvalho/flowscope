@@ -142,6 +142,33 @@ class TestDoUpdateComFiltroGlobal:
         )
         host._sincronizar_selecao_fundamental.assert_called_once()
 
+    def test_fundamentos_recebe_colunas_visiveis_com_default_na(self):
+        host = _host()
+        painel = MagicMock(spec=FundamentalTablePanel)
+        host._fundamental_table = painel
+        host._sincronizar_selecao_fundamental = MagicMock()
+
+        host._do_update(painel)
+
+        visiveis = painel.set_visible_columns.call_args.args[0]
+        assert {"ticker", "nome", "tipo"} <= visiveis
+        assert "p" not in visiveis
+
+    def test_aplicar_colunas_reexibe_coluna_na_em_nova_atualizacao(self):
+        host = _host()
+        host._aplicar_colunas_fundamental(
+            frozenset({"ticker", "nome", "tipo", "p"})
+        )
+        painel = MagicMock(spec=FundamentalTablePanel)
+        host._fundamental_table = painel
+        host._sincronizar_selecao_fundamental = MagicMock()
+
+        host._do_update(painel)
+
+        visiveis = painel.set_visible_columns.call_args.args[0]
+        assert "p" in visiveis
+        assert "dividend_yield" not in visiveis
+
     def test_atualizar_filtro_global_atualiza_contador_e_painel_corrente(self):
         host = _host()
         host._update_ticker_counter = MagicMock()

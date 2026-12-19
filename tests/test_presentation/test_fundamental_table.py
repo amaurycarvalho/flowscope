@@ -532,6 +532,56 @@ class TestFundamentalTablePanel:
             root.destroy()
 
 
+    @needs_display
+    def test_update_oculta_por_padrao_colunas_todas_na(self):
+        root = tk.Tk()
+        try:
+            painel = FundamentalTablePanel(root)
+            painel.update({"PETR4": {}})
+            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+            assert "tipo" in visiveis
+            assert "p" not in visiveis
+            assert "ffo_receita_12m" not in visiveis
+            assert tuple(painel._tree_fixo.cget("columns")) == ("ticker", "nome")
+        finally:
+            root.destroy()
+
+    @needs_display
+    def test_set_visible_columns_reexibe_coluna_na(self):
+        root = tk.Tk()
+        try:
+            painel = FundamentalTablePanel(root)
+            painel.update({"PETR4": {}})
+            painel.set_visible_columns(
+                {"ticker", "nome", "tipo", "p"}
+            )
+            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+            assert "tipo" in visiveis
+            assert "p" in visiveis
+            assert "dividend_yield" not in visiveis
+            painel.set_visible_columns(None)
+            painel.update({"PETR4": {}})
+            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+            assert "p" not in visiveis
+        finally:
+            root.destroy()
+
+    @needs_display
+    def test_set_visible_columns_vazio_mantem_paineis_fixos(self):
+        root = tk.Tk()
+        try:
+            painel = FundamentalTablePanel(root)
+            painel.update({"PETR4": {}})
+            painel.set_visible_columns({"ticker", "nome"})
+            assert tuple(painel._tree_rolavel.cget("displaycolumns")) == ()
+            assert tuple(painel._tree_fixo.cget("columns")) == (
+                "ticker",
+                "nome",
+            )
+        finally:
+            root.destroy()
+
+
 class TestWiringSubAba:
     def test_tab_content_fundamentos_existe(self):
         assert ("Análise Geral", "Fundamentos") in TAB_CONTENT
