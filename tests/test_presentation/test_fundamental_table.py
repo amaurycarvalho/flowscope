@@ -22,6 +22,10 @@ from flowscope.domain.fii import (
 from flowscope.presentation.gui.app_status import StatusMixin
 from flowscope.presentation.gui.app_tab_layout import TabsLayoutMixin
 from flowscope.presentation.gui.app_tabs import TAB_CONTENT
+from flowscope.application.fundamental.linhas import (
+    _COLUNAS_FIXAS,
+    _COLUNAS_ROLANTES,
+)
 from flowscope.presentation.gui.charts.fundamental_table import (
     FundamentalTablePanel,
 )
@@ -91,6 +95,65 @@ needs_display = pytest.mark.skipif(
     not os.environ.get("DISPLAY"),
     reason="Test requires a display (no DISPLAY env var)",
 )
+
+
+class _TreeSemTk:
+    def __init__(self, columns: tuple[str, ...] = ()) -> None:
+        self._columns = columns
+        self._displaycolumns = columns
+        self._items: dict[str, tuple[object, ...]] = {}
+
+    def get_children(self) -> tuple[str, ...]:
+        return tuple(self._items)
+
+    def delete(self, item: str) -> None:
+        self._items.pop(item, None)
+
+    def insert(
+        self,
+        parent: str,
+        index: str,
+        iid: str | None = None,
+        values: tuple[object, ...] = (),
+    ) -> None:
+        self._items[iid] = tuple(values)
+
+    def configure(self, **kwargs: object) -> None:
+        if "displaycolumns" in kwargs:
+            self._displaycolumns = tuple(kwargs["displaycolumns"])  # type: ignore[arg-type]
+
+    def cget(self, key: str) -> tuple[str, ...]:
+        if key == "displaycolumns":
+            return self._displaycolumns
+        if key == "columns":
+            return self._columns
+        raise KeyError(key)
+
+
+class _LabelSemTk:
+    def place(self, **kwargs: object) -> None:
+        pass
+
+    def place_forget(self) -> None:
+        pass
+
+
+class _OrdenadorSemTk:
+    def preparar(self, linhas: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
+        return linhas
+
+
+def _painel_sem_tk() -> FundamentalTablePanel:
+    painel = object.__new__(FundamentalTablePanel)
+    painel._columns_fixas = [coluna for coluna, _ in _COLUNAS_FIXAS]
+    painel._columns_rolantes = [coluna for coluna, _ in _COLUNAS_ROLANTES]
+    painel._visible_columns = None
+    painel._tree_fixo = _TreeSemTk(tuple(painel._columns_fixas))
+    painel._tree_rolavel = _TreeSemTk(tuple(painel._columns_rolantes))
+    painel._ordenador = _OrdenadorSemTk()
+    painel._empty_label = _LabelSemTk()
+    painel._ultimo_ticker_notificado = None
+    return painel
 
 
 class TestFundamentalTablePanel:
@@ -532,54 +595,37 @@ class TestFundamentalTablePanel:
             root.destroy()
 
 
-    @needs_display
     def test_update_oculta_por_padrao_colunas_todas_na(self):
-        root = tk.Tk()
-        try:
-            painel = FundamentalTablePanel(root)
-            painel.update({"PETR4": {}})
-            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
-            assert "tipo" in visiveis
-            assert "p" not in visiveis
-            assert "ffo_receita_12m" not in visiveis
-            assert tuple(painel._tree_fixo.cget("columns")) == ("ticker", "nome")
-        finally:
-            root.destroy()
+        painel = _painel_sem_tk()
+        painel.update({"PETR4": {}})
+        visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+        assert "tipo" in visiveis
+        assert "p" not in visiveis
+        assert "ffo_receita_12m" not in visiveis
+        assert tuple(painel._tree_fixo.cget("columns")) == ("ticker", "nome")
 
-    @needs_display
     def test_set_visible_columns_reexibe_coluna_na(self):
-        root = tk.Tk()
-        try:
-            painel = FundamentalTablePanel(root)
-            painel.update({"PETR4": {}})
-            painel.set_visible_columns(
-                {"ticker", "nome", "tipo", "p"}
-            )
-            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
-            assert "tipo" in visiveis
-            assert "p" in visiveis
-            assert "dividend_yield" not in visiveis
-            painel.set_visible_columns(None)
-            painel.update({"PETR4": {}})
-            visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
-            assert "p" not in visiveis
-        finally:
-            root.destroy()
+        painel = _painel_sem_tk()
+        painel.update({"PETR4": {}})
+        painel.set_visible_columns({"ticker", "nome", "tipo", "p"})
+        visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+        assert "tipo" in visiveis
+        assert "p" in visiveis
+        assert "dividend_yield" not in visiveis
+        painel.set_visible_columns(None)
+        painel.update({"PETR4": {}})
+        visiveis = tuple(painel._tree_rolavel.cget("displaycolumns"))
+        assert "p" not in visiveis
 
-    @needs_display
     def test_set_visible_columns_vazio_mantem_paineis_fixos(self):
-        root = tk.Tk()
-        try:
-            painel = FundamentalTablePanel(root)
-            painel.update({"PETR4": {}})
-            painel.set_visible_columns({"ticker", "nome"})
-            assert tuple(painel._tree_rolavel.cget("displaycolumns")) == ()
-            assert tuple(painel._tree_fixo.cget("columns")) == (
-                "ticker",
-                "nome",
-            )
-        finally:
-            root.destroy()
+        painel = _painel_sem_tk()
+        painel.update({"PETR4": {}})
+        painel.set_visible_columns({"ticker", "nome"})
+        assert tuple(painel._tree_rolavel.cget("displaycolumns")) == ()
+        assert tuple(painel._tree_fixo.cget("columns")) == (
+            "ticker",
+            "nome",
+        )
 
 
 class TestWiringSubAba:
