@@ -11,9 +11,13 @@ para manter a API pública do painel.
 """
 
 import tkinter as tk
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from tkinter import ttk
 
+from flowscope.application.fundamental.colunas import (
+    PreferenciaColunasFundamental,
+    colunas_efetivas,
+)
 from flowscope.application.fundamental.formatters import (
     NA,
     formatar_cnpj,
@@ -106,6 +110,7 @@ class FundamentalTablePanel:
         self._columns = [coluna_id for coluna_id, _cabecalho in _COLUNAS]
         self._columns_fixas = [coluna_id for coluna_id, _ in _COLUNAS_FIXAS]
         self._columns_rolantes = [coluna_id for coluna_id, _ in _COLUNAS_ROLANTES]
+        self._visible_columns: frozenset[str] | None = None
         self._syncing_selection = False
         self._ultimo_ticker_notificado: str | None = None
         self._largura_fixo_atual = -1
@@ -378,6 +383,35 @@ class FundamentalTablePanel:
             self._frame_fixo.configure(width=soma)
             self._largura_fixo_atual = soma
 
+    def set_visible_columns(
+        self: "FundamentalTablePanel", columns: Iterable[str] | None
+    ) -> None:
+        """Define as colunas roláveis exibidas; ``None`` usa o padrão."""
+        if columns is None:
+            self._visible_columns = None
+            self._aplicar_colunas_visiveis(
+                frozenset(self._columns_rolantes)
+            )
+            return
+        selecionadas = frozenset(columns)
+        self._visible_columns = frozenset(
+            coluna_id
+            for coluna_id in self._columns_rolantes
+            if coluna_id in selecionadas
+        )
+        self._aplicar_colunas_visiveis(self._visible_columns)
+
+    def _aplicar_colunas_visiveis(
+        self: "FundamentalTablePanel", visiveis: frozenset[str]
+    ) -> None:
+        """Atualiza as colunas exibidas no ``Treeview`` rolável."""
+        ordem = tuple(
+            coluna_id
+            for coluna_id in self._columns_rolantes
+            if coluna_id in visiveis
+        )
+        self._tree_rolavel.configure(displaycolumns=ordem)
+
     def update(
         self: "FundamentalTablePanel",
         data: Mapping[str, object],
@@ -389,6 +423,11 @@ class FundamentalTablePanel:
             for item in tree.get_children():
                 tree.delete(item)
         linhas = self._ordenador.preparar(montar_linhas(data))
+        if self._visible_columns is None:
+            visiveis = colunas_efetivas(
+                PreferenciaColunasFundamental(), linhas
+            )
+            self._aplicar_colunas_visiveis(visiveis)
         for linha in linhas:
             iid = linha[0]
             self._tree_fixo.insert("", "end", iid=iid, values=linha[:2])

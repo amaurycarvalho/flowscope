@@ -10,7 +10,7 @@ consumidores decidam exibir, cachear ou reprocessar. É uma regra de aplicação
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from enum import Enum
 from io import BytesIO
@@ -82,23 +82,51 @@ def texto_de_html(html: str, seletor: str | None = None) -> str:
         return ""
 
 
-def extrair_pdf(dados: bytes, senha: str | None = None) -> ExtracaoTexto:
+def extrair_pdf(
+    dados: bytes | str | Path, senha: str | None = None
+) -> ExtracaoTexto:
     """Extrai o texto de um PDF, tolerando falhas por página e proteção.
 
-    Devolve um :class:`ExtracaoTexto` cujo estado é ``OK`` (completo),
-    ``PARCIAL`` (alguma página falhou), ``SEM_TEXTO`` (leu, sem texto),
-    ``FALHA`` (não foi possível ler) ou ``PROTEGIDO`` (criptografado sem senha
-    válida). Nunca propaga exceção da biblioteca de PDF.
+    Aceita conteúdo em memória (``bytes``) ou um caminho de arquivo, que é
+    aberto por file handle durante toda a leitura. Devolve um
+    :class:`ExtracaoTexto` cujo estado é ``OK`` (completo), ``PARCIAL`` (alguma
+    página falhou), ``SEM_TEXTO`` (leu, sem texto), ``FALHA`` (não foi possível
+    ler) ou ``PROTEGIDO`` (criptografado sem senha válida). Nunca propaga
+    exceção da biblioteca de PDF.
     """
+    if isinstance(dados, (str, Path)):
+        return _extrair_pdf_arquivo(Path(dados), senha)
+    if not dados:
+        return ExtracaoTexto("", StatusExtracao.SEM_TEXTO)
     leitor, erro = abrir_pdf(dados, senha)
     if erro is not None:
         return erro
+    return _extrair_leitor(leitor)
+
+
+def _extrair_pdf_arquivo(caminho: Path, senha: str | None) -> ExtracaoTexto:
+    """Extrai um PDF de arquivo mantendo o file handle aberto na leitura."""
+    try:
+        with open(caminho, "rb") as fluxo:
+            if _fluxo_vazio(fluxo):
+                return ExtracaoTexto("", StatusExtracao.SEM_TEXTO)
+            leitor, erro = abrir_pdf(fluxo, senha)
+            if erro is not None:
+                return erro
+            return _extrair_leitor(leitor)
+    except OSError:
+        logger.warning("Falha ao ler documento %s", caminho, exc_info=True)
+        return ExtracaoTexto("", StatusExtracao.FALHA)
+
+
+def _extrair_leitor(leitor: object) -> ExtracaoTexto:
+    """Extrai o resultado completo de um leitor de PDF já aberto."""
     gerador = iterar_paginas(leitor)
     if gerador is None:
         return ExtracaoTexto("", StatusExtracao.FALHA)
     textos: list[str] = []
     falhas = 0
-    for texto, falhou in gerador:
+    for _indice, texto, falhou in gerador:
         if falhou:
             falhas += 1
         else:
@@ -106,18 +134,33 @@ def extrair_pdf(dados: bytes, senha: str | None = None) -> ExtracaoTexto:
     return montar_resultado(textos, falhas)
 
 
+def _fluxo_vazio(fluxo: object) -> bool:
+    """Indica se um fluxo binário posicionado no início está vazio."""
+    try:
+        fluxo.seek(0, 2)  # type: ignore[attr-defined]
+        tamanho = fluxo.tell()  # type: ignore[attr-defined]
+        fluxo.seek(0)  # type: ignore[attr-defined]
+    except (AttributeError, OSError, ValueError):
+        return False
+    return tamanho == 0
+
+
 def abrir_pdf(
-    dados: bytes, senha: str | None = None
+    fonte: bytes | bytearray | object, senha: str | None = None
 ) -> tuple[object | None, ExtracaoTexto | None]:
     """Abre (e descriptografa) um PDF, devolvendo o leitor ou o erro tipado.
 
-    Em sucesso devolve ``(leitor, None)``; caso contrário ``(None,
-    ExtracaoTexto)`` com estado ``SEM_TEXTO`` (dados vazios), ``FALHA`` (não
-    abriu) ou ``PROTEGIDO`` (criptografado sem senha válida).
+    ``fonte`` pode ser conteúdo em memória ou um fluxo binário já aberto (cujo
+    ciclo de vida permanece com o chamador). Em sucesso devolve ``(leitor,
+    None)``; caso contrário ``(None, ExtracaoTexto)`` com estado ``SEM_TEXTO``
+    (dados vazios), ``FALHA`` (não abriu) ou ``PROTEGIDO`` (criptografado sem
+    senha válida).
     """
-    if not dados:
-        return None, ExtracaoTexto("", StatusExtracao.SEM_TEXTO)
-    leitor = _abrir_leitor(dados)
+    if isinstance(fonte, (bytes, bytearray)):
+        if not fonte:
+            return None, ExtracaoTexto("", StatusExtracao.SEM_TEXTO)
+        fonte = BytesIO(fonte)
+    leitor = _abrir_leitor(fonte)
     if leitor is None:
         return None, ExtracaoTexto("", StatusExtracao.FALHA)
     if not _liberar(leitor, senha):
@@ -127,28 +170,47 @@ def abrir_pdf(
 
 def iterar_paginas(
     leitor: object,
-) -> Iterator[tuple[str, bool]] | None:
-    """Itera ``(texto, falhou)`` por página, ou ``None`` se a árvore falhar.
+    indices: Iterable[int] | None = None,
+    ao_iniciar: Callable[[int], None] | None = None,
+) -> Iterator[tuple[int, str, bool]] | None:
+    """Itera ``(indice, texto, falhou)`` por página, ou ``None`` se falhar.
 
-    Cada página é extraída de forma isolada: uma falha — inclusive
-    ``LimitReachedError`` (subclasse de ``PyPdfError``), que a biblioteca deixa
-    propagar da extração — conta como página com falha e NÃO descarta as
-    demais.
+    Itera por índice sem copiar a lista de páginas nem mutar a estrutura
+    interna do leitor. Cada página é extraída de forma isolada: uma falha —
+    inclusive ``LimitReachedError`` (subclasse de ``PyPdfError``), que a
+    biblioteca deixa propagar da extração — conta como página com falha e NÃO
+    descarta as demais. ``ao_iniciar`` é chamado imediatamente antes de
+    extrair cada página.
     """
     try:
-        paginas = list(leitor.pages)  # type: ignore[attr-defined]
+        paginas = leitor.pages  # type: ignore[attr-defined]
+        total = len(paginas)
     except Exception:  # árvore de páginas ilegível
         logger.warning("Falha ao ler as páginas do PDF", exc_info=True)
         return None
+    alvos = _indices_alvo(indices, total)
 
-    def _gerar() -> Iterator[tuple[str, bool]]:
-        for pagina in paginas:
+    def _gerar() -> Iterator[tuple[int, str, bool]]:
+        for indice in alvos:
+            if ao_iniciar is not None:
+                ao_iniciar(indice)
             try:
-                yield pagina.extract_text() or "", False
+                texto = paginas[indice].extract_text() or ""
             except Exception:  # página isolada ilegível (inclui LimitReachedError)
-                yield "", True
+                yield indice, "", True
+                continue
+            yield indice, texto, False
 
     return _gerar()
+
+
+def _indices_alvo(
+    indices: Iterable[int] | None, total: int
+) -> list[int] | range:
+    """Seleciona os índices válidos a extrair, na ordem informada."""
+    if indices is None:
+        return range(total)
+    return [indice for indice in indices if 0 <= indice < total]
 
 
 def montar_resultado(textos: list[str], falhas: int) -> ExtracaoTexto:
@@ -157,12 +219,12 @@ def montar_resultado(textos: list[str], falhas: int) -> ExtracaoTexto:
     if conteudo.strip():
         status = StatusExtracao.PARCIAL if falhas else StatusExtracao.OK
         return ExtracaoTexto(conteudo, status, falhas)
-    if falhas and not textos:
+    if falhas:
         return ExtracaoTexto("", StatusExtracao.FALHA, falhas)
     return ExtracaoTexto("", StatusExtracao.SEM_TEXTO, falhas)
 
 
-def _abrir_leitor(dados: bytes) -> object | None:
+def _abrir_leitor(fonte: object) -> object | None:
     """Instancia o leitor do PDF, devolvendo ``None`` se a leitura falhar."""
     try:
         from pypdf import PdfReader
@@ -170,7 +232,7 @@ def _abrir_leitor(dados: bytes) -> object | None:
         logger.warning("pypdf indisponível para extrair texto de PDF")
         return None
     try:
-        return PdfReader(BytesIO(dados))
+        return PdfReader(fonte)
     except Exception:  # PDF corrompido ou encoding atípico
         logger.warning("Falha ao abrir o PDF", exc_info=True)
         return None
@@ -215,7 +277,7 @@ def extrair_arquivo(
             )
             return ExtracaoTexto(conteudo, status)
         if sufixo == ".pdf":
-            return extrair_pdf(caminho.read_bytes(), senha)
+            return extrair_pdf(caminho, senha)
     except OSError:
         logger.warning("Falha ao ler documento %s", caminho, exc_info=True)
         return ExtracaoTexto("", StatusExtracao.FALHA)

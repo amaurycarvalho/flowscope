@@ -11,7 +11,10 @@ from calendar import monthrange
 from collections.abc import Callable
 from datetime import date
 
-from flowscope.application.cancellation import CancellationToken
+from flowscope.application.cancellation import (
+    CancellationToken,
+    OperacaoCancelada,
+)
 from flowscope.application.documentos.aquisicao import ResultadoAquisicao
 from flowscope.domain.structured import (
     CategoriaMaterialFact,
@@ -28,6 +31,10 @@ from flowscope.infrastructure.b3.informe_mensal_cache import (
 from flowscope.infrastructure.b3.reports_repository import _informes_aplicaveis
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.cvm.pdf import baixar_pdf_cvm
+from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
+    chamar_com_opcoes,
+)
 from flowscope.infrastructure.fii.fundamentus.normalizers import para_data
 
 logger = logging.getLogger("flowscope")
@@ -72,6 +79,8 @@ class AquisicaoDocumentos:
         reference_date: date,
         progress: Callable[[int, int, str], None] | None = None,
         cancel_token: CancellationToken | None = None,
+        *,
+        circuito: CircuitoHosts | None = None,
     ) -> ResultadoAquisicao:
         """Adquire os documentos do ticker conforme o tipo, tolerando falhas.
 
@@ -84,15 +93,26 @@ class AquisicaoDocumentos:
         chave = (ticker or "").strip().upper()
         if not chave:
             return ResultadoAquisicao()
+        circuito = circuito if circuito is not None else CircuitoHosts()
         id_fnet = self._client.resolver_ticker(chave)
         if id_fnet:
             return self._adquirir_fii(
-                chave, id_fnet, reference_date, progress, cancel_token
+                chave,
+                id_fnet,
+                reference_date,
+                progress,
+                cancel_token,
+                circuito=circuito,
             )
         code_cvm = self._client.resolver_code_cvm(chave)
         if code_cvm:
             return self._adquirir_acao(
-                chave, code_cvm, reference_date, progress, cancel_token
+                chave,
+                code_cvm,
+                reference_date,
+                progress,
+                cancel_token,
+                circuito=circuito,
             )
         return ResultadoAquisicao()
 
@@ -103,6 +123,8 @@ class AquisicaoDocumentos:
         reference_date: date,
         progress: Callable[[int, int, str], None] | None = None,
         cancel_token: CancellationToken | None = None,
+        *,
+        circuito: CircuitoHosts | None = None,
     ) -> ResultadoAquisicao:
         """Adquire documentos relevantes e o informe mensal de um FII."""
         inicio = _subtrair_meses(reference_date, _MESES_DOCUMENTOS)
@@ -110,24 +132,90 @@ class AquisicaoDocumentos:
             ticker, id_fnet, inicio, reference_date
         )
         informe = self._selecionar_informe(ticker, id_fnet, reference_date)
-        total = len(itens) + (1 if informe is not None else 0)
-        self._reportar(progress, 0, total, ticker)
-        atual = 0
-        resultado = ResultadoAquisicao()
-        for item in itens:
-            if cancel_token is not None:
-                cancel_token.raise_if_cancelled()
-            resultado = resultado + self._persistir_documento_relevante(
-                ticker, id_fnet, item
-            )
-            atual += 1
-            self._reportar(progress, atual, total, ticker)
+        unidades: list[tuple[str, dict]] = [
+            ("relevante", item) for item in itens
+        ]
         if informe is not None:
-            if cancel_token is not None:
-                cancel_token.raise_if_cancelled()
-            resultado = resultado + self._persistir_informe(ticker, informe)
-            atual += 1
+            unidades.append(("informe", informe))
+        total = len(unidades)
+        self._reportar(progress, 0, total, ticker)
+        resultado = ResultadoAquisicao()
+        falhos: list[tuple[str, dict]] = []
+        for atual, (tipo, item) in enumerate(unidades, start=1):
+            self._verificar_cancelamento(cancel_token)
+            parcial = self._persistir_unidade_fii(
+                ticker,
+                id_fnet,
+                tipo,
+                item,
+                cancel_token=cancel_token,
+                circuito=circuito,
+                sondagem=False,
+            )
+            resultado = resultado + parcial
+            if parcial.falhas:
+                falhos.append((tipo, item))
             self._reportar(progress, atual, total, ticker)
+        return self._retentar_unidades_fii(
+            ticker,
+            id_fnet,
+            falhos,
+            resultado,
+            cancel_token,
+            circuito,
+        )
+
+    def _persistir_unidade_fii(
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        id_fnet: str,
+        tipo: str,
+        item: dict,
+        *,
+        cancel_token: CancellationToken | None,
+        circuito: CircuitoHosts | None,
+        sondagem: bool,
+    ) -> ResultadoAquisicao:
+        """Persista uma unidade de FII (documento relevante ou informe)."""
+        if tipo == "informe":
+            return self._persistir_informe(
+                ticker,
+                item,
+                cancel_token=cancel_token,
+                circuito=circuito,
+                sondagem=sondagem,
+            )
+        return self._persistir_documento_relevante(
+            ticker,
+            id_fnet,
+            item,
+            cancel_token=cancel_token,
+            circuito=circuito,
+            sondagem=sondagem,
+        )
+
+    def _retentar_unidades_fii(
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        id_fnet: str,
+        falhos: list[tuple[str, dict]],
+        resultado: ResultadoAquisicao,
+        cancel_token: CancellationToken | None,
+        circuito: CircuitoHosts | None,
+    ) -> ResultadoAquisicao:
+        """Faz uma única passada final pelos documentos de FII que falharam."""
+        for tipo, item in falhos:
+            self._verificar_cancelamento(cancel_token)
+            novo = self._persistir_unidade_fii(
+                ticker,
+                id_fnet,
+                tipo,
+                item,
+                cancel_token=cancel_token,
+                circuito=circuito,
+                sondagem=True,
+            )
+            resultado = _ajustar_falha(resultado, novo)
         return resultado
 
     def _listar_documentos_relevantes(
@@ -155,6 +243,10 @@ class AquisicaoDocumentos:
         ticker: str,
         id_fnet: str,
         item: dict,
+        *,
+        cancel_token: CancellationToken | None = None,
+        circuito: CircuitoHosts | None = None,
+        sondagem: bool = False,
     ) -> ResultadoAquisicao:
         """Baixa e grava um documento relevante, contabilizando o desfecho."""
         url = str(item.get("urlViewerFundosNet") or "")
@@ -163,7 +255,20 @@ class AquisicaoDocumentos:
             and self._documentos.caminho_registrado(ticker, url) is not None
         )
         try:
-            persistido = self._documentos.persistir(ticker, id_fnet, item) is not None
+            persistido = (
+                chamar_com_opcoes(
+                    self._documentos.persistir,
+                    ticker,
+                    id_fnet,
+                    item,
+                    circuito=circuito,
+                    cancelar=self._cancelador(cancel_token),
+                    sondagem=sondagem,
+                )
+                is not None
+            )
+        except OperacaoCancelada:
+            raise
         except Exception:  # falha isolada por documento
             logger.warning(
                 "Falha ao adquirir documento relevante de %s",
@@ -204,7 +309,13 @@ class AquisicaoDocumentos:
         return max(candidatos, key=lambda item: item[0])[1]
 
     def _persistir_informe(
-        self: "AquisicaoDocumentos", ticker: str, documento: dict
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        documento: dict,
+        *,
+        cancel_token: CancellationToken | None = None,
+        circuito: CircuitoHosts | None = None,
+        sondagem: bool = False,
     ) -> ResultadoAquisicao:
         """Grava o informe mensal selecionado, contabilizando o desfecho."""
         url = str(documento.get("urlViewerFundosNet") or "")
@@ -213,7 +324,19 @@ class AquisicaoDocumentos:
             and self._informes.caminho_registrado(ticker, url) is not None
         )
         try:
-            persistido = self._informes.persistir(ticker, documento) is not None
+            persistido = (
+                chamar_com_opcoes(
+                    self._informes.persistir,
+                    ticker,
+                    documento,
+                    circuito=circuito,
+                    cancelar=self._cancelador(cancel_token),
+                    sondagem=sondagem,
+                )
+                is not None
+            )
+        except OperacaoCancelada:
+            raise
         except Exception:  # falha isolada de gravação
             logger.warning(
                 "Falha ao persistir informe mensal de %s",
@@ -234,6 +357,8 @@ class AquisicaoDocumentos:
         reference_date: date,
         progress: Callable[[int, int, str], None] | None = None,
         cancel_token: CancellationToken | None = None,
+        *,
+        circuito: CircuitoHosts | None = None,
     ) -> ResultadoAquisicao:
         """Adquire os material facts de uma ação ou BDR."""
         inicio = _subtrair_meses(reference_date, _MESES_DOCUMENTOS)
@@ -246,14 +371,71 @@ class AquisicaoDocumentos:
         total = len(documentos)
         self._reportar(progress, 0, total, ticker)
         resultado = ResultadoAquisicao()
+        falhos: list[tuple[DocumentoMaterialFact, str]] = []
         for atual, (documento, slug) in enumerate(documentos, start=1):
-            if cancel_token is not None:
-                cancel_token.raise_if_cancelled()
-            resultado = resultado + self._persistir_material_fact(
-                ticker, documento, slug, reference_date
+            self._verificar_cancelamento(cancel_token)
+            parcial = self._persistir_material_fact(
+                ticker,
+                documento,
+                slug,
+                reference_date,
+                cancel_token=cancel_token,
+                circuito=circuito,
+                sondagem=False,
             )
+            resultado = resultado + parcial
+            if parcial.falhas:
+                falhos.append((documento, slug))
             self._reportar(progress, atual, total, ticker)
+        return self._retentar_material_facts(
+            ticker,
+            falhos,
+            resultado,
+            reference_date,
+            cancel_token,
+            circuito,
+        )
+
+    def _retentar_material_facts(
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        falhos: list[tuple[DocumentoMaterialFact, str]],
+        resultado: ResultadoAquisicao,
+        reference_date: date,
+        cancel_token: CancellationToken | None,
+        circuito: CircuitoHosts | None,
+    ) -> ResultadoAquisicao:
+        """Faz uma única passada final pelos material facts que falharam."""
+        for documento, slug in falhos:
+            self._verificar_cancelamento(cancel_token)
+            novo = self._persistir_material_fact(
+                ticker,
+                documento,
+                slug,
+                reference_date,
+                cancel_token=cancel_token,
+                circuito=circuito,
+                sondagem=True,
+            )
+            resultado = _ajustar_falha(resultado, novo)
         return resultado
+
+    @staticmethod
+    def _verificar_cancelamento(
+        cancel_token: CancellationToken | None,
+    ) -> None:
+        """Propaga o cancelamento solicitado, quando há token."""
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+
+    @staticmethod
+    def _cancelador(
+        cancel_token: CancellationToken | None,
+    ) -> Callable[[], None] | None:
+        """Deriva o callback de cancelamento entregue ao download."""
+        if cancel_token is None:
+            return None
+        return cancel_token.raise_if_cancelled
 
     @staticmethod
     def _reportar(
@@ -296,6 +478,10 @@ class AquisicaoDocumentos:
         documento: DocumentoMaterialFact,
         slug: str,
         reference_date: date,
+        *,
+        cancel_token: CancellationToken | None = None,
+        circuito: CircuitoHosts | None = None,
+        sondagem: bool = False,
     ) -> ResultadoAquisicao:
         """Baixa e grava o PDF de um material fact, contabilizando o desfecho."""
         url = documento.url_documento or ""
@@ -307,11 +493,50 @@ class AquisicaoDocumentos:
         referencia = _data_documento(documento.data_referencia, reference_date)
         cache = self._documentos.cache
         caminho = cache.caminho(ticker, referencia, slug, protocolo)
+        # Reaproveita o arquivo em cache antes de qualquer download.
         if cache.existe(ticker, referencia, slug, protocolo):
             self._documentos.registrar_url(ticker, url, caminho)
             return ResultadoAquisicao(reutilizados=1)
+        # A falha de um documento é isolada: o download devolve None e a
+        # passada final de retentativa tenta esse documento uma única vez.
+        conteudo = self._baixar_material_fact(
+            ticker,
+            protocolo,
+            cancel_token=cancel_token,
+            circuito=circuito,
+            sondagem=sondagem,
+        )
+        if conteudo is None:
+            return ResultadoAquisicao(falhas=1)
+        return self._gravar_material_fact(
+            ticker,
+            url,
+            referencia,
+            slug,
+            protocolo,
+            conteudo,
+        )
+
+    def _baixar_material_fact(
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        protocolo: str,
+        *,
+        cancel_token: CancellationToken | None,
+        circuito: CircuitoHosts | None,
+        sondagem: bool,
+    ) -> bytes | None:
+        """Baixa o PDF do material fact, tolerando falha isolada."""
         try:
-            conteudo = self._baixar_cvm(protocolo)
+            conteudo = chamar_com_opcoes(
+                self._baixar_cvm,
+                protocolo,
+                cancelar=self._cancelador(cancel_token),
+                circuito=circuito,
+                sondagem=sondagem,
+            )
+        except OperacaoCancelada:
+            raise
         except Exception:  # falha de rede isolada por documento
             logger.warning(
                 "Falha ao baixar material fact %s de %s",
@@ -319,9 +544,23 @@ class AquisicaoDocumentos:
                 ticker,
                 exc_info=True,
             )
-            return ResultadoAquisicao(falhas=1)
-        if not conteudo:
-            return ResultadoAquisicao(falhas=1)
+            return None
+        if not isinstance(conteudo, (bytes, bytearray)) or not conteudo:
+            return None
+        return bytes(conteudo)
+
+    def _gravar_material_fact(
+        self: "AquisicaoDocumentos",
+        ticker: str,
+        url: str,
+        referencia: date,
+        slug: str,
+        protocolo: str,
+        conteudo: bytes,
+    ) -> ResultadoAquisicao:
+        """Deduplica, grava e registra a URL de um material fact baixado."""
+        cache = self._documentos.cache
+        caminho = cache.caminho(ticker, referencia, slug, protocolo)
         dedup = self._documentos.deduplicacao(ticker)
         gravado, canonico = dedup.processar_e_resolver(
             conteudo,
@@ -336,11 +575,29 @@ class AquisicaoDocumentos:
         if not caminho_canonico.is_file():
             return ResultadoAquisicao(falhas=1)
         # Registra a URL mesmo quando o conteúdo foi descartado por duplicidade,
-        # apontando para o arquivo canônico já existente.
+        # apontando para o arquivo canônico já existente. Assim, uma nova
+        # aquisição reutiliza o documento sem baixá-lo novamente.
         self._documentos.registrar_url(ticker, url, caminho_canonico)
         if gravado:
             return ResultadoAquisicao(novos=1)
         return ResultadoAquisicao(reutilizados=1)
+
+
+def _ajustar_falha(
+    resultado: ResultadoAquisicao, novo: ResultadoAquisicao
+) -> ResultadoAquisicao:
+    """Substitui a falha da primeira passada pelo sucesso da retentativa.
+
+    Quando a retentativa também falha, o item mantém a única falha já
+    contabilizada.
+    """
+    if novo.falhas:
+        return resultado
+    return resultado + ResultadoAquisicao(
+        novos=novo.novos,
+        reutilizados=novo.reutilizados,
+        falhas=-1,
+    )
 
 
 def _data_documento(texto: object, fallback: date) -> date:

@@ -19,11 +19,13 @@ possa solicitar a senha.
 import base64
 import json
 import logging
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
+from flowscope.application.cancellation import OperacaoCancelada
 from flowscope.application.document_preview import (
     ExtracaoTexto,
     StatusExtracao,
@@ -38,6 +40,7 @@ from flowscope.domain.noticias import (
     host_suportado,
 )
 from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
     _Prazo,
     baixar_conteudo,
     post_renovando_sessao,
@@ -63,6 +66,9 @@ def baixar_conteudo_vinculado(
     sessao: requests.Session | None = None,
     timeout: int = TIMEOUT,
     timeout_total: float | None = None,
+    cancelar: Callable[[], None] | None = None,
+    circuito: CircuitoHosts | None = None,
+    sondagem: bool = False,
 ) -> ExtracaoTexto | None:
     """Baixa e extrai o texto do documento apontado pela URL embutida.
 
@@ -71,7 +77,8 @@ def baixar_conteudo_vinculado(
     o corpo original. Um PDF protegido por senha devolve ``PROTEGIDO`` (texto
     possivelmente vazio) para a apresentação solicitar a senha. ``timeout_total``
     limita a duração de toda a resolução (rede + extração), compartilhada entre
-    as requisições e o parse do PDF baixado.
+    as requisições e o parse do PDF baixado. ``cancelar`` interrompe a operação
+    propagando :class:`OperacaoCancelada`.
     """
     url = extrair_url_vinculada(texto)
     if url is None:
@@ -81,11 +88,18 @@ def baixar_conteudo_vinculado(
         return None
     prazo = _Prazo(timeout_total)
     sessao = sessao or requests.Session()
+    opcoes: dict[str, object] = {
+        "cancelar": cancelar,
+        "circuito": circuito,
+        "sondagem": sondagem,
+    }
     try:
         if host == "fnet":
-            resultado = _baixar_fnet(sessao, url, timeout, senha, prazo)
+            resultado = _baixar_fnet(sessao, url, timeout, senha, prazo, **opcoes)
         else:
-            resultado = _baixar_cvm_rad(sessao, url, timeout, senha, prazo)
+            resultado = _baixar_cvm_rad(sessao, url, timeout, senha, prazo, **opcoes)
+    except OperacaoCancelada:
+        raise
     except requests.RequestException as exc:
         logger.warning(
             "Falha de comunicação ao baixar documento vinculado %s: %s: %s. "
@@ -114,6 +128,10 @@ def _baixar_fnet(
     timeout: int,
     senha: str | None,
     prazo: _Prazo,
+    *,
+    cancelar: Callable[[], None] | None = None,
+    circuito: CircuitoHosts | None = None,
+    sondagem: bool = False,
 ) -> ExtracaoTexto | None:
     """Resolve o documento do visualizador do FNET pelo helper resiliente.
 
@@ -128,6 +146,9 @@ def _baixar_fnet(
         validar=validar_pdf,
         seguir_iframe=True,
         transitorios_extra=frozenset({403}),
+        cancelar=cancelar,
+        circuito=circuito,
+        sondagem=sondagem,
     )
     if resposta is None:
         return None
@@ -140,6 +161,10 @@ def _baixar_cvm_rad(
     timeout: int,
     senha: str | None,
     prazo: _Prazo,
+    *,
+    cancelar: Callable[[], None] | None = None,
+    circuito: CircuitoHosts | None = None,
+    sondagem: bool = False,
 ) -> ExtracaoTexto | None:
     """Resolve o documento do visualizador da CVM RAD com renovação de sessão."""
     partes = urlparse(url)
@@ -166,6 +191,9 @@ def _baixar_cvm_rad(
         prazo=prazo,
         validar=_payload_tem_pdf,
         inspectar_pagina=_sem_captcha,
+        cancelar=cancelar,
+        circuito=circuito,
+        sondagem=sondagem,
     )
     if resp is None:
         return None

@@ -112,10 +112,20 @@ class TestIntegracaoDialogoHost:
         from flowscope.presentation.gui import app_filter_actions
 
         class _DialogFake:
-            def __init__(self, parent, *, filtro_inicial, on_apply):
+            def __init__(
+                self,
+                parent,
+                *,
+                filtro_inicial,
+                on_apply,
+                colunas_visiveis=None,
+                on_apply_colunas=None,
+            ):
                 self.parent = parent
                 self.filtro_inicial = filtro_inicial
                 self.on_apply = on_apply
+                self.colunas_visiveis = colunas_visiveis
+                self.on_apply_colunas = on_apply_colunas
 
         monkeypatch.setattr(
             app_filter_actions, "FundamentalFilterDialog", _DialogFake
@@ -132,6 +142,9 @@ class TestIntegracaoDialogoHost:
         assert dialogo.parent is host
         assert dialogo.filtro_inicial == filtro
         assert callable(dialogo.on_apply)
+        assert callable(dialogo.on_apply_colunas)
+        assert "ticker" in dialogo.colunas_visiveis
+        assert "nome" in dialogo.colunas_visiveis
 
     def test_abrir_sem_filtro_usa_filtro_vazio(self, monkeypatch):
         from flowscope.presentation.gui import app_filter_actions
@@ -139,7 +152,15 @@ class TestIntegracaoDialogoHost:
         capturado: list[FiltroFundamental] = []
 
         class _DialogFake:
-            def __init__(self, parent, *, filtro_inicial, on_apply):
+            def __init__(
+                self,
+                parent,
+                *,
+                filtro_inicial,
+                on_apply,
+                colunas_visiveis=None,
+                on_apply_colunas=None,
+            ):
                 capturado.append(filtro_inicial)
 
         monkeypatch.setattr(

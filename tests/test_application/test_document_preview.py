@@ -216,3 +216,43 @@ class TestLimiteDeRecursos:
         assert resultado.status is StatusExtracao.FALHA
         assert resultado.texto == ""
         assert resultado.paginas_com_falha == 2
+
+
+class TestIteracaoPorIndice:
+    def test_nao_copia_paginas_nem_muta_flattened_pages(self, monkeypatch):
+        class _PaginasIndexaveis:
+            def __init__(self, itens):
+                self._itens = itens
+
+            def __len__(self):
+                return len(self._itens)
+
+            def __getitem__(self, indice):
+                return self._itens[indice]
+
+        class _LeitorComFlattened:
+            is_encrypted = False
+
+            def __init__(self, _dados):
+                self.flattened_pages = ["original"]
+                self.pages = _PaginasIndexaveis(
+                    [_PaginaFake("primeira"), _PaginaFake("segunda")]
+                )
+
+        monkeypatch.setattr(pypdf, "PdfReader", _LeitorComFlattened)
+        leitor = pypdf.PdfReader(b"%PDF-1.4")
+        resultado = extrair_pdf(b"%PDF-1.4")
+        assert resultado.status is StatusExtracao.OK
+        assert resultado.texto == "primeira\nsegunda"
+        assert leitor.flattened_pages == ["original"]
+
+    def test_extrair_arquivo_usa_file_handle(self, tmp_path, monkeypatch):
+        caminho = tmp_path / "doc.pdf"
+        caminho.write_bytes(_pdf_com_texto())
+
+        def _proibido(self):
+            raise AssertionError("read_bytes não deve ser usado")
+
+        monkeypatch.setattr(Path, "read_bytes", _proibido)
+        resultado = document_preview.extrair_arquivo(caminho)
+        assert resultado.status is StatusExtracao.OK

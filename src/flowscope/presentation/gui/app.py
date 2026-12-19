@@ -8,6 +8,9 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from tkinter import messagebox
 
+from flowscope.application.fundamental.colunas import (
+    PreferenciaColunasFundamental,
+)
 from flowscope.application.fundamental.filtros import FiltroFundamental
 from flowscope.presentation.gui.app_about_actions import AboutActionsMixin
 from flowscope.presentation.gui.app_actions import ActionsMixin
@@ -311,6 +314,9 @@ class FlowScopeGUI(WatchlistTitleMixin, WiringMixin, TabActionsMixin, TabsLayout
         self._fundamental_data: dict = {}
         self._performance_data: dict = {}
         self._filtro_fundamental = FiltroFundamental()
+        self._preferencia_colunas_fundamental = (
+            PreferenciaColunasFundamental()
+        )
         self._ticker_selecionado: str | None = None
         self._loading_after_id = None
         self._flash_after_id = None

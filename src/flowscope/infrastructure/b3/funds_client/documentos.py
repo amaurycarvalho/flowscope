@@ -15,6 +15,7 @@ from flowscope.infrastructure.b3.funds_client.constants import (
     TTL_DOCUMENTOS_LISTA_DIAS,
 )
 from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
     baixar_conteudo,
     validar_html,
 )
@@ -128,7 +129,14 @@ class FundosDocumentosMixin:
             )
             return {"results": [], "page": {"totalPages": 1, "totalRecords": 0}}
 
-    def buscar_html_documento(self: "FundosDocumentosMixin", id_documento: str) -> str:
+    def buscar_html_documento(
+        self: "FundosDocumentosMixin",
+        id_documento: str,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
+    ) -> str:
         """Baixa e retorna o HTML do documento de provento informado.
 
         O HTML é cacheado pelo identificador do documento e compartilhado entre
@@ -149,6 +157,9 @@ class FundosDocumentosMixin:
                 timeout=_TIMEOUT_DOCUMENTO,
                 validar=validar_html,
                 transitorios_extra=frozenset({403}),
+                circuito=circuito,
+                cancelar=cancelar,
+                sondagem=sondagem,
             )
             if resp is None:
                 raise requests.RequestException(

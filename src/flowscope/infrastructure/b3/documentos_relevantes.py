@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from flowscope.application.cancellation import OperacaoCancelada
 from flowscope.application.deduplicacao import DeduplicacaoConteudo
 from flowscope.domain.structured import (
     DocumentoRelevante,
@@ -25,6 +26,10 @@ from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.content_hashes import (
     deduplicacao_documentos,
     raiz_cache,
+)
+from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
+    chamar_com_opcoes,
 )
 from flowscope.infrastructure.fii.fundamentus.normalizers import para_data
 from flowscope.infrastructure.url_downloads import (
@@ -241,6 +246,10 @@ class DocumentosRelevantesProvider:
         ticker: str,
         id_fnet: str | None,
         item: dict,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
     ) -> DocumentoRelevante | None:
         """Baixa e cacheia o PDF do item, ou ``None`` em falha/não-PDF/duplicata.
 
@@ -257,7 +266,14 @@ class DocumentosRelevantesProvider:
         referencia = resolver_data_referencia(item)
         slug = slug_categoria(codigo)
         caminho = self._resolver_caminho(
-            ticker, url, referencia, slug, id_documento
+            ticker,
+            url,
+            referencia,
+            slug,
+            id_documento,
+            circuito=circuito,
+            cancelar=cancelar,
+            sondagem=sondagem,
         )
         if caminho is None:
             return None
@@ -272,6 +288,10 @@ class DocumentosRelevantesProvider:
         referencia: date,
         slug: str,
         id_documento: str,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
     ) -> Path | None:
         """Resolve o arquivo do documento: registro, cache ou novo download.
 
@@ -286,7 +306,13 @@ class DocumentosRelevantesProvider:
         if self._arquivos.existe(ticker, referencia, slug, id_documento):
             self.registrar_url(ticker, url, caminho)
             return caminho
-        conteudo = self._baixar_documento(ticker, id_documento)
+        conteudo = self._baixar_documento(
+            ticker,
+            id_documento,
+            circuito=circuito,
+            cancelar=cancelar,
+            sondagem=sondagem,
+        )
         if not conteudo:
             return None
         dedup = self.deduplicacao(ticker)
@@ -306,11 +332,25 @@ class DocumentosRelevantesProvider:
         return caminho_canonico if caminho_canonico.is_file() else None
 
     def _baixar_documento(
-        self: "DocumentosRelevantesProvider", ticker: str, id_documento: str
+        self: "DocumentosRelevantesProvider",
+        ticker: str,
+        id_documento: str,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
     ) -> bytes | None:
         """Baixa o PDF do documento, tolerando falha de rede isolada."""
         try:
-            return self._client.baixar_pdf_documento(id_documento)
+            return chamar_com_opcoes(
+                self._client.baixar_pdf_documento,
+                id_documento,
+                circuito=circuito,
+                cancelar=cancelar,
+                sondagem=sondagem,
+            )  # type: ignore[return-value]
+        except OperacaoCancelada:
+            raise
         except Exception:  # falha de rede isolada por documento
             logger.warning(
                 "Falha ao baixar documento relevante %s de %s",

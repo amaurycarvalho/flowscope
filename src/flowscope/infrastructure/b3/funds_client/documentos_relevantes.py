@@ -1,6 +1,7 @@
 """Listagem de documentos relevantes (PDF) e download dos arquivos."""
 
 import logging
+from collections.abc import Callable
 from datetime import date
 
 import requests
@@ -13,6 +14,7 @@ from flowscope.infrastructure.b3.funds_client.constants import (
     TTL_DOCUMENTOS_RELEVANTES_DIAS,
 )
 from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
     baixar_conteudo,
     validar_pdf,
 )
@@ -82,7 +84,12 @@ class FundosDocumentosRelevantesMixin:
         return documentos
 
     def baixar_pdf_documento(
-        self: "FundosDocumentosRelevantesMixin", id_documento: str
+        self: "FundosDocumentosRelevantesMixin",
+        id_documento: str,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
     ) -> bytes | None:
         """Baixa o PDF do documento pelo download resiliente compartilhado.
 
@@ -99,6 +106,9 @@ class FundosDocumentosRelevantesMixin:
             timeout=_TIMEOUT_DOCUMENTO,
             validar=validar_pdf,
             transitorios_extra=frozenset({403}),
+            circuito=circuito,
+            cancelar=cancelar,
+            sondagem=sondagem,
         )
         if resposta is None:
             logger.warning("Conteúdo não-PDF no documento %s", id_documento)
