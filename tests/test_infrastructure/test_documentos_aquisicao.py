@@ -4,12 +4,14 @@ from datetime import date
 
 import pytest
 import requests
+import responses
 
 from flowscope.application.cancellation import (
     CancellationToken,
     OperacaoCancelada,
 )
 from flowscope.domain.structured import FatoRelevante
+from flowscope.infrastructure import download_resiliente
 from flowscope.infrastructure.b3.documentos_aquisicao import AquisicaoDocumentos
 from flowscope.infrastructure.b3.documentos_relevantes import (
     DocumentosRelevantesProvider,
@@ -17,6 +19,7 @@ from flowscope.infrastructure.b3.documentos_relevantes import (
 from flowscope.infrastructure.b3.informe_mensal_cache import (
     InformeMensalArquivoProvider,
 )
+from flowscope.infrastructure.cvm.pdf import CVM_PDF_PAGE_URL
 
 _REFERENCIA = date(2026, 7, 29)
 _URL_FATO = (
@@ -525,3 +528,365 @@ class TestContagemAdquiridos:
         resultado = aquisicao.adquirir("PETR3", _REFERENCIA)
         assert resultado.falhas == 1
         assert resultado.adquiridos == 0
+
+
+def _urls_fatos(*protocolos: str) -> list[FatoRelevante]:
+    return [
+        _fato(url=_URL_FATO.replace("1510187", protocolo))
+        for protocolo in protocolos
+    ]
+
+
+class TestRetentativaAcao:
+    def test_falha_no_meio_nao_interrompe_e_retenta_no_fim(self, tmp_path):
+        cliente = _ClienteFake(
+            code_cvm="9512",
+            fatos={"4": _urls_fatos("1510187", "1510188", "1510189")},
+        )
+        chamadas: list[str] = []
+
+        def _baixar(protocolo):
+            chamadas.append(protocolo)
+            if protocolo == "1510187" and chamadas.count(protocolo) == 1:
+                raise requests.ConnectionError("offline")
+            return b"%PDF-1.4"
+
+        aquisicao, documentos, _informes = _aquisicao(
+            tmp_path, cliente, _baixar
+        )
+        resultado = aquisicao.adquirir("PETR3", _REFERENCIA)
+
+        assert chamadas == [
+            "1510187",
+            "1510188",
+            "1510189",
+            "1510187",
+        ]
+        assert resultado.novos == 3
+        assert resultado.falhas == 0
+        assert (
+            documentos.cache.existe(
+                "PETR3", date(2026, 7, 17), "fato-relevante", "1510187"
+            )
+            is True
+        )
+
+    def test_falha_nas_duas_passadas_conta_uma_falha(self, tmp_path):
+        cliente = _ClienteFake(
+            code_cvm="9512", fatos={"4": _urls_fatos("1510187", "1510188")}
+        )
+        chamadas: list[str] = []
+
+        def _baixar(protocolo):
+            chamadas.append(protocolo)
+            if protocolo == "1510187":
+                return None
+            return b"%PDF-1.4"
+
+        aquisicao, documentos, _informes = _aquisicao(
+            tmp_path, cliente, _baixar
+        )
+        resultado = aquisicao.adquirir("PETR3", _REFERENCIA)
+
+        assert chamadas == [
+            "1510187",
+            "1510188",
+            "1510187",
+        ]
+        assert chamadas.count("1510187") == 2
+        assert resultado.novos == 1
+        assert resultado.falhas == 1
+        assert len(list((tmp_path / "dr").rglob("*.pdf"))) == 1
+
+
+class TestRetentativaFii:
+    def _cliente(self, *, falhar_informe: bool = False):
+        itens = [
+            {
+                "urlViewerFundosNet": "https://fnet?id=1",
+                "category": "2",
+                "referenceDate": "2026-07-01T00:00:00-03:00",
+            },
+            {
+                "urlViewerFundosNet": "https://fnet?id=2",
+                "category": "2",
+                "referenceDate": "2026-07-02T00:00:00-03:00",
+            },
+        ]
+        informes = [
+            {
+                "urlViewerFundosNet": "https://fnet?id=99",
+                "referenceDate": "2026-07-01T00:00:00-03:00",
+                "status": "1 (Ativo)",
+            }
+        ]
+        return _ClienteFake(
+            id_fnet="20294",
+            documentos_relevantes=itens,
+            informes=informes,
+        )
+
+    def test_documento_falho_sucede_na_passada_final(self, tmp_path):
+        cliente = self._cliente()
+        chamadas: list[str] = []
+
+        def _baixar(id_documento):
+            chamadas.append(id_documento)
+            if id_documento == "1" and chamadas.count(id_documento) == 1:
+                return None
+            return b"%PDF-1.4"
+
+        cliente.baixar_pdf_documento = _baixar  # type: ignore[method-assign]
+        aquisicao, documentos, informes = _aquisicao(tmp_path, cliente)
+        resultado = aquisicao.adquirir("ALZR11", _REFERENCIA)
+
+        assert chamadas == ["1", "2", "1"]
+        assert resultado.novos == 3
+        assert resultado.falhas == 0
+        assert documentos.cache.existe(
+            "ALZR11", date(2026, 7, 1), "assembleia", "1"
+        )
+        assert informes.cache.existe("ALZR11", date(2026, 7, 1), 99)
+
+    def test_informe_falho_sucede_na_passada_final(self, tmp_path):
+        cliente = self._cliente()
+        chamadas: list[str] = []
+
+        def _baixar(id_documento):
+            chamadas.append(id_documento)
+            return b"%PDF-1.4"
+
+        def _buscar(id_documento):
+            chamadas.append(id_documento)
+            if id_documento == "99" and chamadas.count(id_documento) == 1:
+                return None
+            return "<html>informe</html>"
+
+        cliente.baixar_pdf_documento = _baixar  # type: ignore[method-assign]
+        cliente.buscar_html_documento = _buscar  # type: ignore[method-assign]
+        aquisicao, _documentos, informes = _aquisicao(tmp_path, cliente)
+        resultado = aquisicao.adquirir("ALZR11", _REFERENCIA)
+
+        assert chamadas == ["1", "2", "99", "99"]
+        assert resultado.novos == 3
+        assert resultado.falhas == 0
+        assert informes.cache.existe("ALZR11", date(2026, 7, 1), 99)
+
+    def test_falha_dupla_do_documento_conta_uma_falha(self, tmp_path):
+        cliente = self._cliente()
+        chamadas: list[str] = []
+
+        def _baixar(id_documento):
+            chamadas.append(id_documento)
+            if id_documento == "1":
+                return None
+            return b"%PDF-1.4"
+
+        cliente.baixar_pdf_documento = _baixar  # type: ignore[method-assign]
+        aquisicao, _documentos, _informes = _aquisicao(tmp_path, cliente)
+        resultado = aquisicao.adquirir("ALZR11", _REFERENCIA)
+
+        assert chamadas == ["1", "2", "1"]
+        assert resultado.novos == 2
+        assert resultado.falhas == 1
+
+
+class TestCancelamentoNoDownload:
+    def test_cancelamento_durante_material_fact_propaga(self, tmp_path):
+        cliente = _ClienteFake(code_cvm="9512", fatos={"4": [_fato()]})
+        token = CancellationToken()
+
+        def _baixar(protocolo, cancelar=None, circuito=None, sondagem=False):
+            assert cancelar is not None
+            token.request()
+            cancelar()
+            raise AssertionError("não deveria continuar após cancelar")
+
+        aquisicao, documentos, _informes = _aquisicao(
+            tmp_path, cliente, _baixar
+        )
+        with pytest.raises(OperacaoCancelada):
+            aquisicao.adquirir(
+                "PETR3", _REFERENCIA, cancel_token=token
+            )
+        assert documentos.cache.listar("PETR3") == []
+
+    def test_cancelamento_durante_documento_relevante_propaga(self, tmp_path):
+        item = {
+            "urlViewerFundosNet": "https://fnet?id=1",
+            "category": "2",
+            "referenceDate": "2026-07-01T00:00:00-03:00",
+        }
+        cliente = _ClienteFake(id_fnet="20294", documentos_relevantes=[item])
+        token = CancellationToken()
+
+        def _baixar(id_documento, cancelar=None, circuito=None, sondagem=False):
+            assert cancelar is not None
+            token.request()
+            cancelar()
+            raise AssertionError("não deveria continuar após cancelar")
+
+        cliente.baixar_pdf_documento = _baixar  # type: ignore[method-assign]
+        aquisicao, _documentos, _informes = _aquisicao(tmp_path, cliente)
+        with pytest.raises(OperacaoCancelada):
+            aquisicao.adquirir(
+                "ALZR11", _REFERENCIA, cancel_token=token
+            )
+
+    def test_cancelamento_durante_informe_propaga(self, tmp_path):
+        item = {
+            "urlViewerFundosNet": "https://fnet?id=1",
+            "category": "2",
+            "referenceDate": "2026-07-01T00:00:00-03:00",
+        }
+        informes = [
+            {
+                "urlViewerFundosNet": "https://fnet?id=99",
+                "referenceDate": "2026-07-01T00:00:00-03:00",
+                "status": "1 (Ativo)",
+            }
+        ]
+        cliente = _ClienteFake(
+            id_fnet="20294",
+            documentos_relevantes=[item],
+            informes=informes,
+        )
+        token = CancellationToken()
+
+        def _buscar(id_documento, cancelar=None, circuito=None, sondagem=False):
+            assert cancelar is not None
+            token.request()
+            cancelar()
+            raise AssertionError("não deveria continuar após cancelar")
+
+        cliente.buscar_html_documento = _buscar  # type: ignore[method-assign]
+        aquisicao, _documentos, _informes = _aquisicao(tmp_path, cliente)
+        with pytest.raises(OperacaoCancelada):
+            aquisicao.adquirir(
+                "ALZR11", _REFERENCIA, cancel_token=token
+            )
+
+
+class TestCancelamentoNaRetentativa:
+    def test_cancelamento_apos_primeira_passada_nao_inicia_retentativa(
+        self, tmp_path
+    ):
+        cliente = _ClienteFake(
+            code_cvm="9512",
+            fatos={"4": _urls_fatos("1510187", "1510188")},
+        )
+        chamadas: list[str] = []
+        token = CancellationToken()
+
+        def _baixar(protocolo):
+            chamadas.append(protocolo)
+            return None
+
+        def progresso(current: int, total: int, _label: str) -> None:
+            if current == total:
+                token.request()
+
+        aquisicao, _documentos, _informes = _aquisicao(
+            tmp_path, cliente, _baixar
+        )
+        with pytest.raises(OperacaoCancelada):
+            aquisicao.adquirir(
+                "PETR3",
+                _REFERENCIA,
+                progress=progresso,
+                cancel_token=token,
+            )
+        assert chamadas == ["1510187", "1510188"]
+
+    def test_cancelamento_durante_retentativa_preserva_adquiridos(
+        self, tmp_path
+    ):
+        cliente = _ClienteFake(
+            code_cvm="9512",
+            fatos={"4": _urls_fatos("1510187", "1510188", "1510189")},
+        )
+        chamadas: list[str] = []
+        token = CancellationToken()
+
+        def _baixar(
+            protocolo, cancelar=None, circuito=None, sondagem=False
+        ):
+            chamadas.append(protocolo)
+            if protocolo == "1510189":
+                return b"%PDF-1.4"
+            if protocolo == "1510187" and sondagem:
+                return b"%PDF-1.4"
+            if protocolo == "1510188" and sondagem:
+                assert cancelar is not None
+                token.request()
+                cancelar()
+                raise AssertionError("deveria ter cancelado")
+            return None
+
+        aquisicao, documentos, _informes = _aquisicao(
+            tmp_path, cliente, _baixar
+        )
+        with pytest.raises(OperacaoCancelada):
+            aquisicao.adquirir(
+                "PETR3", _REFERENCIA, cancel_token=token
+            )
+        assert chamadas == [
+            "1510187",
+            "1510188",
+            "1510189",
+            "1510187",
+            "1510188",
+        ]
+        assert (
+            documentos.cache.existe(
+                "PETR3", date(2026, 7, 17), "fato-relevante", "1510187"
+            )
+            is True
+        )
+        assert (
+            documentos.cache.existe(
+                "PETR3", date(2026, 7, 17), "fato-relevante", "1510189"
+            )
+            is True
+        )
+        assert (
+            documentos.cache.existe(
+                "PETR3", date(2026, 7, 17), "fato-relevante", "1510188"
+            )
+            is False
+        )
+
+
+class TestSondagemNaRetentativa:
+    @responses.activate
+    def test_primeira_retentativa_sonda_e_falha_rapido_nas_seguintes(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(download_resiliente, "ESPERA", 0)
+        cliente = _ClienteFake(
+            code_cvm="9512",
+            fatos={"4": _urls_fatos("1510187", "1510188")},
+        )
+        urls = [
+            f"{CVM_PDF_PAGE_URL}?ID={protocolo}"
+            for protocolo in ("1510187", "1510188")
+        ]
+
+        def _falha(_request):
+            raise requests.ConnectionError("offline")
+
+        for url in urls:
+            for _ in range(3):
+                responses.add_callback(responses.GET, url, callback=_falha)
+
+        aquisicao, _documentos, _informes = _aquisicao(tmp_path, cliente)
+        resultado = aquisicao.adquirir("PETR3", _REFERENCIA)
+
+        # 2 falhas de conexão do primeiro documento abrem o circuito; o
+        # segundo documento falha rápido. Na passada final, o primeiro sonda
+        # (mais uma tentativa) e, ao falhar, o segundo falha rápido.
+        assert len(responses.calls) == 3
+        assert all(
+            chamada.request.url == urls[0] for chamada in responses.calls
+        )
+        assert resultado.falhas == 2

@@ -4,9 +4,11 @@ import base64
 import json
 import logging
 
+import pytest
 import requests
 import responses
 
+from flowscope.application.cancellation import OperacaoCancelada
 from flowscope.application.document_preview import ExtracaoTexto, StatusExtracao
 from flowscope.application.extracao_orcada import EXTRACAO_TIMEOUT_S
 from flowscope.infrastructure import download_resiliente
@@ -225,6 +227,13 @@ class TestBaixarConteudoVinculado:
 
     def test_sem_url_suportada_retorna_none(self):
         assert baixar_conteudo_vinculado("sem link") is None
+
+    def test_cancelamento_propaga(self):
+        def cancelar():
+            raise OperacaoCancelada()
+
+        with pytest.raises(OperacaoCancelada):
+            baixar_conteudo_vinculado(_CORPO, cancelar=cancelar)
 
 
 class TestBaixarConteudoFnet:

@@ -13,12 +13,17 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from flowscope.application.cancellation import OperacaoCancelada
 from flowscope.application.deduplicacao import DeduplicacaoConteudo
 from flowscope.infrastructure.b3.funds_client import B3FundosClient
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.content_hashes import (
     deduplicacao_documentos,
     raiz_cache,
+)
+from flowscope.infrastructure.download_resiliente import (
+    CircuitoHosts,
+    chamar_com_opcoes,
 )
 from flowscope.infrastructure.fii.fundamentus.normalizers import para_data
 
@@ -177,7 +182,13 @@ class InformeMensalArquivoProvider:
         return None
 
     def persistir(
-        self: "InformeMensalArquivoProvider", ticker: str, documento: dict
+        self: "InformeMensalArquivoProvider",
+        ticker: str,
+        documento: dict,
+        *,
+        circuito: CircuitoHosts | None = None,
+        cancelar: Callable[[], None] | None = None,
+        sondagem: bool = False,
     ) -> InformeMensalArquivo | None:
         """Grava o HTML do documento em disco, ou ``None`` em falha/sem identificador.
 
@@ -198,7 +209,15 @@ class InformeMensalArquivoProvider:
                 caminho=caminho,
             )
         try:
-            html = self._client.buscar_html_documento(str(id_documento))
+            html = chamar_com_opcoes(
+                self._client.buscar_html_documento,
+                str(id_documento),
+                circuito=circuito,
+                cancelar=cancelar,
+                sondagem=sondagem,
+            )
+        except OperacaoCancelada:
+            raise
         except Exception:  # falha de rede isolada por documento
             logger.warning(
                 "Falha ao baixar informe mensal %s de %s",
@@ -207,7 +226,7 @@ class InformeMensalArquivoProvider:
                 exc_info=True,
             )
             return None
-        if not html:
+        if not isinstance(html, str) or not html:
             return None
         caminho = self._arquivos.caminho(ticker, referencia, id_documento)
         dedup = self.deduplicacao(ticker)
