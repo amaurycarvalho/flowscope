@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/amaurycarvalho/flowscope/compare/v1.10.0...v1.11.0) (2026-12-19)
+
+
+### Features
+
+* usar B3 e CVM como fallback para ETFs e BDRs ([#9](https://github.com/amaurycarvalho/flowscope/issues/9)) ([d7416d0](https://github.com/amaurycarvalho/flowscope/commit/d7416d00682df8cecb8fda3ca61ccdd9e97f2572))
+
 ## [1.10.0](https://github.com/amaurycarvalho/flowscope/compare/v1.9.0...v1.10.0) (2026-12-18)
 
 
