@@ -137,7 +137,11 @@ class CsvMixin:
         if not filtrados:
             self._flash_status("Nenhum ticker disponível para cópia.")
             return ""
-        return montar_csv(filtrados)
+        avaliacoes = getattr(self, "_avaliacoes_fundamentais_atuais", None)
+        return montar_csv(
+            filtrados,
+            avaliacoes=avaliacoes() if callable(avaliacoes) else None,
+        )
 
     def _fallback_clipboard_text(self: "CsvMixin", csv_text: str) -> None:
         if not csv_text:

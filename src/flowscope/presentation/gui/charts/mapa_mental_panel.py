@@ -7,9 +7,16 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from flowscope.application.fundamental.mapa_mental import (
+    montar_arvore_mapa_com_avaliacao,
+)
 from flowscope.application.llm_config_port import LLMConfigPort
 from flowscope.application.mapa_mental.portas import MindMapStore
 from flowscope.domain.mapa_mental import derivar_arvore, renderizar_markdown
+from flowscope.presentation.gui.charts.mapa_mental_avaliacao import (
+    _ler_mapa,
+    ler_avaliacao,
+)
 from flowscope.presentation.gui.charts.mapa_mental_tree_view import (
     TEXTO_SEM_MAPA,
     MapaMentalTreeView,
@@ -44,9 +51,12 @@ class MapaMentalPanel:
         model_changed_callback: Callable[[str], None] | None = None,
         status_callback: Callable[[str, str], None] | None = None,
         icon_loader: Callable[[str], object] | None = None,
+        avaliacao_store: object | None = None,
+        avaliacao_provider: object | None = None,
     ) -> None:
         """Constrói toolbar, treeview e estado do mapa do ticker corrente."""
         self._store = store
+        self._avaliacao_store = avaliacao_store or avaliacao_provider
         self._update_callback = update_callback
         self._copy_callback = copy_callback
         self._llm_available = llm_available or (lambda: False)
@@ -107,25 +117,32 @@ class MapaMentalPanel:
         self.refresh_button_state()
 
     def carregar(self: MapaMentalPanel, ticker: str | None) -> None:
-        """Carrega o mapa do ticker exclusivamente do cache."""
+        """Carrega o mapa do ticker exclusivamente do cache e da avaliação."""
         self._ticker = ticker.strip().upper() if ticker else None
         self._mapa_markdown = ""
         raiz = None
         if self._ticker is not None:
-            try:
-                mapa = self._store.obter(self._ticker)
-            except Exception:
-                logger.warning(
-                    "Falha ao ler mapa mental de %s",
+            mapa = _ler_mapa(self._store, self._ticker)
+            resultado, historico = ler_avaliacao(
+                getattr(self, "_avaliacao_store", None), self._ticker
+            )
+            if resultado is not None:
+                raiz, self._mapa_markdown = montar_arvore_mapa_com_avaliacao(
+                    mapa,
+                    resultado,
+                    historico,
                     self._ticker,
-                    exc_info=True,
+                    TEXTO_SEM_MAPA if mapa is None else "",
                 )
-                mapa = None
-            if mapa is not None:
+            elif mapa is not None:
                 self._mapa_markdown = renderizar_markdown(mapa)
                 raiz = derivar_arvore(mapa)
         self._view.popular(raiz, self._ticker, TEXTO_SEM_MAPA)
         self.refresh_button_state()
+
+
+
+
 
     def update(
         self: MapaMentalPanel,

@@ -138,7 +138,7 @@ class TestDoUpdateComFiltroGlobal:
         host._do_update(painel)
 
         painel.update.assert_called_once_with(
-            {"HGLG11": {}}, filtro_ativo=True
+            {"HGLG11": {}}, filtro_ativo=True, avaliacoes={}
         )
         host._sincronizar_selecao_fundamental.assert_called_once()
 

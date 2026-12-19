@@ -82,5 +82,6 @@ def build_ticker_panel(host: object, name: str, frame: tk.Misc) -> None:
             ),
             status_callback=getattr(host, "_set_status", None),
             icon_loader=getattr(host, "_load_icon", None),
+            avaliacao_store=getattr(host, "_fundamental_rating_store", None),
         )
         host._mapa_mental_panel.frame.pack(fill=tk.BOTH, expand=True)

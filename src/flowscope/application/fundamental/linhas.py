@@ -26,6 +26,9 @@ from flowscope.application.fundamental.formatters import (
     rotulo_classificacao_short,
     rotulo_tendencia,
 )
+from flowscope.application.fundamental.recomendacoes_tabela import (
+    valores_recomendacoes,
+)
 from flowscope.domain.fii import (
     SUBTIPO_EXIBICAO_BDR,
     TIPO_EXIBICAO_FII,
@@ -62,6 +65,8 @@ _COLUNAS = (
     ("p", "P (Cotação)"),
     ("preco_tipico", "Preço Típico"),
     ("p_pt", "P / PT"),
+    ("graham", "Graham"),
+    ("buffett", "Buffett"),
     ("vp", "VP (VP/Cota)"),
     ("p_vp", "P/VP"),
     ("p_l", "P/L"),
@@ -371,7 +376,24 @@ def _risco_fechamento_ou_na(short: MetricasShort | None) -> str:
     return rotulo_classificacao_short(short.risco_fechamento if short else None)
 
 
-def _linha_analise(ticker: str, analise: AnaliseFundamental) -> tuple[str, ...]:
+
+
+
+
+
+
+
+
+
+
+
+
+def _linha_analise(
+    ticker: str,
+    analise: AnaliseFundamental,
+    graham: str = NA,
+    buffett: str = NA,
+) -> tuple[str, ...]:
     """Monta a linha de uma análise fundamentalista completa."""
     classificacao = analise.classificacao
     exibicao = analise.classificacao_exibicao
@@ -392,6 +414,8 @@ def _linha_analise(ticker: str, analise: AnaliseFundamental) -> tuple[str, ...]:
         formatar_valor(analise.cotacao),
         formatar_preco_tipico(analise.preco_tipico),
         formatar_percentual(analise.pct_preco_tipico, 2),
+        graham,
+        buffett,
         formatar_valor(analise.vp_cota),
         formatar_ratio(p_vp, 2),
         formatar_ratio(analise.p_l, 2),
@@ -422,8 +446,14 @@ def _linha_analise(ticker: str, analise: AnaliseFundamental) -> tuple[str, ...]:
     )
 
 
-def _linha_sintetica(ticker: str, dados: object) -> tuple[str, ...]:
+def _linha_sintetica(
+    ticker: str,
+    dados: object,
+    graham: str = NA,
+    buffett: str = NA,
+) -> tuple[str, ...]:
     """Monta uma linha apenas com a classificação sintática do ticker."""
+    del dados
     classificacao = classificar_ticker(ticker)
     exibicao = classificar_exibicao(discriminador=None, fallback=classificacao)
     return (
@@ -431,23 +461,39 @@ def _linha_sintetica(ticker: str, dados: object) -> tuple[str, ...]:
         NA,
         exibicao.tipo,
         exibicao.sub_tipo or NA,
-        *(NA for _ in range(len(_COLUNAS) - 4)),
+        NA,
+        NA,
+        NA,
+        graham,
+        buffett,
+        *(NA for _ in range(len(_COLUNAS) - 9)),
     )
 
 
-def montar_linhas(dados: Mapping[str, object]) -> list[tuple[str, ...]]:
+def montar_linhas(
+    dados: Mapping[str, object],
+    avaliacoes: Mapping[str, object] | object | None = None,
+) -> list[tuple[str, ...]]:
     """Transforma os dados por ticker em linhas prontas para a tabela."""
     linhas: list[tuple[str, ...]] = []
     for ticker, payload in dados.items():
+        graham, buffett = valores_recomendacoes(avaliacoes, ticker)
         if isinstance(payload, AnaliseFundamental):
-            linhas.append(_linha_analise(ticker, payload))
+            linhas.append(_linha_analise(ticker, payload, graham, buffett))
         else:
-            linhas.append(_linha_sintetica(ticker, payload))
+            linhas.append(_linha_sintetica(ticker, payload, graham, buffett))
     return linhas
 
 
-def montar_csv(dados: Mapping[str, object], delimiter: str = ";") -> str:
+def montar_csv(
+    dados: Mapping[str, object],
+    delimiter: str = ";",
+    avaliacoes: Mapping[str, object] | object | None = None,
+) -> str:
     """Monta o CSV da tabela fundamentalista, com cabeçalho e uma linha por ticker."""
     linhas = [delimiter.join(cabecalho for _coluna, cabecalho in _COLUNAS)]
-    linhas.extend(delimiter.join(linha) for linha in montar_linhas(dados))
+    linhas.extend(
+        delimiter.join(linha)
+        for linha in montar_linhas(dados, avaliacoes=avaliacoes)
+    )
     return "\n".join(linhas)

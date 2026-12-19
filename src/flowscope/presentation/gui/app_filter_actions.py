@@ -46,6 +46,27 @@ class FilterActionsMixin:
         ativos = self._tickers_ativos()
         return {ticker: dados[ticker] for ticker in ativos if ticker in dados}
 
+    def _avaliacoes_fundamentais_atuais(
+        self: "FilterActionsMixin",
+    ) -> Mapping[str, object]:
+        """Retorna avaliações persistidas dos tickers, sem recalcular regras."""
+        existentes = getattr(self, "_fundamental_avaliacoes", None)
+        if existentes is not None:
+            return existentes
+        store = getattr(self, "_fundamental_rating_store", None)
+        if store is None:
+            return {}
+        dados = getattr(self, "_fundamental_data", {}) or {}
+        resultado: dict[str, object] = {}
+        for ticker in dados:
+            try:
+                avaliacao = store.obter(ticker)
+            except Exception:
+                avaliacao = None
+            if avaliacao is not None:
+                resultado[ticker] = avaliacao
+        return resultado
+
     def _colunas_fundamentais_visiveis(
         self: "FilterActionsMixin", dados: Mapping[str, object]
     ) -> frozenset[str]:
@@ -55,16 +76,49 @@ class FilterActionsMixin:
             "_preferencia_colunas_fundamental",
             PreferenciaColunasFundamental(),
         )
-        return colunas_efetivas(preferencia, montar_linhas(dados))
+        return colunas_efetivas(
+            preferencia,
+            montar_linhas(
+                dados,
+                avaliacoes=self._avaliacoes_fundamentais_atuais(),
+            ),
+        )
 
     def _aplicar_colunas_fundamental(
         self: "FilterActionsMixin", selecionadas: frozenset[str]
     ) -> None:
         """Armazena a seleção de colunas como ajustes sobre o padrão atual."""
-        linhas = montar_linhas(self._dados_fundamental_atuais())
+        linhas = montar_linhas(
+            self._dados_fundamental_atuais(),
+            avaliacoes=self._avaliacoes_fundamentais_atuais(),
+        )
         self._preferencia_colunas_fundamental = preferencia_de_selecao(
             selecionadas, linhas
         )
+
+    def _atualizar_painel_fundamental(
+        self: "FilterActionsMixin", chart: object, tickers: list[str]
+    ) -> None:
+        """Atualiza a tabela de Fundamentos com filtro, colunas e avaliações."""
+        dados = getattr(self, "_fundamental_data", {})
+        filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
+        selecionados = {t: dados[t] for t in tickers if t in dados}
+        chart.set_visible_columns(
+            self._colunas_fundamentais_visiveis(selecionados)
+        )
+        obter_avaliacoes = getattr(
+            self, "_avaliacoes_fundamentais_atuais", None
+        )
+        avaliacoes = (
+            obter_avaliacoes() if callable(obter_avaliacoes) else None
+        )
+        chart.update(
+            selecionados,
+            filtro_ativo=not filtro.vazio,
+            avaliacoes=avaliacoes,
+        )
+        self._sincronizar_selecao_fundamental()
+
 
     def _aplicar_filtro_fundamental(
         self: "FilterActionsMixin", filtro: FiltroFundamental

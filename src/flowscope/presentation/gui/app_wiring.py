@@ -118,6 +118,7 @@ class WiringMixin:
         self._deduplicar_documentos = nucleo.deduplicar_documentos
         self._deduplicar_noticias = nucleo.deduplicar_noticias
         self._fundamental_history_store = nucleo.history_store
+        self._fundamental_rating_store = nucleo.fundamental_rating_store
         self._guidance_store = nucleo.guidance_store
 
         self._controller = FlowScopeController(
@@ -133,6 +134,8 @@ class WiringMixin:
             fundamental_acionistas_provider=nucleo.fundamental_acionistas_provider,
             fundamental_indexadores_provider=nucleo.fundamental_indexadores_provider,
             fundamental_history_store=nucleo.history_store,
+            fundamental_rating_store=nucleo.fundamental_rating_store,
+            fundamental_qualitative_provider=nucleo.fundamental_qualitative_provider,
             fundamental_resolver_fiagro=nucleo.resolver_fiagro,
             fundamental_classificador_fundo=getattr(
                 nucleo, "resolver_classificacao_fundo", None

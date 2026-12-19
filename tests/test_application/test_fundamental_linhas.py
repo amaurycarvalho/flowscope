@@ -314,36 +314,38 @@ class TestMontarLinhas:
         assert colunas[5] == NA
         assert colunas[6] == NA
         assert colunas[7] == NA
-        assert colunas[8] == "0,92x"
+        assert colunas[8] == NA
         assert colunas[9] == NA
-        assert colunas[10] == "7,9%"
-        assert colunas[11] == "10/07/2026"
-        assert colunas[12] == "0,55"
-        assert colunas[13] == "0,50"
-        assert colunas[14] == "Forte Alta"
-        assert colunas[15] == NA
-        assert colunas[16] == "Inexistente"
+        assert colunas[10] == "0,92x"
+        assert colunas[11] == NA
+        assert colunas[12] == "7,9%"
+        assert colunas[13] == "10/07/2026"
+        assert colunas[14] == "0,55"
+        assert colunas[15] == "0,50"
+        assert colunas[16] == "Forte Alta"
         assert colunas[17] == NA
         assert colunas[18] == "Inexistente"
-        assert colunas[19] == "87,3%"
-        assert colunas[20] == "85,5%"
-        assert colunas[21] == "Estável"
-        assert colunas[22] == "115,7%"
-        assert colunas[23] == "76,8%"
-        assert colunas[24] == "132,6%"
-        assert colunas[25] == "89,9%"
-        assert colunas[26] == "144.355.726"
+        assert colunas[19] == NA
+        assert colunas[20] == "Inexistente"
+        assert colunas[21] == "87,3%"
+        assert colunas[22] == "85,5%"
+        assert colunas[23] == "Estável"
+        assert colunas[24] == "115,7%"
+        assert colunas[25] == "76,8%"
+        assert colunas[26] == "132,6%"
+        assert colunas[27] == "89,9%"
+        assert colunas[28] == "144.355.726"
 
     def test_colunas_short_interest_preenchidas(self):
         colunas = montar_linhas({"HGBS11": _analise_com_short()})[0]
-        assert colunas[15] == "10,0%"
-        assert colunas[16] == "Baixo"
-        assert colunas[17] == "5,0d"
-        assert colunas[18] == "Alto"
+        assert colunas[17] == "10,0%"
+        assert colunas[18] == "Baixo"
+        assert colunas[19] == "5,0d"
+        assert colunas[20] == "Alto"
 
     def test_colunas_short_interest_vazias_classificam_inexistente(self):
         colunas = montar_linhas({"HGBS11": _analise_hgbs11()})[0]
-        assert colunas[15:19] == (NA, "Inexistente", NA, "Inexistente")
+        assert colunas[17:21] == (NA, "Inexistente", NA, "Inexistente")
 
     def test_colunas_short_posicionadas_apos_tendencia_do_dividendo(self):
         from flowscope.application.fundamental.linhas import _COLUNAS
@@ -369,8 +371,8 @@ class TestMontarLinhas:
     def test_coluna_p_l_renderiza_apos_p_vp(self):
         analise = replace(_analise_hgbs11(), p_l=Decimal("2.84"))
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert colunas[8] == "0,92x"
-        assert colunas[9] == "2,84x"
+        assert colunas[10] == "0,92x"
+        assert colunas[11] == "2,84x"
 
     def test_colunas_preco_tipico_e_p_pt_apos_cotacao(self):
         analise = replace(
@@ -389,11 +391,11 @@ class TestMontarLinhas:
         colunas = linhas[0]
         assert colunas[2] == "Papel"
         assert colunas[3] == "Preferencial"
-        assert all(coluna == NA for coluna in colunas[4:16])
-        assert colunas[16] == "Inexistente"
-        assert colunas[17] == NA
+        assert all(coluna == NA for coluna in colunas[4:18])
         assert colunas[18] == "Inexistente"
-        assert all(coluna == NA for coluna in colunas[19:])
+        assert colunas[19] == NA
+        assert colunas[20] == "Inexistente"
+        assert all(coluna == NA for coluna in colunas[21:])
 
     def test_ordem_das_linhas_preserva_ordem_da_watchlist(self):
         linhas = montar_linhas(
@@ -461,11 +463,11 @@ def _analise_bdr() -> AnaliseFundamental:
 class TestInformacoesAdicionais:
     def test_papel_com_indicadores(self):
         colunas = montar_linhas({"PETR4": _acao_com_indicadores()})[0]
-        assert colunas[32] == "LPA 1,23 | ROE 15,40% | ROIC 12,00%"
+        assert colunas[34] == "LPA 1,23 | ROE 15,40% | ROIC 12,00%"
 
     def test_fii_de_tijolo_com_imoveis_e_indexadores(self):
         colunas = montar_linhas({"HGBS11": _fii_de_tijolo()})[0]
-        assert colunas[32] == (
+        assert colunas[34] == (
             "Qtd Imóveis 16 | Cap Rate 6,50% | Vacância Média 3,20% | "
             "IPCA 22,00% | INCC 5,00%"
         )
@@ -478,10 +480,10 @@ class TestInformacoesAdicionais:
             vacancia_media=Decimal("0.032"),
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert "Qtd Imóveis" not in colunas[32]
-        assert "Cap Rate" not in colunas[32]
-        assert "Vacância Média" not in colunas[32]
-        assert colunas[32] == "IPCA 22,00% | INCC 5,00%"
+        assert "Qtd Imóveis" not in colunas[34]
+        assert "Cap Rate" not in colunas[34]
+        assert "Vacância Média" not in colunas[34]
+        assert colunas[34] == "IPCA 22,00% | INCC 5,00%"
 
     def test_fii_sem_fundamentus_omite_imoveis(self):
         analise = replace(
@@ -491,9 +493,9 @@ class TestInformacoesAdicionais:
             vacancia_media=None,
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert "Qtd Imóveis" not in colunas[32]
-        assert "Cap Rate" not in colunas[32]
-        assert "Vacância Média" not in colunas[32]
+        assert "Qtd Imóveis" not in colunas[34]
+        assert "Cap Rate" not in colunas[34]
+        assert "Vacância Média" not in colunas[34]
 
     def test_itens_ausentes_omitidos_sem_impedir_os_demais(self):
         analise = replace(
@@ -502,15 +504,15 @@ class TestInformacoesAdicionais:
             pct_preco_tipico=None,
         )
         colunas = montar_linhas({"PETR4": analise})[0]
-        assert colunas[32] == "LPA 1,23 | ROIC 12,00%"
+        assert colunas[34] == "LPA 1,23 | ROIC 12,00%"
 
     def test_coluna_sem_itens_exibe_na(self):
         colunas = montar_linhas({"PETR4": _analise_acao()})[0]
-        assert colunas[32] == NA
+        assert colunas[34] == NA
 
     def test_bdr_exibe_nivel_e_observacao_fiscal(self):
         colunas = montar_linhas({"EXXO34": _analise_bdr()})[0]
-        assert colunas[32] == (
+        assert colunas[34] == (
             "Nível I Não Patrocinado | Obs.: O valor informado já está "
             "deduzido de IR, IOF e tarifa"
         )
@@ -518,7 +520,7 @@ class TestInformacoesAdicionais:
     def test_bdr_sem_nivel_e_observacao_exibe_na(self):
         analise = replace(_analise_bdr(), bdr_nivel=None, bdr_observacao=None)
         colunas = montar_linhas({"EXXO34": analise})[0]
-        assert colunas[32] == NA
+        assert colunas[34] == NA
 
     def test_bdr_exibe_tipo_papel_e_sub_tipo_bdr(self):
         colunas = montar_linhas({"EXXO34": _analise_bdr()})[0]
@@ -537,7 +539,7 @@ class TestDadosFiscais:
             cnpj_gestor="11.222.333/0001-44",
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 12.345.678/0001-90 | "
             "Administrador BANCO GENIAL S.A. (98.765.432/0001-10) | "
             "Gestor CY.CAPITAL GESTORA (11.222.333/0001-44)"
@@ -551,7 +553,7 @@ class TestDadosFiscais:
             cnpj_gestor="11.222.333/0001-44",
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 12.345.678/0001-90 | Administrador (98.765.432/0001-10) | "
             "Gestor (11.222.333/0001-44)"
         )
@@ -563,7 +565,7 @@ class TestDadosFiscais:
             cnpj_gestor="11222333000144",
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 12.345.678/0001-90 | Gestor (11.222.333/0001-44)"
         )
 
@@ -574,7 +576,7 @@ class TestDadosFiscais:
             razao_social="PETROLEO BRASILEIRO S.A. PETROBRAS",
         )
         colunas = montar_linhas({"PETR4": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 33.000.167/0001-01 | "
             "Razão social PETROLEO BRASILEIRO S.A. PETROBRAS"
         )
@@ -587,7 +589,7 @@ class TestDadosFiscais:
             cnpj_gestor="11.222.333/0001-44",
         )
         colunas = montar_linhas({"PETR4": analise})[0]
-        assert colunas[33] == "CNPJ 33.000.167/0001-01"
+        assert colunas[35] == "CNPJ 33.000.167/0001-01"
 
     def test_item_ausente_omitido(self):
         analise = replace(
@@ -597,17 +599,17 @@ class TestDadosFiscais:
             cnpj_gestor="11.222.333/0001-44",
         )
         colunas = montar_linhas({"HGBS11": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 12.345.678/0001-90 | Gestor (11.222.333/0001-44)"
         )
 
     def test_coluna_sem_itens_exibe_na(self):
         colunas = montar_linhas({"PETR4": _analise_acao()})[0]
-        assert colunas[33] == NA
+        assert colunas[35] == NA
 
     def test_bdr_exibe_depositario_empresa_e_isin(self):
         colunas = montar_linhas({"EXXO34": _analise_bdr()})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "Depositário Banco B3 S.A. | Empresa Exxon Mobil Corporation | "
             "ISIN BREXXOBDR006"
         )
@@ -615,14 +617,14 @@ class TestDadosFiscais:
     def test_bdr_item_indisponivel_omitido(self):
         analise = replace(_analise_bdr(), isin=None)
         colunas = montar_linhas({"EXXO34": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "Depositário Banco B3 S.A. | Empresa Exxon Mobil Corporation"
         )
 
     def test_bdr_com_cnpj_mantem_identidade_dos_avisos(self):
         analise = replace(_analise_bdr(), cnpj="12.345.678/0001-90")
         colunas = montar_linhas({"EXXO34": analise})[0]
-        assert colunas[33] == (
+        assert colunas[35] == (
             "CNPJ 12.345.678/0001-90 | Depositário Banco B3 S.A. | "
             "Empresa Exxon Mobil Corporation | ISIN BREXXOBDR006"
         )
@@ -633,7 +635,7 @@ class TestMontarCsv:
         csv = montar_csv({"HGBS11": _analise_hgbs11()})
         assert csv.split("\n")[0] == (
             "Ticker;Nome;Tipo;Sub-tipo;P (Cotação);Preço Típico;P / PT;"
-            "VP (VP/Cota);P/VP;P/L;"
+            "Graham;Buffett;VP (VP/Cota);P/VP;P/L;"
             "Dividend Yield;Última data-com;Último dividendo;Dividendo anterior;"
             "Tendência do dividendo;Shorts%;Volume de Shorts;Fechamento Shorts;"
             "Risco Fechamento;FFO/Receita (12m);FFO/Receita (3m);FFO Trend;"
@@ -649,19 +651,19 @@ class TestMontarCsv:
         )
         linhas = csv.split("\n")
         assert linhas[1].startswith(
-            "HGBS11;CSHG Renda Urbana;FII;Tijolo;N/A;N/A;N/A;N/A;0,92x;N/A;"
-            "7,9%;10/07/2026;0,55;0,50;Forte Alta;N/A;Inexistente;N/A;"
-            "Inexistente;87,3%"
+            "HGBS11;CSHG Renda Urbana;FII;Tijolo;N/A;N/A;N/A;N/A;N/A;N/A;"
+            "0,92x;N/A;7,9%;10/07/2026;0,55;0,50;Forte Alta;N/A;Inexistente;"
+            "N/A;Inexistente;87,3%"
         )
         assert linhas[2].startswith("PETR4;Petrobras PN;Papel;Preferencial;")
 
     def test_csv_usa_duas_casas_decimais(self):
         csv = montar_csv({"HGBS11": _analise_hgbs11()})
         campos = csv.split("\n")[1].split(";")
-        assert campos[12] == "0,55"
-        assert campos[13] == "0,50"
-        assert campos[20] == "85,5%"
-        assert campos[26] == "144.355.726"
+        assert campos[14] == "0,55"
+        assert campos[15] == "0,50"
+        assert campos[22] == "85,5%"
+        assert campos[28] == "144.355.726"
 
     def test_csv_inclui_colunas_novas_com_os_mesmos_textos(self):
         analise = replace(
@@ -672,9 +674,9 @@ class TestMontarCsv:
         )
         linha = montar_linhas({"HGBS11": analise})[0]
         campos = montar_csv({"HGBS11": analise}).split("\n")[1].split(";")
-        assert campos[32] == linha[32]
-        assert campos[33] == linha[33]
-        assert campos[33] == (
+        assert campos[34] == linha[34]
+        assert campos[35] == linha[35]
+        assert campos[35] == (
             "CNPJ 12.345.678/0001-90 | Administrador (98.765.432/0001-10) | "
             "Gestor (11.222.333/0001-44)"
         )
@@ -762,38 +764,38 @@ class TestIntegracaoWatchlist:
 
         petr = por_ticker["PETR4"]
         assert petr[2] == "Papel"
-        assert all(coluna == NA for coluna in petr[4:16])
-        assert petr[16] == "Inexistente"
-        assert petr[17] == NA
+        assert all(coluna == NA for coluna in petr[4:18])
         assert petr[18] == "Inexistente"
-        assert all(coluna == NA for coluna in petr[19:])
+        assert petr[19] == NA
+        assert petr[20] == "Inexistente"
+        assert all(coluna == NA for coluna in petr[21:])
 
         hcri = por_ticker["HCRI11"]
         assert hcri[2] == "FII"
         assert hcri[3] == "Papel"
-        assert hcri[12] == "1,00"
-        assert hcri[15] == NA
-        assert hcri[16] == "Inexistente"
+        assert hcri[14] == "1,00"
         assert hcri[17] == NA
         assert hcri[18] == "Inexistente"
-        assert all(coluna == NA for coluna in hcri[19:])
+        assert hcri[19] == NA
+        assert hcri[20] == "Inexistente"
+        assert all(coluna == NA for coluna in hcri[21:])
 
         hgbs = por_ticker["HGBS11"]
         assert hgbs[2] == "FII"
         assert hgbs[3] == "Tijolo"
-        assert hgbs[8] == "0,92x"
-        assert hgbs[10] == "35,2%"
-        assert hgbs[11] == "10/07/2026"
-        assert hgbs[12] == "0,55"
-        assert hgbs[13] == "0,50"
-        assert hgbs[14] == "Forte Alta"
-        assert hgbs[15] == NA
-        assert hgbs[16] == "Inexistente"
+        assert hgbs[10] == "0,92x"
+        assert hgbs[12] == "35,2%"
+        assert hgbs[13] == "10/07/2026"
+        assert hgbs[14] == "0,55"
+        assert hgbs[15] == "0,50"
+        assert hgbs[16] == "Forte Alta"
         assert hgbs[17] == NA
         assert hgbs[18] == "Inexistente"
-        assert all(coluna == NA for coluna in hgbs[19:26])
-        assert hgbs[26] == "144.355.726"
-        assert hgbs[27] == "100.000"
-        assert hgbs[28] == "Muito grande"
-        assert hgbs[29] == "R$ 2,94 bi"
-        assert hgbs[30] == "Gigante"
+        assert hgbs[19] == NA
+        assert hgbs[20] == "Inexistente"
+        assert all(coluna == NA for coluna in hgbs[21:28])
+        assert hgbs[28] == "144.355.726"
+        assert hgbs[29] == "100.000"
+        assert hgbs[30] == "Muito grande"
+        assert hgbs[31] == "R$ 2,94 bi"
+        assert hgbs[32] == "Gigante"

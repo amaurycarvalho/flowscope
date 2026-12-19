@@ -13,15 +13,25 @@ from flowscope.application.fundamental_ports import (
     CAMPO_COTAS_EMITIDAS,
     CAMPO_DATA_REFERENCIA,
     CAMPO_DISCRIMINADOR,
+    CAMPO_DIVIDA_BRUTA,
+    CAMPO_DIVIDA_LIQUIDA,
+    CAMPO_DIVIDA_LIQUIDA_PATRIMONIO,
     CAMPO_DIVIDEND_YIELD,
     CAMPO_DIVIDENDO_POR_COTA,
+    CAMPO_EBIT_12M,
     CAMPO_ESPECIE,
+    CAMPO_EV_EBIT,
     CAMPO_FFO_3M,
     CAMPO_FFO_12M,
     CAMPO_FFO_TREND,
     CAMPO_FFO_YIELD,
     CAMPO_GESTAO,
+    CAMPO_LIQUIDEZ_CORRENTE,
     CAMPO_LPA,
+    CAMPO_LUCRO_LIQUIDO_12M,
+    CAMPO_MARGEM_BRUTA,
+    CAMPO_MARGEM_EBIT,
+    CAMPO_MARGEM_LIQUIDA,
     CAMPO_MAX_52_SEM,
     CAMPO_MIN_52_SEM,
     CAMPO_NOME,
@@ -40,6 +50,7 @@ from flowscope.application.fundamental_ports import (
     CAMPO_SETOR,
     CAMPO_SUBSETOR,
     CAMPO_VACANCIA_MEDIA,
+    CAMPO_VOLUME_MEDIO_2M,
     CAMPO_VP_COTA,
     CampoFundamental,
     OrigemDados,
@@ -61,6 +72,16 @@ _INDICADOR_VPA = "VPA"
 _INDICADOR_LPA = "LPA"
 _INDICADOR_ROE = "ROE"
 _INDICADOR_ROIC = "ROIC"
+_INDICADOR_MARGEM_BRUTA = "Marg. Bruta"
+_INDICADOR_MARGEM_EBIT = "Marg. EBIT"
+_INDICADOR_MARGEM_LIQUIDA = "Marg. Líquida"
+_INDICADOR_LIQUIDEZ_CORRENTE = "Liquidez Corr"
+_INDICADOR_DIV_LIQ_PATRIM = "Dív Líq / Patrim"
+_INDICADOR_EV_EBIT = "EV / EBIT"
+_BALANCO_DIVIDA_BRUTA = "Dív. Bruta"
+_BALANCO_DIVIDA_LIQUIDA = "Dív. Líquida"
+_DEMONSTRATIVO_EBIT = "EBIT"
+_DEMONSTRATIVO_LUCRO_LIQUIDO = "Lucro Líquido"
 _IMOVEL_CAP_RATE = "cap_rate"
 _IMOVEL_VACANCIA = "vacancia_media"
 _DEMONSTRATIVO_FFO = "FFO"
@@ -201,7 +222,63 @@ def campos_do_ativo(ativo: AtivoFundamental) -> dict[str, CampoFundamental]:
     _adicionar_patrimonio(ativo, campos)
     _adicionar(campos, CAMPO_QTD_IMOVEIS, ativo.imoveis.get(_IMOVEL_QTD))
     _adicionar(campos, CAMPO_DATA_REFERENCIA, ativo.data_ultima_cotacao)
+    _adicionar_campos_brutos_acao(ativo, campos, indicadores)
     return campos
+
+
+def _adicionar_campos_brutos_acao(
+    ativo: AtivoFundamental,
+    campos: dict[str, CampoFundamental],
+    indicadores: dict[str, Decimal],
+) -> None:
+    """Expõe campos adicionais já presentes no parser bruto do Fundamentus."""
+    _adicionar(
+        campos,
+        CAMPO_MARGEM_BRUTA,
+        _percentual(indicadores.get(_INDICADOR_MARGEM_BRUTA)),
+    )
+    _adicionar(
+        campos,
+        CAMPO_MARGEM_EBIT,
+        _percentual(indicadores.get(_INDICADOR_MARGEM_EBIT)),
+    )
+    _adicionar(
+        campos,
+        CAMPO_MARGEM_LIQUIDA,
+        _percentual(indicadores.get(_INDICADOR_MARGEM_LIQUIDA)),
+    )
+    _adicionar(
+        campos,
+        CAMPO_LIQUIDEZ_CORRENTE,
+        indicadores.get(_INDICADOR_LIQUIDEZ_CORRENTE),
+    )
+    _adicionar(
+        campos,
+        CAMPO_DIVIDA_LIQUIDA_PATRIMONIO,
+        indicadores.get(_INDICADOR_DIV_LIQ_PATRIM),
+    )
+    _adicionar(
+        campos, CAMPO_EV_EBIT, indicadores.get(_INDICADOR_EV_EBIT)
+    )
+    _adicionar(
+        campos, CAMPO_DIVIDA_BRUTA, ativo.balanco.get(_BALANCO_DIVIDA_BRUTA)
+    )
+    _adicionar(
+        campos,
+        CAMPO_DIVIDA_LIQUIDA,
+        ativo.balanco.get(_BALANCO_DIVIDA_LIQUIDA),
+    )
+    _adicionar(
+        campos,
+        CAMPO_EBIT_12M,
+        ativo.demonstrativos_12m.get(_DEMONSTRATIVO_EBIT),
+    )
+    _adicionar(
+        campos,
+        CAMPO_LUCRO_LIQUIDO_12M,
+        ativo.demonstrativos_12m.get(_DEMONSTRATIVO_LUCRO_LIQUIDO),
+    )
+    _adicionar(campos, CAMPO_VOLUME_MEDIO_2M, ativo.volume_medio_2m)
 
 
 def _campos_classificacao(

@@ -112,6 +112,12 @@ from flowscope.infrastructure.fii.fundamentus.dividend_provider import (
     FundamentusDividendHistoryProvider,
 )
 from flowscope.infrastructure.fii.guidance_extraction import extrair_guidance
+from flowscope.infrastructure.fundamental.qualitative_store import (
+    JsonQualitativeEvaluationStore,
+)
+from flowscope.infrastructure.fundamental.rating_store import (
+    JsonFundamentalRatingStore,
+)
 from flowscope.infrastructure.guidance_store import JsonGuidanceStore
 from flowscope.infrastructure.llm.config import llm_configurada, load_llm_config
 from flowscope.infrastructure.llm.config_adapter import InfrastructureLLMConfig
@@ -432,6 +438,8 @@ class Nucleo:
     fundamental_bdr_provider: BdrDividendProvider
     fundamental_short_interest_provider: B3ShortInterestSource
     history_store: JsonFundamentalHistoryStore
+    fundamental_rating_store: JsonFundamentalRatingStore
+    fundamental_qualitative_provider: JsonQualitativeEvaluationStore
     performance_cache: JsonPerformanceCache
     performance_snapshot_store: JsonPerformanceSnapshotStore
     performance_use_case: AnalyzePerformanceUseCase
@@ -570,6 +578,8 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
         ),
         fundamental_short_interest_provider=B3ShortInterestSource(cache=cache),
         history_store=JsonFundamentalHistoryStore(cache_dir=base),
+        fundamental_rating_store=JsonFundamentalRatingStore(cache_dir=base),
+        fundamental_qualitative_provider=JsonQualitativeEvaluationStore(base),
         performance_cache=performance_cache,
         performance_snapshot_store=performance_snapshot_store,
         performance_use_case=AnalyzePerformanceUseCase(

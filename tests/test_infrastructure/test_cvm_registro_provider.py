@@ -123,9 +123,9 @@ class TestIntegracaoEnriquecimentoEtf:
         assert resultado.patrimonio == Decimal("1234567.89")
         assert resultado.data_referencia == date(2026, 10, 31)
         colunas = montar_linhas({"HASH11": resultado})[0]
-        assert "CNPJ 41.256.573/0001-68" in colunas[33]
-        assert "Administrador ADMIN CVM" in colunas[33]
-        assert "Gestor GESTOR CVM" in colunas[33]
+        assert "CNPJ 41.256.573/0001-68" in colunas[35]
+        assert "Administrador ADMIN CVM" in colunas[35]
+        assert "Gestor GESTOR CVM" in colunas[35]
 
     def test_fonte_primaria_prevalece_sobre_cvm(self):
         primaria = _Fonte(
@@ -162,7 +162,7 @@ class TestIntegracaoEnriquecimentoEtf:
         assert resultado.cnpj is None
         colunas = montar_linhas({"HASH11": resultado})[0]
         assert colunas[1] == "N/A"
-        assert colunas[33] == "N/A"
+        assert colunas[35] == "N/A"
 
     def test_data_do_preco_prevalece_sobre_data_cvm(self):
         from flowscope.domain.fii import PrecoObservacao
