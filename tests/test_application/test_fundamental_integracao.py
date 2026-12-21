@@ -328,7 +328,7 @@ class TestMapaMentalFundamental:
         assert [no.rotulo for no in secao.nos] == ["Graham", "Buffett"]
         assert all(not no.filhos for no in secao.nos)
         texto = secao.markdown
-        assert "## Avaliação fundamentalista — Graham & Buffett" in texto
+        assert "## Análise fundamentalista" in texto
         assert "### Graham" in texto and "### Buffett" in texto
         assert "Recomendação atual" in texto
         assert "Qualidade" in texto and "Preço" in texto
@@ -383,7 +383,7 @@ class TestMapaMentalFundamental:
         assert raiz.rotulo == "TEST3"
         assert raiz.filhos[0].rotulo == SECAO_AVALIACAO_TITULO
         assert raiz.filhos[1].chave == "orientacao"
-        assert "Avaliação fundamentalista" in markdown
+        assert "Análise fundamentalista" in markdown
         vazio, texto = montar_arvore_mapa_com_avaliacao(None, None, [], "TEST3", "Gere")
         assert vazio is None and texto == ""
 
@@ -394,7 +394,7 @@ class TestMapaMentalFundamental:
         secao = construir_secao_avaliacao(resultado, [resultado], mapa)
         combinado = compor_markdown_com_secao("# Mapa Mental — TEST3", secao.markdown)
         assert "# Mapa Mental — TEST3" in combinado
-        assert "## Avaliação fundamentalista — Graham & Buffett" in combinado
+        assert "## Análise fundamentalista" in combinado
         assert combinado == compor_markdown_com_secao(
             "# Mapa Mental — TEST3", secao.markdown
         )

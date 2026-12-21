@@ -168,7 +168,7 @@ def montar_arvore_mapa_com_avaliacao(
     raiz = NoMapa(
         chave=arvore.chave,
         rotulo=arvore.rotulo,
-        filhos=(no_secao, *arvore.filhos),
+        filhos=(*arvore.filhos, no_secao),
         tags=arvore.tags,
         detalhe=compor_markdown_com_secao(mapa_markdown, secao.markdown),
     )

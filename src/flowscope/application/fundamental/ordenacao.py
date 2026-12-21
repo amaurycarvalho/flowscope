@@ -76,6 +76,15 @@ _ORDEM_RECOMENDACAO = {
     "Excelente oportunidade": 3,
 }
 
+#: Ordem crescente da confiança exibida para desempate.
+_ORDEM_CONFIANCA = {
+    "insuficiente": 0,
+    "baixa": 1,
+    "media": 2,
+    "média": 2,
+    "alta": 3,
+}
+
 #: Colunas de recomendação com grupo não ordenável ao final.
 _COLUNAS_RECOMENDACAO = frozenset({"graham", "buffett"})
 
@@ -145,12 +154,30 @@ def chave_ordenacao(
     return (0, str(valor).strip().casefold())
 
 
+def _prefixo_recomendacao(texto: str) -> str:
+    """Extrai o prefixo da recomendação antes de `` · ``."""
+    return texto.split(" · ", 1)[0].strip()
+
+
+def _rank_confianca(resto: str) -> int:
+    """Retorna a ordem da confiança exibida, com padrão baixo se ausente."""
+    texto = resto.strip().casefold()
+    if texto.startswith("confiança "):
+        rotulo = texto.split("confiança ", 1)[1].strip()
+        return _ORDEM_CONFIANCA.get(rotulo, 0)
+    return 0
+
+
 def _chave_recomendacao(valor: object) -> tuple[int, object] | None:
     """Retorna a chave semântica de recomendação, ou ``None`` se não ordenável."""
     texto = str(valor).strip()
-    if texto in _ORDEM_RECOMENDACAO:
-        return (0, _ORDEM_RECOMENDACAO[texto])
-    if texto == "Inconclusivo" or _eh_ausente(texto):
+    prefixo = _prefixo_recomendacao(texto)
+    if prefixo in _ORDEM_RECOMENDACAO:
+        resto = texto[len(prefixo):]
+        rank = _ORDEM_RECOMENDACAO[prefixo]
+        confianca = _rank_confianca(resto.lstrip(" ·"))
+        return (0, (rank, confianca))
+    if prefixo == "Inconclusivo" or _eh_ausente(texto):
         return None
     return (1, texto.casefold())
 
@@ -170,7 +197,7 @@ def _ordenar_recomendacoes(
         ticker = linha[0]
         valor = linha[indice] if indice < len(linha) else NA
         texto = str(valor).strip()
-        if texto == "Inconclusivo":
+        if _prefixo_recomendacao(texto) == "Inconclusivo":
             inconclusivos.append(ticker)
             continue
         if _eh_ausente(texto):

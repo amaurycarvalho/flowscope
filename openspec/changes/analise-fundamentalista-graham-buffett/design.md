@@ -240,7 +240,7 @@ Causa da mudança: comparar a execução atual com a anterior do mesmo ticker, e
 
 ### D11 — Integração com o Mapa Mental
 
-A seção `## Avaliação fundamentalista — Graham & Buffett` é uma projeção determinística composta na apresentação/view-model a partir do resultado versionado e do histórico, separada do `MapaMental` gerado por IA; não se cria um novo `GrupoMapa` no schema/cache do mapa. Na treeview, o ticker permanece raiz e a seção é um ramo de primeiro nível com dois filhos independentes (`Graham`, `Buffett`); cada filho é folha com detalhe em Markdown ou agrupamento de detalhes, sem transformar descrição/evidências/limitações em nós separados desnecessários. A seção aparece mesmo sem mapa de IA e sem LLM configurada; a orientação de geração do mapa coexiste com ela quando o mapa de IA não existe.
+A seção `## Análise fundamentalista` é uma projeção determinística composta na apresentação/view-model a partir do resultado versionado e do histórico, separada do `MapaMental` gerado por IA; não se cria um novo `GrupoMapa` no schema/cache do mapa. Na treeview, o ticker permanece raiz e a seção é um ramo de primeiro nível com dois filhos independentes (`Graham`, `Buffett`); cada filho é folha com detalhe em Markdown ou agrupamento de detalhes, sem transformar descrição/evidências/limitações em nós separados desnecessários. A seção aparece mesmo sem mapa de IA e sem LLM configurada; a orientação de geração do mapa coexiste com ela quando o mapa de IA não existe.
 
 Conteúdo por núcleo: descrição permanente da filosofia, recomendação atual, Qualidade/Preço (pontuação, classificação, cobertura), critérios relevantes com estados e evidências/fontes, bloqueios e riscos, critérios não aplicáveis e sem dados, limitações, interpretação da recomendação e evolução histórica (data, recomendação anterior/nova, causa). Conexões com elementos do mapa de IA só são criadas quando há relação fundamentada por evidência/fonte comum; sem mapa de IA, as conexões limitam-se às evidências da própria avaliação. A classificação epistemológica do elemento de origem é preservada (inferência/hipótese não vira fato).
 
@@ -311,6 +311,178 @@ O diagnóstico dos caches reais mostrou que o desenho inicial produzia `Inconclu
 5. **Derivações e FIIs:** valor de mercado é derivado de preço × cotas; cobertura de DY usa payout corrente `DY × P/L` quando aplicável; cobertura de distribuições de tijolo/híbrido reutiliza a margem `dividendos/FFO` existente; `haircut_vacancia` usa a vacância média reportada, gerando NAV ajustado parcial com limitação explícita (laudo/concentração continuam pendentes).
 6. **Qualitativos:** a Fase 8 disponibiliza o store `~/.cache/flowscope/fundamental-qualitative/<TICKER>.json`, ligado ao serviço de rating; avaliações sem evidência rastreável ou fora da validade são ignoradas e os critérios permanecem `SEM_DADOS`.
 7. **Lacunas mantidas:** FII de papel/FIAGRO sem crédito/LTV/inadimplência, contratos/laudos/concentração de tijolo, séries históricas anuais de ações e fundamentos de BDR continuam `SEM_DADOS`. A UI/resultado expõe a causa da inconclusão e a confiança; não há simulação.
+
+## Segunda modalidade — Graham/Buffett Simplificados (`GB_SIMPLE_V1`)
+
+Esta modalidade é independente do motor completo descrito nas seções anteriores. Ela não altera `GB_PARAMS_V2`, `GB_CRITERIA_V2`, `GB_VALUATION_V1`, o pacote `DadosAvaliacao`, o motor, o codec ou o histórico do perfil completo. O perfil completo permanece preservado e reproduzível; o perfil simplificado é uma nova modalidade com o objetivo de produzir avaliações úteis, transparentes e reproduzíveis apenas com os dados efetivamente disponíveis no pipeline atual.
+
+### S1 — Independência, coexistência e persistência
+
+```text
+                    AnaliseFundamental
+                           |
+          +----------------+----------------+
+          |                                 |
+  pacote do motor completo        adaptador GB_SIMPLE_V1
+  (DadosAvaliacao, intocado)      (pacote próprio, somente leitura)
+          |                                 |
+  motor completo                  motor simplificado
+  GB_PARAMS_V2 / GB_CRITERIA_V2   GB_SIMPLE_V1 (perfil versionado)
+          |                                 |
+  fundamental-ratings/            fundamental-ratings-simple/
+          |                                 |
+          +----------> apresentacao <-------+
+                    (perfil ativo identificado)
+```
+
+Decisões:
+
+- O motor simplificado vive em módulos próprios de domínio, aplicação e infraestrutura (por exemplo, `domain/fundamental_simplificado/`, `application/fundamental_simplificado/` e store próprio). Pode compartilhar tipos puros de finalidade geral (ex.: `Decimal`, enums de recomendação), mas não deve importar regras, catálogo ou parâmetros do motor completo para calcular.
+- O adaptador de entrada do perfil simplificado lê `AnaliseFundamental` e/ou dados normalizados sem modificar `DadosAvaliacao`, `AnaliseFundamental` ou o codec do histórico fundamental. Isso é obrigatório porque `ffo_12m` hoje é sempre `None` no pacote do motor completo; preenchê-lo nesse pacote faria o bloqueio de distribuição do motor completo mudar de resultado silenciosamente.
+- O perfil simplificado pode acessar diretamente os campos brutos de `AnaliseFundamental` necessários à sua finalidade, como `metricas.ffo_12m`, `margens.ffo_receita_12m`, `margens.dividendos_ffo_12m`, `lucro_liquido`, `dividendos_12m_por_cota`, `cap_rate` e `vacancia_media`, desde que registre fonte, data e limitação.
+- O perfil simplificado possui identificador interno versionado (`gb_simple_v1` como default). Mudança de peso, limiar, fórmula, curva, taxa exigida, janela de validade, regra de risco ou conjunto de critérios exige nova versão interna, sem sobrescrever avaliações históricas.
+- O resultado simplificado registra, no mínimo: ticker, classe/subtipo/setor, filosofia, perfil e versão, data/hora da avaliação, data de referência dos dados, preço de referência, indicadores de entrada e fontes, critérios com estado/nota/peso/fórmula, aproximações usadas, pendências essenciais, cobertura e pontuação por dimensão, confiança global, recomendação, bloqueios/riscos, limitações, justificativa e fingerprint da configuração do perfil.
+- O histórico simplificado é append-only em JSONL por ticker em diretório próprio (`~/.cache/flowscope/fundamental-ratings-simple/<TICKER>.jsonl`), com schema próprio (`GB_SIMPLE_RESULT_V1`), escrita serializada/atômica e tolerância a linha inválida. O histórico completo (`fundamental-ratings`) não é lido, alterado nem misturado com o simplificado.
+- A escolha do perfil é um parâmetro interno da aplicação em `config.json` (`fundamental_profile`), com `gb_simple_v1` como padrão e `gb_complete_v1` como alternativo interno, normalizado sem diferenciar maiúsculas/minúsculas e sem fallback automático para identificador inválido (volta ao padrão). A interface não exibe o identificador nem oferece seletor de perfil ao usuário final; os históricos permanecem separados e não são misturados na evolução.
+
+### S2 — Estados, critérios atômicos, pontuação e cobertura
+
+- Estados de critério: os mesmos conceitos do projeto — `AVALIADO`, `REPROVADO`, `NAO_APLICAVEL`, `SEM_DADOS`, `DESATUALIZADO` e `CONFLITANTE`. `NAO_APLICAVEL` exige justificativa e sai do denominador; `REPROVADO` entra com a nota definida pela regra (0 quando o valor é inválido para o critério); `SEM_DADOS`/`DESATUALIZADO`/`CONFLITANTE` não pontuam e reduzem a cobertura.
+- Dado ausente nunca vira zero. Dado presente, porém inválido para um critério que exige valor positivo (P/L, P/VP, LPA, VPA, NAV ajustado etc.), é `REPROVADO` com nota 0, distinto de ausência. Dado desatualizado preserva a referência e é tratado por limitação/cobertura, conforme S4.
+- Cada bloco de peso da orientação é decomposto em critérios atômicos com pesos explícitos. Assim, a ausência de um subindicador reduz a cobertura em vez de desaparecer dentro de uma média interna de bloco.
+- Fórmula da dimensão: `Score = Σ(nota_i × peso_i) / Σ(peso_i)` somente sobre critérios avaliados/reprovados aplicáveis. A pontuação não é emitida se a cobertura da dimensão for `< 40%` ou se houver menos de 2 critérios atômicos avaliados/reprovados.
+- Cobertura: `peso dos critérios avaliados/reprovados / peso total dos critérios aplicáveis`, incluindo no denominador os critérios aplicáveis não avaliados; `NAO_APLICAVEL` fica fora. Apresentada em percentual, sem arredondamento intermediário no cálculo.
+- Escore por interpolação linear em `[0,100]`, com `Decimal`, sem arredondamento intermediário e sem relógio/rede/aleatoriedade no domínio. A data de avaliação é entrada explícita para avaliar atualidade.
+
+### S3 — Ações e BDRs
+
+#### Graham Simplificado — ações não financeiras
+
+**Qualidade (pesos 100; critérios atômicos):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_g_liquidez_corrente` | Liquidez corrente | 17,5 | `liquidez_corrente`: `(0,5→0; 1→50; 1,5→75; 2→100)`; banco/seguradora `NAO_APLICAVEL` |
+| `gbs_g_endividamento` | Endividamento | 17,5 | Preferir `div_liquida_pl`; fallback `div_bruta_pl` registra limitação: `(0→100; 0,3→100; 0,5→80; 1→40; 1,5→0)` |
+| `gbs_g_roe` | ROE | 12 | `roe`: `(-1→0; 0→0; 0,08→40; 0,12→75; 0,15→100)` |
+| `gbs_g_roic` | ROIC | 12 | `roic`: `(-1→0; 0→0; 0,08→40; 0,12→100)` |
+| `gbs_g_margem_operacional` | Margem operacional | 6 | `margem_operacional`: `(-1→0; 0→0; 0,05→40; 0,10→70; 0,15→100)` |
+| `gbs_g_margem_liquida` | Margem líquida | 5 | `margem_liquida`: `(-1→0; 0→0; 0,03→40; 0,06→70; 0,10→100)` |
+| `gbs_g_valor_mercado` | Valor de mercado | 7,5 | valor de mercado derivado (preço × cotas, com limitação): `(0 e 50 mi→0; 300 mi→60; 1 bi→100)` |
+| `gbs_g_volume_medio` | Volume médio | 7,5 | `volume_medio`: `(0 e 100 mil→0; 1 mi→60; 5 mi→100)` |
+| `gbs_g_condicao_ebit` | EBIT corrente positivo | 7,5 | EBIT > 0 → 100; EBIT `<= 0` → 0 (REPROVADO); apenas aproximação de resiliência corrente |
+| `gbs_g_condicao_lucro` | Lucro corrente positivo | 7,5 | lucro líquido > 0 → 100; `<= 0` → 0 (REPROVADO); apenas aproximação de resiliência corrente |
+
+**Preço (pesos 100):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_g_margem_graham` | Margem de segurança Graham | 45 | `sqrt(22,5 × LPA × VPA)`; margem `(-1→0; 0→0; 0,15→50; 0,30→100)`; LPA ou VPA `<= 0` → REPROVADO 0; ausência de um deles → `SEM_DADOS` |
+| `gbs_g_pl` | P/L | 25 | `(0→100; 15→100; 20→50; 30→0)`; P/L `<= 0` → REPROVADO 0 |
+| `gbs_g_pvp` | P/VP | 20 | `(0→100; 1→100; 1,5→75; 3→0)`; P/VP `<= 0` ou patrimônio/VPA `<= 0` → REPROVADO 0; registrar cautela para negócios dependentes de intangíveis |
+| `gbs_g_dy_coberto` | Dividend Yield com cobertura | 10 | DY > 0 com cobertura demonstrável por lucro corrente: lucro líquido > 0 e `dividendos_12m <= lucro_liquido`; DY `(0→0; 0,03→60; 0,06→100)`. Sem lucro positivo, sem dividendos ou sem condição de cobertura → `SEM_DADOS`; dividendos acima do lucro corrente → REPROVADO 0 com limitação de cobertura. O payout `DY × P/L` é apenas sanity/limitação, não prova de sustentabilidade |
+
+#### Buffett Simplificado — ações não financeiras
+
+**Qualidade (pesos 100):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_b_roe` | ROE | 25 | `roe`: `(-1→0; 0→0; 0,08→40; 0,12→75; 0,15→100)` |
+| `gbs_b_roic` | ROIC | 30 | Referência simplificada de 12% (não comprova retorno acima do custo de capital): `(-1→0; 0→0; 0,08→40; 0,12→100)`; registrar limitação obrigatória |
+| `gbs_b_margem_operacional` | Margem operacional | 20 | `margem_operacional`: `(-1→0; 0→0; 0,05→40; 0,10→70; 0,15→100)` |
+| `gbs_b_endividamento` | Endividamento | 15 | `div_liquida_pl` com fallback `div_bruta_pl` registrado; pontos de endividamento de S3; banco/seguradora `NAO_APLICAVEL` |
+| `gbs_b_condicao_operacional` | Condição operacional corrente | 10 | Três critérios atômicos com subpesos: EBIT > 0 (4), lucro líquido > 0 (3), receita > 0 (3), cada um 100 ou 0 (REPROVADO quando não positivo) |
+
+**Preço (pesos 100):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_b_valor_estimado` | Desconto sobre `LPA / 0,12` | 70 | `valor_estimado = LPA / taxa_exigida`, com `taxa_exigida = 0,12` configurável no perfil e registrada no resultado; margem `(-1→0; 0→0; 0,15→50; 0,30→100)`. LPA `<= 0` → REPROVADO 0; ausência de LPA/preço → `SEM_DADOS`; identificar como proxy de capitalização de lucro, não DCF nem valor intrínseco completo, e registrar risco de LPA corrente não recorrente/atípico |
+| `gbs_b_pl` | P/L | 20 | Mesmos pontos e regra de invalidade de S3 |
+| `gbs_b_pvp` | P/VP | 10 | Mesmos pontos e regra de invalidade de S3 |
+
+Moat, gestão, compreensibilidade, conversão de caixa, crescimento histórico, previsibilidade e histórico de estabilidade não recebem nota artificial: ficam fora da pontuação e geram limitação de confiança.
+
+#### BDRs e instituições financeiras
+
+- **BDR:** resultado `Inconclusivo` em `GB_SIMPLE_V1`, sem pontuação de qualidade baseada em indicadores locais, com justificativa explícita de ausência de fundamentos da empresa subjacente. Liquidez, cotação, dividendos e P/L derivado do BDR não substituem fundamentos da emissora. A pendência é essencial e impede recomendação positiva.
+- **Bancos e seguradoras:** resultado `Inconclusivo` em `GB_SIMPLE_V1` enquanto não houver indicadores setoriais/regulatórios suficientes (capital regulatório, qualidade da carteira de crédito, provisões, solvência, reservas técnicas etc.). Liquidez corrente, dívida/EBITDA industrial e fluxo de caixa livre tradicional são registrados como `NAO_APLICAVEL`; os indicadores remanescentes podem ser exibidos como informação, mas não produzem recomendação conclusiva. Modelo setorial específico futuro exigirá outra versão de perfil.
+
+### S4 — FII de tijolo
+
+O FII de tijolo é avaliado parcialmente com o mesmo scorecard simplificado para Graham e Buffett, mantendo matrizes e limiares próprios por filosofia.
+
+**Qualidade (pesos 100; ambos os perfis de filosofia):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_ft_vacancia` | Vacância | 30 | `vacancia`: `(0→100; 0,05→70; 0,15→30; 0,30→0)`; ausência → `SEM_DADOS` |
+| `gbs_ft_cobertura_ffo` | Cobertura das distribuições pelo FFO | 30 | Usar FFO 12m bruto e distribuições 12m do adaptador próprio. FFO ausente ou distribuições ausentes → `SEM_DADOS`; FFO `<= 0` e distribuições `> 0` ou `distribuições/FFO > 1` → REPROVADO 0 + risco grave confirmado (Evitar); FFO `<= 0` sem distribuição → REPROVADO 0; cobertura válida em `[0,1]`: `(0→100; 0,8→100; 1→50; 1,5→0)`; inconsistência/invalidado → `SEM_DADOS`/`CONFLITANTE` com limitação. DY alto não é qualidade sem essa cobertura |
+| `gbs_ft_porte` | Porte | 7,5 | valor de mercado derivado: `(0 e 50 mi→0; 300 mi→60; 1 bi→100)` |
+| `gbs_ft_liquidez` | Liquidez | 7,5 | volume médio: `(0 e 100 mil→0; 1 mi→60; 5 mi→100)` |
+| `gbs_ft_cap_rate` | Cap rate | 7,5 | `cap_rate`: `(0→0; 0,04→30; 0,06→60; 0,08→85; 0,10→100)`, limitado a 100; registrar que cap rate alto pode refletir risco e não é avaliação do imóvel |
+| `gbs_ft_geracao_operacional` | Geração operacional | 7,5 | Margem FFO/receita 12m (`margens.ffo_receita_12m`): `(-1→0; 0→0; 0,5→50; 0,75→80; 1,0→100)`; ausente → `SEM_DADOS` |
+| `gbs_ft_qtd_imoveis` | Quantidade de imóveis | 10 | `qtd_imoveis`: `(0→0; 1→25; 3→50; 5→75; 10→100)`, limitado a 100; aproximação de escala/diversificação, não análise de concentração |
+
+**Preço (pesos 100; ambos os perfis de filosofia):**
+
+| ID | Critério | Peso | Insumo e nota inicial |
+| --- | --- | ---: | --- |
+| `gbs_ft_nav_desconto` | Desconto sobre NAV ajustado parcial | 40 | `(NAV ajustado parcial − preço) / NAV ajustado parcial`, margem `(-1→0; 0→0; 0,15→50; 0,30→100)`; NAV ajustado ausente ou insuficiente → `SEM_DADOS`; NAV presente `<= 0` → REPROVADO 0. Identificar como NAV ajustado parcial (na prática, haircut de vacância), não valor justo completo dos imóveis |
+| `gbs_ft_p_ffo` | P/FFO | 35 | `(0→100; 8→100; 12→60; 20→0)`; P/FFO `<= 0` → REPROVADO 0 |
+| `gbs_ft_pvp` | P/VP | 15 | `(0→100; 1→100; 1,5→75; 3→0)`; inválido → REPROVADO 0 |
+| `gbs_ft_dy_coberto` | Dividend Yield com cobertura | 10 | DY `(0→0; 0,03→60; 0,06→100)` somente com cobertura de FFO válida `<= 1`; sem DY ou sem cobertura válida → `SEM_DADOS`; cobertura `> 1`/FFO não positivo com distribuição → REPROVADO 0 + risco grave |
+
+**Limitações obrigatórias do FII de tijolo:** registrar sempre a ausência de qualidade/localização dos imóveis, laudos, concentração por imóvel/locatário/região/setor, duração e qualidade dos contratos, garantias/riscos contratuais, governança/gestão, bem como a natureza parcial do NAV e as aproximações de cap rate e quantidade de imóveis. Essas limitações geram teto de confiança `MEDIA` e impedem `Excelente oportunidade`; uma pontuação favorável não confirma qualidade dos imóveis nem segurança dos rendimentos.
+
+### S5 — Demais classes e regra de bloqueio por risco essencial
+
+| Classe/subtipo | Resultado em `GB_SIMPLE_V1` | Pendência/justificativa |
+| --- | --- | --- |
+| Ação não financeira | Avaliação simplificada | Limitações históricas, qualitativas e proxies explícitas |
+| BDR | `Inconclusivo`, sem pontuação de qualidade | Fundamentos da empresa subjacente ausentes |
+| Banco/seguradora | `Inconclusivo`, sem pontuação conclusiva | Indicadores regulatórios/setoriais essenciais ausentes |
+| FII de tijolo | Avaliação parcial | Limitações imobiliárias/contratuais obrigatórias; teto `MEDIA` |
+| FII de papel | `Inconclusivo` | Crédito, garantias, LTV, inadimplência, concentração e renegociação essenciais ausentes; P/VP, P/FFO e DY não substituem |
+| FII híbrido | `Inconclusivo` sem composição ponderada conhecida | Não tratar como papel ou tijolo sem composição |
+| FIAGRO | `Inconclusivo` | Composição e riscos dos ativos subjacentes ausentes |
+| FIINFRA | `Inconclusivo` | Concessões/contratos, regulação, geração de caixa e alavancagem específicos ausentes |
+| ETF | `Inconclusivo` em Graham/Buffett | Sem look-through não há fundamentos dos ativos subjacentes; custos/liquidez/tracking, se avaliados, são análise do veículo separada |
+| Desconhecido | `Inconclusivo` | Sem critérios aplicáveis |
+
+Risco essencial é uma pendência de resultado, não um critério pontuável nem aprovação implícita. Ele é registrado com identificador, descrição, efeito e limitação; nunca recebe nota 0 nem nota positiva. Nas classes com risco essencial totalmente ausente (tabela acima), a pendência impede conclusão e mantém `Inconclusivo`. Em FII de tijolo, a pendência é obrigatória, limita a confiança e bloqueia `Excelente oportunidade`, mas não impede a avaliação parcial.
+
+### S6 — Confiança, limitações, recomendação e precedência
+
+- `Confiança base` pela pior cobertura entre Qualidade e Preço: `>= 80%` ALTA; `60–79%` MEDIA; `40–59%` BAIXA; `< 40%` INSUFICIENTE. Sem dimensão conclusiva, INSUFICIENTE/`Inconclusivo`.
+- A confiança final é a mais restritiva entre a base e os tetos de limitação (ordem `INSUFICIENTE < BAIXA < MEDIA < ALTA`), sem descontos numéricos arbitrários:
+  - proxy/indicador derivado material (LPA/0,12, cobertura de DY por lucro corrente, condição corrente como proxy de resiliência, cap rate/quantidade de imóveis, NAV parcial), ausência de histórico/qualitativo e dependência de poucos indicadores → teto `MEDIA`;
+  - pendência essencial de FII de tijolo → teto `MEDIA` e bloqueio de `Excelente oportunidade`;
+  - dado desatualizado, data de referência ausente ou fora da janela `validade_dias = 365` do perfil (referenciada à data explícita de avaliação) → teto `BAIXA` e limitação;
+  - pendência essencial que impeça a classe → `Inconclusivo`, sem confiança conclusiva.
+- Recomendação:
+  1. risco grave confirmado nos indicadores disponíveis → `Evitar` (patrimônio/NAV contábil `<= 0`; em ação não financeira, dívida líquida/PL `> 1,5` ou dívida líquida/EBITDA `> 4,0`; em FII de tijolo, distribuição sem cobertura por FFO conforme S4);
+  2. classe com risco essencial impeditivo, dimensão ausente/não conclusiva ou confiança `INSUFICIENTE` → `Inconclusivo`;
+  3. confiança global `BAIXA` quando a matriz produziria recomendação positiva → `Inconclusivo` com motivo de evidência insuficiente para recomendação positiva (Baixa permite `Evitar` ou `Aguardar preço`);
+  4. caso contrário, matriz própria do perfil, com os mesmos limiares iniciais do motor (`Graham`: qualidade mínima 60, preço mínimo 75, preço excepcional 90; `Buffett`: qualidade mínima 75, preço mínimo 75; `Excelente` com Qualidade `>= 90` e Preço `>= 90`), armazenados em configuração própria.
+- `Excelente oportunidade` exige adicionalmente confiança global `ALTA` e ausência de pendência essencial. `Oportunidade` exige confiança global no mínimo `MEDIA`. A matriz é aplicada somente após as regras acima e nunca sobrepõe bloqueio grave.
+- `Inconclusivo` não é reprovação; `Evitar` não é falta de dado; `Aguardar preço` não é recomendação de compra.
+
+### S7 — Apresentação, tabela e Mapa Mental
+
+- Colunas `Graham` e `Buffett`: exibem o resultado do perfil configurado internamente como texto único: para recomendação conclusiva, `{Recomendação} · confiança {alta|média|baixa}`; para `Inconclusivo` por cobertura/evidência insuficiente, `Inconclusivo · dados insuficientes`; por risco essencial/setor/BDR, `Inconclusivo · dados essenciais ausentes`; para ausência de avaliação, `N/A`.
+- O detalhamento exibe: data/hora e data de referência, indicadores de entrada, notas, pesos, critérios avaliados, indisponíveis, não aplicáveis e reprovados, pontuação e cobertura de cada dimensão, confiança global, aproximações usadas, pendências essenciais, riscos/bloqueios, limitações, justificativa e recomendação final, sem exibir identificador ou seletor de perfil e sem recalcular nem misturar históricos.
+- Ordenação: extrai o prefixo da recomendação (antes de ` · `), aplica a ordem semântica existente; em empates de recomendação, desempata por confiança (`INSUFICIENTE < BAIXA < MEDIA < ALTA` na ordem crescente), preservando ordem relativa em empates totais. `Inconclusivo` e `N/A` continuam ao final em ambas as direções, nesta ordem.
+- Filtro: compara o texto completo exibido (recomendação + confiança/motivo), inclusive igualdade e `Contém Texto`; `N/A` continua comparável textualmente.
+- Visibilidade: mantém a regra geral de ocultação automática apenas quando todas as células exibidas forem `N/A`; `Inconclusivo · ...` não é `N/A`.
+- Mapa Mental: a seção `## Análise fundamentalista` exibe recomendação com confiança, cobertura, aproximações, pendências essenciais, limitações e evolução histórica do perfil configurado, sem exibir identificador/seletor de perfil. O histórico de cada perfil não é misturado na mesma linha de evolução. O cache/schema do mapa de IA permanece intocado.
+- Garantia operacional do Mapa Mental: o provedor de avaliações do perfil configurado deve estar disponível antes da construção do painel (ou ser resolvido sob demanda pelo composition root durante a construção da aba), para que a seção apareça já na primeira carga do ticker quando houver avaliação persistida. Quando novas avaliações são persistidas, o painel deve recarregar o ticker atual sem exigir troca de ticker ou recriação da aba. Na treeview com mapa de IA, o nó `Análise fundamentalista` (folhas `Graham` e `Buffett`) deve ser inserido após o nó `Análise SWOT`.
+- A orientação da sub-aba Fundamentos explica a independência das filosofias, o significado de confiança/cobertura/Inconclusivo/N/A e as aproximações/limitações, sem exibir nome ou seletor de perfil; a parametrização fica restrita a `config.json`.
+
+### S8 — Testes obrigatórios da modalidade simplificada
+
+Além dos testes já existentes do motor completo, a implementação deve cobrir: todos os indicadores disponíveis; indicadores parcialmente ausentes; ausência de indicadores essenciais; indicadores inválidos/desatualizados; LPA/VPA negativos ou nulos; P/L negativo; DY elevado sem cobertura demonstrável; cobertura abaixo dos limites de confiança; bons fundamentos com preço caro; fundamentos ruins com preço aparentemente barato; FII de tijolo com vacância elevada; FII de tijolo com FFO insuficiente/negativo para cobrir distribuições; FII de papel sem crédito; BDR sem fundamentos da subjacente; instituições financeiras sem indicadores setoriais. Deve verificar ainda: dado ausente nunca vira nota zero; renormalização não eleva confiança; `NAO_APLICAVEL` não reduz cobertura; risco essencial ausente impede recomendações positivas indevidas; `Excelente` não surge de poucos indicadores; Graham e Buffett divergem quando aplicável; resultados históricos permanecem reproduzíveis; o motor principal continua com resultados/histórico intactos; o painel do Mapa Mental construído antes do controller/avaliações recebe o provedor do perfil configurado; e novas avaliações persistidas atualizam a seção do ticker atual sem exigir troca de ticker (caso de regressão `AGRO3`).
 
 ## Plano incremental de implementação
 

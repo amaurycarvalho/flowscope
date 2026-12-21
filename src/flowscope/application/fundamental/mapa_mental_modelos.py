@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from flowscope.domain.mapa_mental import Classificacao, NoMapa
 
-SECAO_AVALIACAO_TITULO = "Avaliação fundamentalista — Graham & Buffett"
+SECAO_AVALIACAO_TITULO = "Análise fundamentalista"
 
 @dataclass(frozen=True)
 class ConexaoAvaliacao:

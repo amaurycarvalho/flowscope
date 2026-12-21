@@ -314,6 +314,14 @@ class ActionsMixin(
     ) -> None:
         """Armazena as avaliações Graham/Buffett já persistidas."""
         self._fundamental_avaliacoes = dict(avaliacoes or {})
+        self._recarregar_mapa_apos_avaliacoes()
+
+    def set_fundamental_avaliacoes_simplificadas(
+        self: "ActionsMixin", avaliacoes: dict
+    ) -> None:
+        """Armazena as avaliações do perfil simplificado já persistidas."""
+        self._fundamental_avaliacoes_simplificadas = dict(avaliacoes or {})
+        self._recarregar_mapa_apos_avaliacoes()
 
     def set_performance_data(self: "ActionsMixin", dados: dict) -> None:
         """Armazena os resultados de performance por benchmark."""

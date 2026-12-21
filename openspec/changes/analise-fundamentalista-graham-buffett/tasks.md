@@ -58,7 +58,7 @@
 
 ## 6. Integração com o Mapa Mental
 
-- [x] 6.1 Implementar o view-model/projeção determinística da seção `Avaliação fundamentalista — Graham & Buffett` a partir do resultado e histórico, sem alterar `MapaMental` nem o cache JSON de IA; verificar que o arquivo de mapa de IA permanece idêntico.
+- [x] 6.1 Implementar o view-model/projeção determinística da seção `Análise fundamentalista` a partir do resultado e histórico, sem alterar `MapaMental` nem o cache JSON de IA; verificar que o arquivo de mapa de IA permanece idêntico.
 - [x] 6.2 Renderizar na treeview a seção de primeiro nível com os núcleos independentes `Graham` e `Buffett`, incluindo recomendação, dimensões, critérios, evidências/fontes, bloqueios, cobertura, dados ausentes, limitações, interpretação e evolução; verificar painel de detalhes de cada núcleo.
 - [x] 6.3 Implementar a coexistência com o estado vazio de IA (seção visível sem mapa/LLM; orientação de geração preservada) e o comportamento sem mapa e sem avaliação; verificar cenários de empty state.
 - [x] 6.4 Implementar conexões por evidência/fonte com elementos do mapa de IA quando existentes, preservando classificação epistemológica e registrando contradições; verificar conexão, ausência de mapa e hipótese não convertida em fato.
@@ -87,6 +87,28 @@
 - [x] 8.8 Disponibilizar store JSON de avaliações qualitativas rastreáveis e ligá-lo ao serviço de rating; verificar validação, validade e aplicação de rubrica.
 - [ ] 8.9 (Fonte externa) Integrar séries históricas anuais de ações via CVM DFP/ITR/DFC; enquanto ausentes, manter proxies e limitações explícitas.
 - [ ] 8.10 (Fonte externa) Integrar dados de crédito/garantias/LTV/inadimplência de FIIs de papel, contratos/laudos/concentração de tijolo, composição de FIAGRO e fundamentos subjacentes de BDR; enquanto ausentes, manter `SEM_DADOS`/`Inconclusivo`.
+
+## 9. Graham/Buffett Simplificados — GB_SIMPLE_V1
+
+- [x] 9.1 Criar o perfil `GB_SIMPLE_V1` em módulos próprios de domínio, com configuração versionada (critérios atômicos, pesos, curvas, limiares, taxa exigida `0,12`, janela `validade_dias=365`), estados, pontuação, cobertura de 40% com mínimo de 2 critérios, confiança em quatro faixas com tetos determinísticos, riscos essenciais e precedência de recomendação; verificar com testes unitários de limites, arredondamento e determinismo.
+- [x] 9.2 Criar adaptador de entrada próprio do perfil simplificado a partir de `AnaliseFundamental`/dados normalizados, sem modificar `DadosAvaliacao`, o pacote, o codec ou o motor completo; verificar que `ffo_12m`, `margens.ffo_receita_12m`, `cap_rate`, `vacancia_media`, `lucro_liquido` e dividendos entram apenas no pacote simplificado e que resultados completos permanecem idênticos.
+- [x] 9.3 Criar modelo de resultado, codec e store append-only próprios (`~/.cache/flowscope/fundamental-ratings-simple/<TICKER>.jsonl`, schema versionado) com perfil/versão, entradas, pesos, aproximações, pendências essenciais, cobertura, confiança, recomendação, fingerprint da configuração e tolerância a linha inválida; verificar round-trip, reprodutibilidade e preservação de histórico.
+- [x] 9.4 Implementar Graham e Buffett Simplificados para ações não financeiras com os critérios atômicos e pesos aprovados, Graham Number, regra de DY coberto, proxy `LPA / 0,12`, condição operacional corrente, referência de ROIC em 12% e riscos graves; verificar todos os pontos de corte, invalidades e cenários de fundamento/preço divergentes.
+- [x] 9.5 Implementar BDR e instituições financeiras com resultado `Inconclusivo` e justificativa explícita, critérios inadequados como `NAO_APLICAVEL` e sem pontuação de qualidade local/setorial; verificar que BDR não usa P/L derivado nem liquidez local como qualidade e que banco/seguradora não recebem conclusão industrial.
+- [x] 9.6 Implementar FII de tijolo com scorecard único para as duas filosofias e matrizes próprias, incluindo vacância, cobertura por FFO bruto (ausente, negativo ou inconsistente), porte/liquidez, cap rate, geração operacional, quantidade de imóveis, NAV ajustado parcial e DY coberto; verificar vacância alta, FFO insuficiente/negativo, NAV inválido/ausente e limitações imobiliárias obrigatórias.
+- [x] 9.7 Implementar o tratamento `Inconclusivo` de FII de papel, FII híbrido sem composição, FIAGRO, FIINFRA, ETF e classe desconhecida, com pendências essenciais explícitas e sem reutilização indevida de critérios de ações/tijolo; verificar cada classe e a separação da eventual análise de veículo de ETF.
+- [x] 9.8 Integrar o perfil simplificado como padrão das colunas `Graham` e `Buffett`, formatando `Recomendação · confiança <nível>` e `Inconclusivo · dados insuficientes`/`dados essenciais ausentes`/`N/A`, atualizando ordenação com desempate por confiança, filtro pelo texto completo, visibilidade, orientação e detalhamento com seletor/consulta ao perfil completo; atualizar testes de tabela, filtro, ordenação e CSV.
+- [x] 9.9 Integrar o perfil simplificado à seção determinística do Mapa Mental, exibindo perfil/versão, confiança/motivo curto, cobertura, aproximações, pendências essenciais, limitações, data de referência e evolução histórica por perfil sem misturar históricos nem alterar o cache de IA; atualizar testes de mapa mental.
+- [x] 9.10 Implementar e executar os testes obrigatórios da modalidade simplificada: indicadores completos/parciais/ausentes/desatualizados/inválidos, LPA/VPA nulos ou negativos, P/L negativo, DY alto sem cobertura, faixas de confiança, renormalização sem elevação artificiosa, `NAO_APLICAVEL` fora da cobertura, bons fundamentos/preço caro, fundamentos ruins/preço barato, FII de tijolo com vacância/FFO insuficiente, FII de papel sem crédito, BDR sem subjacente, instituições financeiras sem indicadores setoriais, independência Graham/Buffett e reprodutibilidade histórica.
+- [x] 9.11 Atualizar a documentação `docs/misc/graham-buffett.md`, `docs/misc/indicators.md`, `docs/misc/datasources.md` e `docs/misc/panels.md` com o perfil `GB_SIMPLE_V1`, pesos, curvas, confiança, aproximações, limitações, apresentação e coexistência com o motor completo.
+- [x] 9.12 Verificar ativos reais do universo disponível para documentos de aceite, registrando casos de `Inconclusivo` e lacunas remanescentes sem simular dados; executar `make lint`, `make complexity` e os testes novos/impactados da modalidade simplificada.
+
+## 10. Correção de integração da seção no Mapa Mental
+
+- [x] 10.1 Garantir que o provedor de avaliações do perfil configurado esteja disponível antes da construção do painel do Mapa Mental (ou seja resolvido sob demanda na construção da aba), para que a seção apareça já na primeira carga do ticker com avaliação persistida; verificar com caso de regressão equivalente a `AGRO3` sem troca de ticker.
+- [x] 10.2 Recarregar/atualizar a seção do Mapa Mental do ticker atualmente exibido quando novas avaliações fundamentalistas forem persistidas, sem exigir troca de ticker nem recriação da aba; verificar com teste headless de wiring.
+- [x] 10.3 Atualizar documentação e artefatos da change para refletir a parametrização interna sem exibição/seletor e a correção de disponibilidade/atualização da seção; executar `make lint`, `make complexity` e os testes impactados.
+- [x] 10.4 Posicionar o nó `Análise fundamentalista` (folhas `Graham` e `Buffett`) após o nó `Análise SWOT` na árvore do Mapa Mental, tanto para o perfil simplificado quanto para o alternativo; verificar com teste de ordem dos filhos com mapa de IA.
 
 ## Workflow follow-up
 

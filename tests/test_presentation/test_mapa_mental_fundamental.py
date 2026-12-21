@@ -159,7 +159,7 @@ def test_secao_visivel_sem_mapa_e_sem_ia_com_orientacao():
     assert raiz is not None
     assert raiz.filhos[0].rotulo == SECAO_AVALIACAO_TITULO
     assert raiz.filhos[1].rotulo == TEXTO_SEM_MAPA
-    assert painel.texto_markdown().startswith("## Avaliação fundamentalista")
+    assert painel.texto_markdown().startswith("## Análise fundamentalista")
     assert painel.copiar_habilitado() is True
     assert painel._copiar_btn.state == "normal"
     assert painel.atualizar_habilitado() is False
@@ -184,11 +184,13 @@ def test_mapa_e_avaliacao_compoem_copia_deterministica_sem_ia():
     painel = _painel(store, _RatingStore(resultado, [resultado]), ia=False)
     painel.carregar("TEST3")
     raiz = painel._view.chamadas[-1][0]
-    assert raiz.filhos[0].rotulo == SECAO_AVALIACAO_TITULO
+    assert raiz.filhos[-1].rotulo == SECAO_AVALIACAO_TITULO
+    rotulos = [filho.rotulo for filho in raiz.filhos]
+    assert rotulos.index("Análise SWOT") < rotulos.index(SECAO_AVALIACAO_TITULO)
     assert any(filho.rotulo == "Fatos relevantes" for filho in raiz.filhos)
     markdown = painel.texto_markdown()
     assert markdown.startswith("# Mapa Mental — TEST3")
-    assert "## Avaliação fundamentalista — Graham & Buffett" in markdown
+    assert "## Análise fundamentalista" in markdown
     assert store.salvos == []
     painel._on_copiar()
     painel._copy_callback.assert_called_once_with(markdown)
@@ -202,7 +204,7 @@ def test_copia_apenas_secao_sem_mapa_usa_callback():
     painel.carregar("TEST3")
     painel._on_copiar()
     texto = painel._copy_callback.call_args.args[0]
-    assert texto.startswith("## Avaliação fundamentalista — Graham & Buffett")
+    assert texto.startswith("## Análise fundamentalista")
     assert "### Graham" in texto and "### Buffett" in texto
 
 
@@ -268,3 +270,152 @@ def test_treeview_renderiza_secao_com_dois_nucleos_folha():
         iid for iid, item in view.tree.itens.items() if item["text"] == "Graham"
     )
     assert view._detalhes[graham_iid].startswith("### Graham")
+
+
+class _PerfilProvider:
+    def __init__(self, simplificado, completo, perfil_padrao="gb_simple_v1") -> None:
+        self._simplificado = simplificado
+        self._completo = completo
+        self.perfil_padrao = perfil_padrao
+
+    def obter_perfil(self, ticker: str, perfil: str):
+        del ticker
+        if perfil == "gb_complete_v1":
+            return self._completo
+        return self._simplificado
+
+    def historico_perfil(self, ticker: str, perfil: str):
+        del ticker
+        if perfil == "gb_complete_v1":
+            return [self._completo]
+        return [self._simplificado]
+
+    def obter(self, ticker: str):
+        del ticker
+        if self.perfil_padrao == "gb_complete_v1":
+            return self._completo
+        return self._simplificado
+
+    def historico(self, ticker: str):
+        del ticker
+        if self.perfil_padrao == "gb_complete_v1":
+            return [self._completo]
+        return [self._simplificado]
+
+
+def _painel_mapa_com_provider(provider):
+    painel = object.__new__(MapaMentalPanel)
+    painel._store = _MindStore()
+    painel._ticker = None
+    painel._mapa_markdown = ""
+    painel._atualizando = False
+    painel._llm_available = lambda: False
+    painel._atualizar_btn = _Botao()
+    painel._copiar_btn = _Botao()
+    painel._view = _ViewFake()
+    painel._update_callback = MagicMock()
+    painel._copy_callback = MagicMock()
+    painel._avaliacao_store = provider
+    return painel
+
+
+def test_agro3_equivalente_exibe_secao_na_primeira_carga(tmp_path):
+    from datetime import datetime, timezone
+
+    from flowscope.application.fundamental_simplificado.perfis import (
+        ProvedorPerfisFundamental,
+    )
+    from flowscope.domain.fundamental_simplificado import (
+        DadosSimplificado,
+        avaliar_simplificado,
+    )
+    from flowscope.infrastructure.fundamental.rating_store import (
+        JsonFundamentalRatingStore,
+    )
+    from flowscope.infrastructure.fundamental_simplificado.rating_store import (
+        JsonFundamentalSimplificadoStore,
+    )
+    from flowscope.presentation.gui.charts.mapa_mental_carregamento import (
+        carregar_conteudo_mapa,
+    )
+
+    simplificado = JsonFundamentalSimplificadoStore(tmp_path)
+    provedor = ProvedorPerfisFundamental(
+        simplificado_store=simplificado,
+        completo_store=JsonFundamentalRatingStore(tmp_path),
+    )
+    resultado = avaliar_simplificado(
+        DadosSimplificado(
+            ticker="AGRO3",
+            classe="ACAO",
+            data_referencia=REF,
+            preco=Decimal("10"),
+            pl=Decimal("10"),
+            pvp=Decimal("1"),
+            lpa=Decimal("1"),
+            vpa=Decimal("10"),
+            roe=Decimal("0.15"),
+            roic=Decimal("0.15"),
+            liquidez_corrente=Decimal("2"),
+            div_liquida_pl=Decimal("0.3"),
+            ebit=Decimal("100"),
+            receita=Decimal("500"),
+            lucro_liquido=Decimal("50"),
+            fontes=("FUNDAMENTUS",),
+        ),
+        data_avaliacao=datetime(2026, 12, 20, 12, tzinfo=timezone.utc),
+    )
+    simplificado.registrar(resultado)
+    raiz, markdown = carregar_conteudo_mapa(
+        "AGRO3", _MindStore(), provedor, TEXTO_SEM_MAPA
+    )
+    assert raiz is not None
+    assert raiz.filhos[0].rotulo == SECAO_AVALIACAO_TITULO
+    assert "Graham" in markdown and "Buffett" in markdown
+    assert "GB_SIMPLE" not in markdown.upper()
+
+
+def test_painel_usa_perfil_configurado_sem_exibir_identificador():
+    from datetime import datetime, timezone
+
+    from flowscope.domain.fundamental_simplificado import (
+        DadosSimplificado,
+        avaliar_simplificado,
+    )
+
+    simplificado = avaliar_simplificado(
+        DadosSimplificado(
+            ticker="TEST3",
+            classe="ACAO",
+            data_referencia=REF,
+            preco=Decimal("10"),
+            pl=Decimal("10"),
+            pvp=Decimal("1"),
+            lpa=Decimal("1"),
+            vpa=Decimal("10"),
+            roe=Decimal("0.15"),
+            roic=Decimal("0.15"),
+            liquidez_corrente=Decimal("2"),
+            div_liquida_pl=Decimal("0.3"),
+            ebit=Decimal("100"),
+            receita=Decimal("500"),
+            lucro_liquido=Decimal("50"),
+            fontes=("DOC-1",),
+        ),
+        data_avaliacao=datetime(2026, 12, 20, 12, tzinfo=timezone.utc),
+    )
+    completo = avaliar_dados(_dados())
+    provider = _PerfilProvider(simplificado, completo)
+    painel = _painel_mapa_com_provider(provider)
+    painel.carregar("TEST3")
+    assert "GB_SIMPLE" not in painel.texto_markdown().upper()
+    assert "Perfil ativo" not in painel.texto_markdown()
+    assert "Oportunidade · confiança" in painel.texto_markdown()
+
+    provider_completo = _PerfilProvider(
+        simplificado, completo, perfil_padrao="gb_complete_v1"
+    )
+    painel_completo = _painel_mapa_com_provider(provider_completo)
+    painel_completo.carregar("TEST3")
+    assert "GB_SIMPLE" not in painel_completo.texto_markdown().upper()
+    assert "Qualidade" in painel_completo.texto_markdown()

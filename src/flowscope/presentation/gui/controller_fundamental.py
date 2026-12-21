@@ -104,9 +104,16 @@ class FundamentalMixin:
             iniciar(tickers, self._presenter.get_reference_date(), current)
 
     def _avaliar_fundamentalistas_persistidas(self: "FundamentalMixin", dados: object) -> None:
-        """Avalia e persiste resultados Graham/Buffett, isolando falhas."""
+        """Avalia e persiste perfis completo e simplificado, isolando falhas."""
+        if not isinstance(dados, dict):
+            return
+        self._avaliar_perfil_completo(dados)
+        self._avaliar_perfil_simplificado(dados)
+
+    def _avaliar_perfil_completo(self: "FundamentalMixin", dados: dict) -> None:
+        """Avalia e persiste o perfil completo sem afetar o simplificado."""
         store = getattr(self, "_fundamental_rating_store", None)
-        if store is None or not isinstance(dados, dict):
+        if store is None:
             return
         from flowscope.application.fundamental.rating_service import (
             AvaliacaoFundamentalService,
@@ -125,6 +132,28 @@ class FundamentalMixin:
         self._fundamental_avaliacoes = avaliacoes
         view = getattr(self._presenter, "_view", None)
         setter = getattr(view, "set_fundamental_avaliacoes", None)
+        if callable(setter):
+            setter(avaliacoes)
+
+    def _avaliar_perfil_simplificado(self: "FundamentalMixin", dados: dict) -> None:
+        """Avalia e persiste o perfil simplificado, padrão de exibição."""
+        store = getattr(self, "_fundamental_simplificado_rating_store", None)
+        if store is None:
+            return
+        from flowscope.application.fundamental_simplificado.service import (
+            AvaliacaoFundamentalSimplificadaService,
+        )
+
+        try:
+            servico = AvaliacaoFundamentalSimplificadaService(store)
+            avaliacoes = servico.avaliar_lote(dados)
+        except Exception:
+            avaliacoes = {}
+        self._fundamental_avaliacoes_simplificadas = avaliacoes
+        view = getattr(self._presenter, "_view", None)
+        setter = getattr(
+            view, "set_fundamental_avaliacoes_simplificadas", None
+        )
         if callable(setter):
             setter(avaliacoes)
 

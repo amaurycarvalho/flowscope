@@ -53,3 +53,33 @@ def _normalizar_retorno_avaliacao(retorno: object) -> tuple[object | None, list]
     if isinstance(retorno, tuple) and len(retorno) == 2:
         return retorno[0], list(retorno[1] or [])
     return retorno, []
+
+
+def ler_avaliacao_perfil(
+    fonte: object | None,
+    ticker: str,
+    perfil: str | None = None,
+) -> tuple[object | None, list]:
+    """Lê resultado e histórico do perfil selecionado, sem misturar perfis."""
+    if fonte is None:
+        return None, []
+    obter_perfil = getattr(fonte, "obter_perfil", None)
+    historico_perfil = getattr(fonte, "historico_perfil", None)
+    if callable(obter_perfil) and perfil is not None:
+        try:
+            resultado = obter_perfil(ticker, perfil)
+            historico = (
+                list(historico_perfil(ticker, perfil) or [])
+                if callable(historico_perfil)
+                else []
+            )
+            return resultado, historico
+        except Exception:
+            logger.warning(
+                "Falha ao ler avaliação fundamentalista de %s no perfil %s",
+                ticker,
+                perfil,
+                exc_info=True,
+            )
+            return None, []
+    return ler_avaliacao(fonte, ticker)

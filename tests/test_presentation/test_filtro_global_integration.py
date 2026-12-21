@@ -36,6 +36,16 @@ def _host() -> ActionsMixin:
     return host
 
 
+class TestAtualizacaoMapaAposAvaliacoes:
+    def test_novas_avaliacoes_recarregam_mapa_atual(self):
+        host = _host()
+        host._mapa_mental_panel = MagicMock()
+        host.set_fundamental_avaliacoes_simplificadas({})
+        host._mapa_mental_panel.recarregar.assert_called_once()
+        host.set_fundamental_avaliacoes({})
+        assert host._mapa_mental_panel.recarregar.call_count == 2
+
+
 class TestTickersAtivos:
     def test_sem_regras_retorna_watchlist_completa(self):
         host = _host()

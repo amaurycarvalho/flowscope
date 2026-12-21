@@ -49,18 +49,50 @@ class FilterActionsMixin:
     def _avaliacoes_fundamentais_atuais(
         self: "FilterActionsMixin",
     ) -> Mapping[str, object]:
-        """Retorna avaliações persistidas dos tickers, sem recalcular regras."""
+        """Retorna avaliações do perfil configurado, sem recalcular regras."""
+        from flowscope.application.fundamental_simplificado.perfis import (
+            PERFIL_COMPLETO,
+            normalizar_perfil,
+        )
+
+        perfil = normalizar_perfil(
+            getattr(self, "_fundamental_profile", None)
+        )
+        if perfil == PERFIL_COMPLETO:
+            existentes = getattr(self, "_fundamental_avaliacoes", None)
+            if existentes is not None:
+                return existentes
+            store = getattr(self, "_fundamental_rating_store", None)
+            if store is None:
+                return {}
+            return self._ler_avaliacoes_store(store)
+        store_simplificado = getattr(
+            self, "_fundamental_simplificado_rating_store", None
+        )
+        if store_simplificado is not None:
+            existentes_simplificadas = getattr(
+                self, "_fundamental_avaliacoes_simplificadas", None
+            )
+            if existentes_simplificadas is not None:
+                return existentes_simplificadas
+            return self._ler_avaliacoes_store(store_simplificado)
         existentes = getattr(self, "_fundamental_avaliacoes", None)
         if existentes is not None:
             return existentes
         store = getattr(self, "_fundamental_rating_store", None)
         if store is None:
             return {}
+        return self._ler_avaliacoes_store(store)
+
+    def _ler_avaliacoes_store(
+        self: "FilterActionsMixin", store: object
+    ) -> dict[str, object]:
+        """Lê a execução mais recente de cada ticker no store informado."""
         dados = getattr(self, "_fundamental_data", {}) or {}
         resultado: dict[str, object] = {}
         for ticker in dados:
             try:
-                avaliacao = store.obter(ticker)
+                avaliacao = store.obter(ticker)  # type: ignore[attr-defined]
             except Exception:
                 avaliacao = None
             if avaliacao is not None:

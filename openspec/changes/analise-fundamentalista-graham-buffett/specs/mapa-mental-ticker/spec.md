@@ -34,7 +34,7 @@ O botão `Copiar mapa` DEVE copiar a representação Markdown hierárquica do ma
 
 #### Scenario: Cópia inclui avaliação fundamentalista
 - **WHEN** o ticker possui mapa mental e avaliação fundamentalista
-- **THEN** o Markdown copiado DEVE conter o mapa e a seção `## Avaliação fundamentalista — Graham & Buffett` com seus dois núcleos
+- **THEN** o Markdown copiado DEVE conter o mapa e a seção `## Análise fundamentalista` com seus dois núcleos
 
 #### Scenario: Cópia apenas da avaliação fundamentalista
 - **WHEN** o ticker possui avaliação fundamentalista, mas não possui mapa mental de IA
@@ -48,11 +48,23 @@ O botão `Copiar mapa` DEVE copiar a representação Markdown hierárquica do ma
 
 ### Requirement: Seção determinística de avaliação fundamentalista no Mapa Mental
 
-O Mapa Mental DEVE exibir a seção `## Avaliação fundamentalista — Graham & Buffett` com dois núcleos independentes, um para Graham e outro para Buffett. A seção DEVE ser derivada do resultado versionado da análise fundamentalista, sem participação de IA na pontuação ou na recomendação, e NÃO DEVE alterar o esquema ou o cache do mapa mental gerado por IA.
+O Mapa Mental DEVE exibir a seção `## Análise fundamentalista` com dois núcleos independentes, um para Graham e outro para Buffett. A seção DEVE ser derivada do resultado versionado do perfil configurado internamente em `config.json` — com a modalidade simplificada como padrão —, sem participação de IA na pontuação ou na recomendação, e NÃO DEVE alterar o esquema ou o cache do mapa mental gerado por IA. A seção NÃO DEVE exibir identificador ou seletor de perfil ao usuário final e NÃO DEVE misturar resultados ou evolução histórica de perfis diferentes.
 
-#### Scenario: Seção presente no topo do mapa
-- **WHEN** o ticker possui avaliação fundamentalista e o usuário abre o Mapa Mental
-- **THEN** a treeview DEVE conter a seção `Avaliação fundamentalista — Graham & Buffett` com os núcleos `Graham` e `Buffett` como ramos independentes
+#### Scenario: Seção presente no mapa após Análise SWOT
+- **WHEN** o ticker possui avaliação fundamentalista persistida e o usuário abre o Mapa Mental
+- **THEN** a treeview DEVE conter o nó `Análise fundamentalista` com as folhas `Graham` e `Buffett` como ramos independentes, posicionado após o nó `Análise SWOT`
+
+#### Scenario: Seção disponível na primeira carga do painel
+- **WHEN** o painel do Mapa Mental é construído antes do controller e o ticker já possui avaliação fundamentalista persistida no perfil configurado
+- **THEN** a seção DEVE aparecer já na primeira carga do ticker, sem depender de nova troca de ticker
+
+#### Scenario: Atualização após novas avaliações
+- **WHEN** novas avaliações fundamentalistas são persistidas para o ticker atualmente exibido no Mapa Mental
+- **THEN** a seção DEVE ser recarregada/atualizada para o ticker atual sem exigir troca de ticker nem recriação da aba
+
+#### Scenario: Perfil configurado interno sem exibição
+- **WHEN** o ticker possui avaliações persistidas em mais de um perfil interno
+- **THEN** a seção DEVE usar o perfil configurado internamente como padrão, sem exibir identificador/seletor de perfil e sem misturar históricos
 
 #### Scenario: Seção não depende da IA
 - **WHEN** o ticker possui avaliação fundamentalista e a IA não está configurada
@@ -68,15 +80,19 @@ O Mapa Mental DEVE exibir a seção `## Avaliação fundamentalista — Graham &
 
 ### Requirement: Conteúdo de cada núcleo da avaliação fundamentalista
 
-Cada núcleo DEVE apresentar descrição permanente da filosofia, recomendação atual, pontuações e classificações de Qualidade e Preço, critérios relevantes, evidências e fontes, bloqueios e riscos, cobertura dos critérios, dados ausentes, limitações, interpretação da recomendação e evolução histórica. O núcleo DEVE distinguir `Inconclusivo` de reprovação e `N/A` de nota zero.
+Cada núcleo DEVE apresentar descrição permanente da filosofia, recomendação atual com confiança/motivo curto, pontuações, classificações e coberturas de Qualidade e Preço, critérios relevantes e reprovados, evidências e fontes, bloqueios e riscos, pendências essenciais, aproximações declaradas, dados ausentes, não aplicáveis, limitações, interpretação da recomendação, data de referência e evolução histórica do perfil configurado. O núcleo DEVE distinguir `Inconclusivo` de reprovação e `N/A` de nota zero, sem exibir identificador de perfil ao usuário final.
 
 #### Scenario: Conteúdo completo do núcleo Graham
 - **WHEN** o usuário seleciona o nó `Graham`
-- **THEN** o painel de detalhes DEVE exibir os campos exigidos do núcleo Graham, incluindo recomendação, dimensões, critérios, evidências, bloqueios, cobertura, limitações e histórico
+- **THEN** o painel de detalhes DEVE exibir os campos exigidos do núcleo Graham, incluindo recomendação com confiança, dimensões com cobertura, critérios por estado, evidências, bloqueios, pendências essenciais, aproximações, limitações e histórico, sem identificador de perfil
 
 #### Scenario: Conteúdo completo do núcleo Buffett
 - **WHEN** o usuário seleciona o nó `Buffett`
 - **THEN** o painel de detalhes DEVE exibir os campos exigidos do núcleo Buffett, com recomendação independente da de Graham
+
+#### Scenario: Aproximações e pendências essenciais visíveis
+- **WHEN** o núcleo usa proxy de valuation, condição corrente, NAV parcial ou possui risco essencial pendente
+- **THEN** o painel DEVE destacar a aproximação/pendência e informar seu efeito na confiança e na recomendação
 
 #### Scenario: Recomendação inconclusiva explicada
 - **WHEN** a recomendação de um núcleo é `Inconclusivo`
@@ -112,15 +128,19 @@ Quando houver relação fundamentada, os núcleos da avaliação fundamentalista
 
 ### Requirement: Evolução histórica na seção de avaliação fundamentalista
 
-Cada núcleo DEVE apresentar a evolução histórica das recomendações e dimensões a partir do histórico append-only, registrando data, recomendação anterior, nova recomendação e causa identificada da mudança. A evolução NÃO DEVE ser inferida apenas do estado atual nem sobrescrever avaliações anteriores.
+Cada núcleo DEVE apresentar a evolução histórica das recomendações, confiança e dimensões a partir do histórico append-only do perfil configurado, registrando data, recomendação anterior, nova recomendação, causa identificada da mudança e motivo de inconclusão quando aplicável, sem exibir identificador de perfil. A evolução NÃO DEVE ser inferida apenas do estado atual, NÃO DEVE sobrescrever avaliações anteriores e NÃO DEVE comparar linhas de perfis diferentes.
 
 #### Scenario: Mudança de recomendação
-- **WHEN** o histórico do ticker contém duas avaliações com recomendação diferente para Graham
-- **THEN** o núcleo Graham DEVE exibir data, recomendação anterior, nova recomendação e causa registrada da mudança
+- **WHEN** o histórico do perfil do ticker contém duas avaliações com recomendação diferente para Graham
+- **THEN** o núcleo Graham DEVE exibir data, recomendação anterior, nova recomendação e causa registrada da mudança, mantendo o perfil identificado
 
 #### Scenario: Histórico preservado após nova execução
-- **WHEN** uma nova avaliação é executada para o ticker
+- **WHEN** uma nova avaliação é executada para o ticker no mesmo perfil
 - **THEN** a evolução exibida DEVE incluir as avaliações anteriores preservadas, sem substituí-las silenciosamente
+
+#### Scenario: Históricos de perfis não se misturam
+- **WHEN** o ticker possui histórico no perfil simplificado e no perfil completo
+- **THEN** a evolução exibida na seção do perfil ativo NÃO DEVE incluir execuções do outro perfil
 
 #### Scenario: Sem histórico anterior
 - **WHEN** existe apenas uma avaliação para o ticker
