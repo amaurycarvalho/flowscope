@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/amaurycarvalho/flowscope/compare/v1.12.0...v1.13.0) (2026-12-21)
+
+
+### Features
+
+* adicionar avaliação fundamentalista Graham e Buffett ([#13](https://github.com/amaurycarvalho/flowscope/issues/13)) ([2dbd1c5](https://github.com/amaurycarvalho/flowscope/commit/2dbd1c5411e3d029eeb578d243f9db2804b01ccd))
+
 ## [1.12.0](https://github.com/amaurycarvalho/flowscope/compare/v1.11.0...v1.12.0) (2026-12-19)
 
 
