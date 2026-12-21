@@ -51,7 +51,7 @@ O filtro NÃO DEVE alterar a watchlist exibida no Listbox, o conteúdo carregado
 
 ### Requirement: Regras sobre colunas exibidas de Fundamentos
 
-Cada regra DEVE selecionar uma das 34 colunas exibidas na tabela de Fundamentos, um operador e um valor textual. A avaliação DEVE comparar o valor com o texto exibido na célula, com interpretação numérica quando aplicável, e NÃO DEVE alterar os valores armazenados nem os cálculos.
+Cada regra DEVE selecionar uma das 36 colunas exibidas na tabela de Fundamentos, um operador e um valor textual. A avaliação DEVE comparar o valor com o texto completo exibido na célula — incluindo ` · confiança <nível>` ou ` · dados essenciais ausentes`/`dados insuficientes` nas colunas `Graham` e `Buffett` —, com interpretação numérica quando aplicável, e NÃO DEVE alterar os valores armazenados nem os cálculos.
 
 #### Scenario: Regra compara o texto exibido na célula
 
@@ -72,6 +72,31 @@ Cada regra DEVE selecionar uma das 34 colunas exibidas na tabela de Fundamentos,
 
 - **WHEN** o usuário aplica ou altera o filtro
 - **THEN** o sistema NÃO DEVE alterar os dados fundamentalistas nem recalcular indicadores
+
+#### Scenario: Filtro pelas colunas Graham e Buffett
+
+- **WHEN** o usuário cria uma regra na coluna `Graham` ou `Buffett` com o operador `=` e o valor `Oportunidade · confiança média`
+- **THEN** a linha DEVE casar quando a célula exibida tiver exatamente esse texto e NÃO DEVE casar quando exibir `Inconclusivo · dados insuficientes` ou `N/A`
+
+#### Scenario: Filtro por recomendação com confiança diferente
+
+- **WHEN** a regra é `Graham` `=` `Oportunidade` e a célula exibe `Oportunidade · confiança média`
+- **THEN** a linha NÃO DEVE casar por igualdade, pois a comparação usa o texto completo exibido
+
+#### Scenario: Filtro por texto das recomendações
+
+- **WHEN** a regra é `Buffett` `Contém Texto` `Aguardar preço` e a célula exibe `Aguardar preço · confiança baixa`
+- **THEN** a linha DEVE casar usando o texto completo exibido na célula, e NÃO DEVE casar quando a célula exibir `Oportunidade · confiança média`
+
+#### Scenario: Filtro por confiança ou motivo
+
+- **WHEN** a regra usa `Graham` `Contém Texto` `dados essenciais ausentes` ou `Buffett` `Contém Texto` `confiança alta`
+- **THEN** a linha DEVE casar quando esse trecho constar do texto completo exibido na célula, independentemente do perfil interno que gerou o texto
+
+#### Scenario: Filtro por N/A nas recomendações
+
+- **WHEN** a regra é `Graham` `=` `N/A`
+- **THEN** as linhas cuja célula `Graham` exibir `N/A` DEVEM casar pela comparação textual, sem alterar as demais colunas
 
 ### Requirement: Combinação sequencial de regras com conectores E/OU
 
@@ -396,3 +421,13 @@ Por padrão, colunas selecionáveis cujo conteúdo seja `N/A` em todas as linhas
 
 - **WHEN** o usuário marcou manualmente uma coluna toda `N/A` ou desmarcou uma coluna com conteúdo e os dados são atualizados
 - **THEN** essa decisão manual DEVE ser preservada, enquanto as colunas não ajustadas continuam seguindo o padrão automático
+
+#### Scenario: Graham e Buffett ocultas quando todas N/A
+
+- **WHEN** todas as células exibidas das colunas `Graham` e `Buffett` forem `N/A` e o usuário não configurou essas colunas manualmente
+- **THEN** ambas DEVEM seguir a regra das demais colunas e ficar ocultas no grid
+
+#### Scenario: Graham e Buffett visíveis com conteúdo
+
+- **WHEN** ao menos uma linha exibida tiver valor diferente de `N/A` em `Graham` ou `Buffett`
+- **THEN** a coluna correspondente DEVE ficar visível pelo padrão automático, respeitando eventual ajuste manual do usuário

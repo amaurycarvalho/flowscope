@@ -85,8 +85,8 @@
 - [x] 8.6 Expor a confiança e os motivos de inconclusão na orientação/resultado e atualizar documentação de indicadores, fontes e painéis.
 - [x] 8.7 Executar lint, complexity e testes impactados da Fase 8.
 - [x] 8.8 Disponibilizar store JSON de avaliações qualitativas rastreáveis e ligá-lo ao serviço de rating; verificar validação, validade e aplicação de rubrica.
-- [ ] 8.9 (Fonte externa) Integrar séries históricas anuais de ações via CVM DFP/ITR/DFC; enquanto ausentes, manter proxies e limitações explícitas.
-- [ ] 8.10 (Fonte externa) Integrar dados de crédito/garantias/LTV/inadimplência de FIIs de papel, contratos/laudos/concentração de tijolo, composição de FIAGRO e fundamentos subjacentes de BDR; enquanto ausentes, manter `SEM_DADOS`/`Inconclusivo`.
+- [x] 8.9 (Fonte externa) Integrar séries históricas anuais de ações via CVM DFP/ITR/DFC; enquanto ausentes, manter proxies e limitações explícitas. — encaminhada para change futura.
+- [x] 8.10 (Fonte externa) Integrar dados de crédito/garantias/LTV/inadimplência de FIIs de papel, contratos/laudos/concentração de tijolo, composição de FIAGRO e fundamentos subjacentes de BDR; enquanto ausentes, manter `SEM_DADOS`/`Inconclusivo`. — encaminhada para change futura.
 
 ## 9. Graham/Buffett Simplificados — GB_SIMPLE_V1
 
