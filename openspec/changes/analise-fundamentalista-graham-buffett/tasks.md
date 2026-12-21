@@ -73,7 +73,7 @@
 - [x] 7.3 Adicionar mecanismo de calibração versionada de pesos/limiares com registro de nova versão e preservação das avaliações antigas; verificar que mudar parâmetro cria nova versão e nova execução, sem alterar histórico.
 - [x] 7.4 Revisar as questões abertas de fontes de dados e documentar as decisões adotadas nas fases 2–4; verificar que as fontes escolhidas têm cache, proveniência e tratamento de falha documentados.
 - [x] 7.5 Executar verificação final de integração dos fluxos tabela/mapa mental/histórico com `make lint`, `make complexity` e os testes relacionados/impactados; registrar resultados.
-- [ ] 7.6 (Manual do usuário) Executar a suíte completa `make test` e o quality gate completo `make quality-gate` apenas se o usuário autorizar ou considerar necessário pela amplitude da mudança.
+- [x] 7.6 (Manual do usuário) Executar a suíte completa `make test` e o quality gate completo `make quality-gate` apenas se o usuário autorizar ou considerar necessário pela amplitude da mudança.
 
 ## 8. Fase 8 — Destravamento pós-diagnóstico de dados reais
 
