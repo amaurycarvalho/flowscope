@@ -592,7 +592,7 @@ O sistema DEVE adicionar uma sub-aba "Fundamentos" como a **primeira** sub-aba d
 
 ### Requirement: Colunas da tabela fundamentalista
 
-A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas.
+A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, Graham, Buffett, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas.
 
 #### Scenario: Colunas de identidade preenchidas
 - **WHEN** a tabela é renderizada para um ticker conhecido
@@ -662,9 +662,25 @@ A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tip
 - **WHEN** o ticker não possui estoque de empréstimos ou denominador aplicável
 - **THEN** `Shorts%` e `Fechamento Shorts` DEVEM exibir `N/A` e `Volume de Shorts` e `Risco Fechamento` DEVEM exibir `Inexistente`, sem impedir a exibição das demais colunas
 
+#### Scenario: Graham e Buffett posicionadas entre P / PT e VP
+- **WHEN** a tabela é renderizada
+- **THEN** as colunas `Graham` e `Buffett` DEVEM ser exibidas imediatamente após `P / PT` e imediatamente antes de `VP (VP/Cota)`, nesta ordem
+
+#### Scenario: Recomendações conclusivas exibem recomendação e confiança
+- **WHEN** existem avaliações conclusivas Graham ou Buffett no perfil simplificado para o ticker
+- **THEN** as colunas `Graham` e `Buffett` DEVEM exibir, respectivamente, `{Recomendação} · confiança {alta|média|baixa}` com uma das recomendações padronizadas `Excelente oportunidade`, `Oportunidade`, `Aguardar preço` ou `Evitar`
+
+#### Scenario: Recomendações inconclusivas exibem motivo curto
+- **WHEN** a avaliação simplificada de uma filosofia é `Inconclusivo`
+- **THEN** a coluna correspondente DEVE exibir `Inconclusivo · dados insuficientes` quando faltar cobertura/evidência ou `Inconclusivo · dados essenciais ausentes` quando houver pendência essencial de classe, risco ou setor
+
+#### Scenario: Recomendação indisponível
+- **WHEN** o ticker não possui avaliação para uma das filosofias
+- **THEN** a coluna correspondente DEVE exibir `N/A`, sem impedir a exibição das demais colunas
+
 ### Requirement: Alinhamento das colunas numéricas
 
-A tabela fundamentalista DEVE alinhar à direita o conteúdo das colunas Último dividendo, Dividendo anterior, Dividend Yield, Shorts%, Fechamento Shorts, FFO/Receita (12m), FFO/Receita (3m), Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), P (Cotação), Preço Típico, P / PT, VP (VP/Cota), P/L, P/VP, Nº de cotas, Nº de cotistas e Patrimônio, mantendo as demais colunas alinhadas à esquerda.
+A tabela fundamentalista DEVE alinhar à direita o conteúdo das colunas Último dividendo, Dividendo anterior, Dividend Yield, Shorts%, Fechamento Shorts, FFO/Receita (12m), FFO/Receita (3m), Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), P (Cotação), Preço Típico, P / PT, VP (VP/Cota), P/L, P/VP, Nº de cotas, Nº de cotistas e Patrimônio, mantendo as demais colunas, incluindo Graham e Buffett, alinhadas à esquerda.
 
 #### Scenario: Colunas numéricas alinhadas à direita
 - **WHEN** a tabela é renderizada
@@ -672,7 +688,7 @@ A tabela fundamentalista DEVE alinhar à direita o conteúdo das colunas Último
 
 #### Scenario: Colunas textuais alinhadas à esquerda
 - **WHEN** a tabela é renderizada
-- **THEN** as colunas Ticker, Nome, Tipo, Sub-tipo, Última data-com, Tendência do dividendo, Volume de Shorts, Risco Fechamento, FFO Trend, Classe de cotistas, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais DEVEM ter o conteúdo alinhado à esquerda
+- **THEN** as colunas Ticker, Nome, Tipo, Sub-tipo, Graham, Buffett, Última data-com, Tendência do dividendo, Volume de Shorts, Risco Fechamento, FFO Trend, Classe de cotistas, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais DEVEM ter o conteúdo alinhado à esquerda
 
 ### Requirement: OrientationPanel para a sub-aba Fundamentos
 
@@ -1384,3 +1400,31 @@ A tabela de Fundamentos DEVE manter as colunas `Ticker` e `Nome` sempre visívei
 
 - **WHEN** o usuário aciona "Copiar dados CSV" na sub-aba Fundamentos com colunas ocultas no grid
 - **THEN** o conteúdo copiado DEVE continuar contendo todas as colunas da tabela, incluindo as ocultas
+
+### Requirement: Orientação das recomendações Graham e Buffett na tabela
+
+O OrientationPanel da sub-aba Fundamentos DEVE explicar que as colunas `Graham` e `Buffett` exibem recomendações independentes das duas filosofias, que significam a combinação de Qualidade, Preço, bloqueios e cobertura de dados e que `Inconclusivo` não é reprovação. A orientação também DEVE informar que `N/A` indica ausência de avaliação, que recomendações podem vir acompanhadas de confiança/motivo curto e que a configuração do perfil de avaliação é interna à aplicação, sem exibir identificador/seletor ao usuário.
+
+#### Scenario: Orientação menciona as duas filosofias
+- **WHEN** o usuário seleciona a sub-aba Fundamentos
+- **THEN** o OrientationPanel DEVE mencionar as colunas `Graham` e `Buffett`, a independência das avaliações e a possibilidade de resultados `Inconclusivo` e `N/A`
+
+#### Scenario: Orientação explica confiança sem exibir perfil
+- **WHEN** o OrientationPanel descreve as colunas `Graham` e `Buffett`
+- **THEN** ele DEVE mencionar confiança/cobertura como informação distinta da recomendação e as aproximações declaradas, sem exibir identificador ou seletor de perfil
+
+#### Scenario: Orientação não confunde recomendação com média
+- **WHEN** o OrientationPanel descreve as colunas `Graham` e `Buffett`
+- **THEN** ele NÃO DEVE descrever as recomendações como média entre Qualidade e Preço nem como uma única pontuação combinada
+
+### Requirement: Detalhamento da avaliação fundamentalista
+
+O detalhamento da avaliação fundamentalista DEVE exibir pontuação e cobertura de Qualidade e Preço, confiança global, critérios avaliados, reprovados, não aplicáveis e sem dados, pendências essenciais, aproximações, limitações, data de referência e justificativa da recomendação, sem exibir identificador/seletor de perfil e sem recalcular regras na apresentação ou misturar históricos.
+
+#### Scenario: Detalhamento sem exibição de perfil
+- **WHEN** o usuário abre o detalhamento de uma avaliação fundamentalista
+- **THEN** o painel DEVE exibir notas e coberturas, confiança global, critérios por estado, aproximações, pendências essenciais, limitações, data de referência e justificativa, sem identificador ou seletor de perfil
+
+#### Scenario: Parametrização interna
+- **WHEN** o perfil de avaliação é alterado em `config.json`
+- **THEN** o sistema DEVE usar o perfil configurado na próxima inicialização, mantendo os históricos separados e sem alterar a interface para exibir a escolha

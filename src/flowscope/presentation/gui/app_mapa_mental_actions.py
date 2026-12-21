@@ -26,6 +26,12 @@ logger = logging.getLogger("flowscope")
 class MapaMentalActionsMixin:
     """Submete a atualização manual do mapa e aplica o desfecho na GUI."""
 
+    def _recarregar_mapa_apos_avaliacoes(self: MapaMentalActionsMixin) -> None:
+        """Atualiza a seção do Mapa Mental do ticker atual após avaliações."""
+        painel = getattr(self, "_mapa_mental_panel", None)
+        if painel is not None:
+            painel.recarregar()
+
     def _mapa_mental_em_andamento(self: MapaMentalActionsMixin) -> bool:
         """Indica se existe job de mapa mental ativo."""
         background = getattr(self, "_background", None)

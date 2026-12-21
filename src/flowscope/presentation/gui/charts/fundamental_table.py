@@ -417,12 +417,15 @@ class FundamentalTablePanel:
         data: Mapping[str, object],
         *,
         filtro_ativo: bool = False,
+        avaliacoes: Mapping[str, object] | object | None = None,
     ) -> None:
         """Substitui as linhas exibidas pelos dados informados por ticker."""
         for tree in (self._tree_fixo, self._tree_rolavel):
             for item in tree.get_children():
                 tree.delete(item)
-        linhas = self._ordenador.preparar(montar_linhas(data))
+        linhas = self._ordenador.preparar(
+            montar_linhas(data, avaliacoes=avaliacoes)
+        )
         if self._visible_columns is None:
             visiveis = colunas_efetivas(
                 PreferenciaColunasFundamental(), linhas

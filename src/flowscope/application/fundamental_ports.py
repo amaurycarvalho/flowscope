@@ -63,6 +63,17 @@ CAMPO_ADMINISTRADOR = "administrador"
 CAMPO_CNPJ_ADMINISTRADOR = "cnpj_administrador"
 CAMPO_GESTOR = "gestor"
 CAMPO_CNPJ_GESTOR = "cnpj_gestor"
+CAMPO_MARGEM_BRUTA = "margem_bruta"
+CAMPO_MARGEM_EBIT = "margem_ebit"
+CAMPO_MARGEM_LIQUIDA = "margem_liquida"
+CAMPO_LIQUIDEZ_CORRENTE = "liquidez_corrente"
+CAMPO_DIVIDA_BRUTA = "divida_bruta"
+CAMPO_DIVIDA_LIQUIDA = "divida_liquida"
+CAMPO_DIVIDA_LIQUIDA_PATRIMONIO = "divida_liquida_patrimonio"
+CAMPO_EBIT_12M = "ebit_12m"
+CAMPO_LUCRO_LIQUIDO_12M = "lucro_liquido_12m"
+CAMPO_VOLUME_MEDIO_2M = "volume_medio_2m"
+CAMPO_EV_EBIT = "ev_ebit"
 
 #: Conjunto canônico de campos que a composição de fontes tenta resolver.
 CAMPOS_FUNDAMENTAIS = frozenset(
@@ -107,6 +118,17 @@ CAMPOS_FUNDAMENTAIS = frozenset(
         CAMPO_CNPJ_ADMINISTRADOR,
         CAMPO_GESTOR,
         CAMPO_CNPJ_GESTOR,
+        CAMPO_MARGEM_BRUTA,
+        CAMPO_MARGEM_EBIT,
+        CAMPO_MARGEM_LIQUIDA,
+        CAMPO_LIQUIDEZ_CORRENTE,
+        CAMPO_DIVIDA_BRUTA,
+        CAMPO_DIVIDA_LIQUIDA,
+        CAMPO_DIVIDA_LIQUIDA_PATRIMONIO,
+        CAMPO_EBIT_12M,
+        CAMPO_LUCRO_LIQUIDO_12M,
+        CAMPO_VOLUME_MEDIO_2M,
+        CAMPO_EV_EBIT,
     }
 )
 
@@ -263,7 +285,7 @@ class MarketPricePort(Protocol):
 
 
 #: Versão do schema do resultado da análise persistido no histórico.
-SCHEMA_VERSION_FUNDAMENTOS = 2
+SCHEMA_VERSION_FUNDAMENTOS = 3
 
 
 @dataclass(frozen=True)

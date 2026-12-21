@@ -12,6 +12,38 @@ from flowscope.presentation.gui.charts.mapa_mental_panel import MapaMentalPanel
 from flowscope.presentation.gui.charts.price_range_panel import PriceRangePanel
 
 
+def _provider_avaliacoes_mapa(host: object) -> object | None:
+    """Resolve o provedor de avaliações antes da construção do Mapa Mental."""
+    provider = getattr(host, "_fundamental_avaliacoes_provider", None)
+    if provider is not None:
+        return provider
+    obter_nucleo = getattr(host, "_obter_nucleo", None)
+    if not callable(obter_nucleo):
+        return None
+    try:
+        nucleo = obter_nucleo()
+    except Exception:
+        return None
+    from flowscope.application.fundamental_simplificado.perfis import (
+        ProvedorPerfisFundamental,
+        normalizar_perfil,
+    )
+
+    perfil = normalizar_perfil(
+        (getattr(host, "_prefs", None) or {}).get("fundamental_profile")
+    )
+    provider = ProvedorPerfisFundamental(
+        simplificado_store=getattr(
+            nucleo, "fundamental_simplificado_rating_store", None
+        ),
+        completo_store=getattr(nucleo, "fundamental_rating_store", None),
+        perfil_padrao=perfil,
+    )
+    host._fundamental_avaliacoes_provider = provider
+    host._fundamental_profile = perfil
+    return provider
+
+
 def build_ticker_panel(host: object, name: str, frame: tk.Misc) -> None:
     """Constrói o painel correspondente à folha da Análise do Ticker."""
     if name == "Dominância":
@@ -82,5 +114,6 @@ def build_ticker_panel(host: object, name: str, frame: tk.Misc) -> None:
             ),
             status_callback=getattr(host, "_set_status", None),
             icon_loader=getattr(host, "_load_icon", None),
+            avaliacao_provider=_provider_avaliacoes_mapa(host),
         )
         host._mapa_mental_panel.frame.pack(fill=tk.BOTH, expand=True)

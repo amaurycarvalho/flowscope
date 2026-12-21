@@ -223,7 +223,7 @@ class TestFundamentalTablePanel:
         try:
             painel = FundamentalTablePanel(root)
             assert tuple(painel._tree_fixo.cget("columns")) == ("ticker", "nome")
-            assert len(painel._tree_rolavel.cget("columns")) == 32
+            assert len(painel._tree_rolavel.cget("columns")) == 34
             for coluna_id in painel._columns_fixas:
                 assert painel._tree_fixo.heading(coluna_id, "command")
             for coluna_id in painel._columns_rolantes:
@@ -244,7 +244,7 @@ class TestFundamentalTablePanel:
             assert valores[0] == "HGBS11"
             assert valores[1] == "CSHG Renda Urbana"
             rolavel = painel._tree_rolavel.item(fixos[0], "values")
-            assert rolavel[17] == "87,3%"
+            assert rolavel[19] == "87,3%"
             self._verificar_ordenacao(painel)
         finally:
             root.destroy()
@@ -259,8 +259,8 @@ class TestFundamentalTablePanel:
             congelados = tuple(painel._tree_fixo.item(iid, "values"))
             rolantes = tuple(painel._tree_rolavel.item(iid, "values"))
             assert len(congelados) == 2
-            assert len(rolantes) == 32
-            assert len(congelados + rolantes) == 34
+            assert len(rolantes) == 34
+            assert len(congelados + rolantes) == 36
         finally:
             root.destroy()
 
@@ -325,7 +325,7 @@ class TestFundamentalTablePanel:
             painel = FundamentalTablePanel(root)
             larguras = painel.get_column_widths()
             assert set(larguras) == set(painel._columns)
-            assert len(larguras) == 34
+            assert len(larguras) == 36
         finally:
             root.destroy()
 

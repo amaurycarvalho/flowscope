@@ -39,16 +39,29 @@ from flowscope.application.fundamental_ports import (
     CAMPO_CNPJ_GESTOR,
     CAMPO_COTACAO,
     CAMPO_DATA_REFERENCIA,
+    CAMPO_DIVIDA_BRUTA,
+    CAMPO_DIVIDA_LIQUIDA,
+    CAMPO_DIVIDA_LIQUIDA_PATRIMONIO,
+    CAMPO_EBIT_12M,
+    CAMPO_EV_EBIT,
     CAMPO_GESTOR,
+    CAMPO_LIQUIDEZ_CORRENTE,
     CAMPO_LPA,
+    CAMPO_LUCRO_LIQUIDO_12M,
+    CAMPO_MARGEM_BRUTA,
+    CAMPO_MARGEM_EBIT,
+    CAMPO_MARGEM_LIQUIDA,
     CAMPO_MAX_52_SEM,
     CAMPO_MIN_52_SEM,
     CAMPO_NOME,
+    CAMPO_PATRIMONIO,
     CAMPO_QTD_IMOVEIS,
     CAMPO_RAZAO_SOCIAL,
+    CAMPO_RECEITA_12M,
     CAMPO_ROE,
     CAMPO_ROIC,
     CAMPO_VACANCIA_MEDIA,
+    CAMPO_VOLUME_MEDIO_2M,
     CAMPO_VP_COTA,
     AcionistasProvider,
     CampoFundamental,
@@ -341,6 +354,24 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
             lpa=_decimal_campo(dados, CAMPO_LPA),
             roe=_decimal_campo(dados, CAMPO_ROE),
             roic=_decimal_campo(dados, CAMPO_ROIC),
+            margem_bruta=_decimal_campo(dados, CAMPO_MARGEM_BRUTA),
+            margem_operacional=_decimal_campo(dados, CAMPO_MARGEM_EBIT),
+            margem_liquida=_decimal_campo(dados, CAMPO_MARGEM_LIQUIDA),
+            liquidez_corrente=_decimal_campo(dados, CAMPO_LIQUIDEZ_CORRENTE),
+            div_bruta_pl=_razao_de_campos(
+                dados, CAMPO_DIVIDA_BRUTA, CAMPO_PATRIMONIO
+            ),
+            div_liquida_pl=_decimal_campo(
+                dados, CAMPO_DIVIDA_LIQUIDA_PATRIMONIO
+            ),
+            div_liquida_ebitda=_razao_de_campos(
+                dados, CAMPO_DIVIDA_LIQUIDA, CAMPO_EBIT_12M
+            ),
+            ebit=_decimal_campo(dados, CAMPO_EBIT_12M),
+            receita=_decimal_campo(dados, CAMPO_RECEITA_12M),
+            lucro_liquido=_decimal_campo(dados, CAMPO_LUCRO_LIQUIDO_12M),
+            volume_medio=_decimal_campo(dados, CAMPO_VOLUME_MEDIO_2M),
+            ev_ebit=_decimal_campo(dados, CAMPO_EV_EBIT),
             cap_rate=_decimal_campo(dados, CAMPO_CAP_RATE),
             vacancia_media=_decimal_campo(dados, CAMPO_VACANCIA_MEDIA),
             qtd_imoveis=_int_campo(dados, CAMPO_QTD_IMOVEIS),
@@ -455,6 +486,19 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
             sir=sir,
             risco_fechamento=classificar_risco_fechamento(sir),
         )
+
+
+def _razao_de_campos(
+    dados: dict[str, CampoFundamental],
+    numerador: str,
+    denominador: str,
+) -> Decimal | None:
+    """Calcula uma razão entre campos somente com denominador positivo."""
+    valor_num = _decimal_campo(dados, numerador)
+    valor_den = _decimal_campo(dados, denominador)
+    if valor_num is None or valor_den is None or valor_den <= 0:
+        return None
+    return valor_num / valor_den
 
 
 def _elegivel_ffo(

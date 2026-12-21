@@ -196,6 +196,33 @@ class TestCodec:
         dados = analise_para_dict(_analise_completa())
         assert dados["razao_social"] == "COMPANHIA EXEMPLO S.A."
 
+    def test_round_trip_preserva_campos_brutos(self):
+        analise = replace(
+            _analise_completa(),
+            liquidez_corrente=Decimal("2"),
+            div_bruta_pl=Decimal("0.3"),
+            margem_operacional=Decimal("0.18"),
+            volume_medio=Decimal("5000000"),
+        )
+        restaurada = analise_de_dict(analise_para_dict(analise))
+        assert restaurada.liquidez_corrente == Decimal("2")
+        assert restaurada.div_bruta_pl == Decimal("0.3")
+        assert restaurada.margem_operacional == Decimal("0.18")
+        assert restaurada.volume_medio == Decimal("5000000")
+
+    def test_dict_antigo_sem_campos_brutos_le_com_defaults(self):
+        dados = analise_para_dict(_analise_completa())
+        for chave in (
+            "liquidez_corrente",
+            "div_bruta_pl",
+            "margem_operacional",
+            "volume_medio",
+        ):
+            dados.pop(chave, None)
+        restaurada = analise_de_dict(dados)
+        assert restaurada.liquidez_corrente is None
+        assert restaurada.volume_medio is None
+
     def test_dict_inclui_short_interest(self):
         dados = analise_para_dict(_analise_completa())
         assert dados["short"] == {

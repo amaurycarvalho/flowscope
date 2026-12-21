@@ -68,6 +68,26 @@ _ORDEM_SHORTS = {
     "Muito Alto": 4,
 }
 
+#: Ordem semântica crescente das recomendações ordenáveis.
+_ORDEM_RECOMENDACAO = {
+    "Evitar": 0,
+    "Aguardar preço": 1,
+    "Oportunidade": 2,
+    "Excelente oportunidade": 3,
+}
+
+#: Ordem crescente da confiança exibida para desempate.
+_ORDEM_CONFIANCA = {
+    "insuficiente": 0,
+    "baixa": 1,
+    "media": 2,
+    "média": 2,
+    "alta": 3,
+}
+
+#: Colunas de recomendação com grupo não ordenável ao final.
+_COLUNAS_RECOMENDACAO = frozenset({"graham", "buffett"})
+
 _ORDENAIS: Mapping[str, Mapping[str, int]] = {
     "tendencia_dividendo": _ORDEM_TENDENCIA,
     "ffo_trend": _ORDEM_TENDENCIA,
@@ -120,6 +140,8 @@ def chave_ordenacao(
     coluna_id: str, valor: object
 ) -> tuple[int, object] | None:
     """Retorna a chave de ordenação de uma célula, ou ``None`` se ausente."""
+    if coluna_id in _COLUNAS_RECOMENDACAO:
+        return _chave_recomendacao(valor)
     if _eh_ausente(valor):
         return None
     if coluna_id in _COLUNAS_NUMERICAS:
@@ -130,6 +152,68 @@ def chave_ordenacao(
     if ordem is not None:
         return _chave_ordinal(valor, ordem)
     return (0, str(valor).strip().casefold())
+
+
+def _prefixo_recomendacao(texto: str) -> str:
+    """Extrai o prefixo da recomendação antes de `` · ``."""
+    return texto.split(" · ", 1)[0].strip()
+
+
+def _rank_confianca(resto: str) -> int:
+    """Retorna a ordem da confiança exibida, com padrão baixo se ausente."""
+    texto = resto.strip().casefold()
+    if texto.startswith("confiança "):
+        rotulo = texto.split("confiança ", 1)[1].strip()
+        return _ORDEM_CONFIANCA.get(rotulo, 0)
+    return 0
+
+
+def _chave_recomendacao(valor: object) -> tuple[int, object] | None:
+    """Retorna a chave semântica de recomendação, ou ``None`` se não ordenável."""
+    texto = str(valor).strip()
+    prefixo = _prefixo_recomendacao(texto)
+    if prefixo in _ORDEM_RECOMENDACAO:
+        resto = texto[len(prefixo):]
+        rank = _ORDEM_RECOMENDACAO[prefixo]
+        confianca = _rank_confianca(resto.lstrip(" ·"))
+        return (0, (rank, confianca))
+    if prefixo == "Inconclusivo" or _eh_ausente(texto):
+        return None
+    return (1, texto.casefold())
+
+
+def _ordenar_recomendacoes(
+    linhas: Sequence[tuple[str, ...]],
+    coluna_id: str,
+    *,
+    decrescente: bool,
+) -> list[str]:
+    """Ordena recomendações com ``Inconclusivo`` e ``N/A`` fixos ao final."""
+    indice = _INDICES[coluna_id]
+    ordenaveis: list[tuple[tuple[int, object], str]] = []
+    inconclusivos: list[str] = []
+    ausentes: list[str] = []
+    for linha in linhas:
+        ticker = linha[0]
+        valor = linha[indice] if indice < len(linha) else NA
+        texto = str(valor).strip()
+        if _prefixo_recomendacao(texto) == "Inconclusivo":
+            inconclusivos.append(ticker)
+            continue
+        if _eh_ausente(texto):
+            ausentes.append(ticker)
+            continue
+        chave = _chave_recomendacao(texto)
+        if chave is None:
+            inconclusivos.append(ticker)
+        else:
+            ordenaveis.append((chave, ticker))
+    ordenaveis.sort(key=lambda item: item[0], reverse=decrescente)
+    return (
+        [ticker for _chave, ticker in ordenaveis]
+        + inconclusivos
+        + ausentes
+    )
 
 
 def ordenar_tickers(
@@ -143,6 +227,10 @@ def ordenar_tickers(
     Células ``N/A`` permanecem ao final tanto em ordem crescente quanto em
     ordem decrescente.
     """
+    if coluna_id in _COLUNAS_RECOMENDACAO:
+        return _ordenar_recomendacoes(
+            linhas, coluna_id, decrescente=decrescente
+        )
     indice = _INDICES[coluna_id]
     presentes: list[tuple[tuple[int, object], str]] = []
     ausentes: list[str] = []

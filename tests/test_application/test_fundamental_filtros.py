@@ -33,8 +33,8 @@ def _filtro(*regras: RegraFiltro) -> FiltroFundamental:
 
 
 class TestModelo:
-    def test_lista_de_colunas_tem_34_rotulos(self):
-        assert len(COLUNAS_FILTRO) == 34
+    def test_lista_de_colunas_tem_36_rotulos(self):
+        assert len(COLUNAS_FILTRO) == 36
         assert COLUNAS_FILTRO[0] == "Ticker"
         assert "Dividend Yield" in COLUNAS_FILTRO
 

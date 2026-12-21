@@ -256,9 +256,9 @@ class TestLinhaDaTabela:
         assert linha[2] == "FII"
         assert linha[3] == "Papel: Outros, Ativa"
         assert linha[4] != NA
-        assert linha[7] != NA
         assert linha[9] != NA
-        assert linha[19] == NA
+        assert linha[11] != NA
         assert linha[21] == NA
-        assert linha[22] == NA
-        assert linha[27] != NA
+        assert linha[23] == NA
+        assert linha[24] == NA
+        assert linha[29] != NA

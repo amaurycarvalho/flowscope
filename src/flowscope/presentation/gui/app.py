@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
     "last_tickers": None,
     "last_ticker_file": None,
     "fundamental_column_widths": None,
+    "fundamental_profile": "gb_simple_v1",
 }
 
 

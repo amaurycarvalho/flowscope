@@ -93,6 +93,7 @@ class FundamentalMixin:
 
     def _ao_resultado_fundamental(self: "FundamentalMixin", evento: Resultado) -> None:
         """Aplica o resultado do job no presenter e reexecuta a performance."""
+        self._avaliar_fundamentalistas_persistidas(evento.valor)
         self._presenter.on_fundamental_result(evento.valor, evento.falhou)
         iniciar = getattr(self, "_iniciar_analise_performance", None)
         if iniciar is None:
@@ -101,6 +102,60 @@ class FundamentalMixin:
         if tickers:
             current = getattr(self._presenter._gui, "_current_data", {}) or {}
             iniciar(tickers, self._presenter.get_reference_date(), current)
+
+    def _avaliar_fundamentalistas_persistidas(self: "FundamentalMixin", dados: object) -> None:
+        """Avalia e persiste perfis completo e simplificado, isolando falhas."""
+        if not isinstance(dados, dict):
+            return
+        self._avaliar_perfil_completo(dados)
+        self._avaliar_perfil_simplificado(dados)
+
+    def _avaliar_perfil_completo(self: "FundamentalMixin", dados: dict) -> None:
+        """Avalia e persiste o perfil completo sem afetar o simplificado."""
+        store = getattr(self, "_fundamental_rating_store", None)
+        if store is None:
+            return
+        from flowscope.application.fundamental.rating_service import (
+            AvaliacaoFundamentalService,
+        )
+
+        try:
+            servico = AvaliacaoFundamentalService(
+                store,
+                qualitative_provider=getattr(
+                    self, "_fundamental_qualitative_provider", None
+                ),
+            )
+            avaliacoes = servico.avaliar_lote(dados)
+        except Exception:
+            return
+        self._fundamental_avaliacoes = avaliacoes
+        view = getattr(self._presenter, "_view", None)
+        setter = getattr(view, "set_fundamental_avaliacoes", None)
+        if callable(setter):
+            setter(avaliacoes)
+
+    def _avaliar_perfil_simplificado(self: "FundamentalMixin", dados: dict) -> None:
+        """Avalia e persiste o perfil simplificado, padrão de exibição."""
+        store = getattr(self, "_fundamental_simplificado_rating_store", None)
+        if store is None:
+            return
+        from flowscope.application.fundamental_simplificado.service import (
+            AvaliacaoFundamentalSimplificadaService,
+        )
+
+        try:
+            servico = AvaliacaoFundamentalSimplificadaService(store)
+            avaliacoes = servico.avaliar_lote(dados)
+        except Exception:
+            avaliacoes = {}
+        self._fundamental_avaliacoes_simplificadas = avaliacoes
+        view = getattr(self._presenter, "_view", None)
+        setter = getattr(
+            view, "set_fundamental_avaliacoes_simplificadas", None
+        )
+        if callable(setter):
+            setter(avaliacoes)
 
     def _ao_erro_fundamental(self: "FundamentalMixin", evento: Erro) -> None:
         """Reporta a falha catastrófica do job ao presenter."""

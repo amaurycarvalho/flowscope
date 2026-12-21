@@ -158,7 +158,7 @@ class TestLinhaBdrEnriquecido:
             auditor="DELOITTE",
         )
         colunas = montar_linhas({"AURA33": analise})[0]
-        texto = colunas[33]
+        texto = colunas[35]
         assert "CNPJ 33.010.451/0001-80" in texto
         assert "País de origem EUA" in texto
         assert "Setor Tecnologia" in texto
@@ -220,6 +220,6 @@ class TestAnaliseBdrEnriquecido:
         assert analise.nome_empresa_bdr == "Aura 360 Limited"
         assert analise.isin == "BRAURABDR001"
         colunas = montar_linhas({"AURA33": analise})[0]
-        assert "País de origem EUA" in colunas[33]
-        assert "Depositário Banco B3 S.A." in colunas[33]
-        assert "ISIN BRAURABDR001" in colunas[33]
+        assert "País de origem EUA" in colunas[35]
+        assert "Depositário Banco B3 S.A." in colunas[35]
+        assert "ISIN BRAURABDR001" in colunas[35]

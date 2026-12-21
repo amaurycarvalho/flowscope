@@ -176,17 +176,7 @@ class ActionsMixin(
             )
             chart.update(payload)
         elif isinstance(chart, FundamentalTablePanel):
-            dados = getattr(self, "_fundamental_data", {})
-            filtro = getattr(self, "_filtro_fundamental", FiltroFundamental())
-            selecionados = {t: dados[t] for t in tickers if t in dados}
-            chart.set_visible_columns(
-                self._colunas_fundamentais_visiveis(selecionados)
-            )
-            chart.update(
-                selecionados,
-                filtro_ativo=not filtro.vazio,
-            )
-            self._sincronizar_selecao_fundamental()
+            self._atualizar_painel_fundamental(chart, tickers)
         elif chart is getattr(self, "_fundamental_evolution_panel", None):
             self._update_fundamental_evolution()
         elif chart is getattr(self, "_documents_panel", None):
@@ -197,6 +187,7 @@ class ActionsMixin(
             chart.update(self._current_data, ticker=self._ticker_apresentado())
         else:
             chart.update(filtered)
+
 
     def _ticker_apresentado(self: "ActionsMixin") -> str | None:
         """Retorna o ticker apresentado nas sub-abas por ticker.
@@ -317,6 +308,20 @@ class ActionsMixin(
         self._ticker_selecionado = next(
             (ticker for ticker in ativos if ticker in dados), None
         )
+
+    def set_fundamental_avaliacoes(
+        self: "ActionsMixin", avaliacoes: dict
+    ) -> None:
+        """Armazena as avaliações Graham/Buffett já persistidas."""
+        self._fundamental_avaliacoes = dict(avaliacoes or {})
+        self._recarregar_mapa_apos_avaliacoes()
+
+    def set_fundamental_avaliacoes_simplificadas(
+        self: "ActionsMixin", avaliacoes: dict
+    ) -> None:
+        """Armazena as avaliações do perfil simplificado já persistidas."""
+        self._fundamental_avaliacoes_simplificadas = dict(avaliacoes or {})
+        self._recarregar_mapa_apos_avaliacoes()
 
     def set_performance_data(self: "ActionsMixin", dados: dict) -> None:
         """Armazena os resultados de performance por benchmark."""

@@ -72,8 +72,36 @@ class WiringMixin:
         self._documentos_adapters = self._obter_nucleo().documentos
 
     def _wire_noticias(self: "WiringMixin") -> None:
-        """Monta os adaptadores de notícias antes da construção das abas."""
+        """Monta notícias e avaliações antes da construção das abas."""
         self._noticias_adapters = self._obter_nucleo().noticias
+        self._wire_fundamental_avaliacoes()
+
+    def _wire_fundamental_avaliacoes(self: "WiringMixin") -> str:
+        """Monta stores e provedor de avaliações antes da construção das abas."""
+        from flowscope.application.fundamental_simplificado.perfis import (
+            ProvedorPerfisFundamental,
+            normalizar_perfil,
+        )
+
+        nucleo = self._obter_nucleo()
+        self._fundamental_history_store = nucleo.history_store
+        self._fundamental_rating_store = nucleo.fundamental_rating_store
+        self._fundamental_simplificado_rating_store = (
+            nucleo.fundamental_simplificado_rating_store
+        )
+        perfil_fundamental = normalizar_perfil(
+            (getattr(self, "_prefs", None) or {}).get(
+                "fundamental_profile"
+            )
+        )
+        self._fundamental_profile = perfil_fundamental
+        self._fundamental_avaliacoes_provider = ProvedorPerfisFundamental(
+            simplificado_store=nucleo.fundamental_simplificado_rating_store,
+            completo_store=nucleo.fundamental_rating_store,
+            perfil_padrao=perfil_fundamental,
+        )
+        self._guidance_store = nucleo.guidance_store
+        return perfil_fundamental
 
     def _on_background_iniciado(self: "WiringMixin", handle: "JobHandle") -> None:
         """Reflete o início de um job no estado ocupado do apresentador."""
@@ -117,8 +145,7 @@ class WiringMixin:
         self._aquisicao_noticias = nucleo.aquisicao_noticias
         self._deduplicar_documentos = nucleo.deduplicar_documentos
         self._deduplicar_noticias = nucleo.deduplicar_noticias
-        self._fundamental_history_store = nucleo.history_store
-        self._guidance_store = nucleo.guidance_store
+        perfil_fundamental = self._wire_fundamental_avaliacoes()
 
         self._controller = FlowScopeController(
             guard=nucleo.guard,
@@ -133,6 +160,12 @@ class WiringMixin:
             fundamental_acionistas_provider=nucleo.fundamental_acionistas_provider,
             fundamental_indexadores_provider=nucleo.fundamental_indexadores_provider,
             fundamental_history_store=nucleo.history_store,
+            fundamental_rating_store=nucleo.fundamental_rating_store,
+            fundamental_simplificado_rating_store=(
+                nucleo.fundamental_simplificado_rating_store
+            ),
+            fundamental_profile=perfil_fundamental,
+            fundamental_qualitative_provider=nucleo.fundamental_qualitative_provider,
             fundamental_resolver_fiagro=nucleo.resolver_fiagro,
             fundamental_classificador_fundo=getattr(
                 nucleo, "resolver_classificacao_fundo", None

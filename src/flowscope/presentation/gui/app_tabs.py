@@ -238,7 +238,8 @@ TAB_CONTENT = {
             ("\"Quais ativos estão na carteira, que tipo são e quão barato ou caro está o ativo frente ao lucro (ou último dividendo), ao FFO e ao patrimônio?\"\n\n", "italic"),
             ("Indicadores envolvidos: ", "bold"),
             (("• Identidade: ticker, nome, tipo (`Papel` para ações, ETFs e BDRs; `FII`) e sub-tipo (FII: prefixo `Tijolo:`/`Papel:` seguido de segmento e gestão; Papel: espécie, setor e subsetor; sem dados do Fundamentus, usa os rótulos determinísticos tijolo/papel/híbrido/fiagro/fiinfra ou ordinária/preferencial/ETF);\n"
-             "• Cotação e valor: P (Cotação), Preço Típico (média de 52 semanas), P / PT (desconto/prêmio da cotação frente ao preço típico), VP (VP/Cota) e P/VP;\n"
+             "• Cotação e valor: P (Cotação), Preço Típico (média de 52 semanas), P / PT (desconto/prêmio da cotação frente ao preço típico), Graham, Buffett, VP (VP/Cota) e P/VP;\n"
+             "• Graham e Buffett: recomendações independentes das duas filosofias, exibindo `Recomendação · confiança <nível>` ou `Inconclusivo · dados insuficientes`/`dados essenciais ausentes`; `N/A` indica ausência de avaliação; confiança/cobertura são distintas da pontuação e não há média entre filosofias;\n"
              "• P/L: para ações, o indicador reportado pela fonte; para FIIs, a cotação dividida pelo último dividendo anualizado (× 12), em anos;\n"
              "• Dividendos: Dividend Yield, última data-com, último dividendo (Rendimento), dividendo anterior e tendência do dividendo (último vs. anterior em cinco faixas);\n"
              "• Short interest: Shorts% (ações alugadas ÷ free float, em percentual com uma casa decimal), Volume de Shorts (classificação do Shorts%: Inexistente para 0%/N/A, Muito Baixo < 1%, Baixo < 3%, Alto ≤ 10% e Muito Alto > 10%), Fechamento Shorts (SIR, ações alugadas ÷ volume médio diário de negociação, em dias com uma casa decimal e sufixo `d`) e Risco Fechamento (classificação do SIR: Inexistente para 0/N/A, Muito Baixo < 2, Baixo < 4, Alto ≤ 5 e Muito Alto > 5);\n"
@@ -247,7 +248,8 @@ TAB_CONTENT = {
              "• Informações adicionais: LPA, ROE e ROIC (ação); Qtd Imóveis, Cap Rate, Vacância Média e percentuais por indexador (FII); Guidance (valor ou faixa por cota e período de validade) quando presente no cache do FII;\n"
              "• Dados fiscais: CNPJ e, para Papel, razão social; para FIIs, administrador e gestor.\n\n"), ""),
             ("Como interpretar: ", "bold"),
-            (("O P/L de um FII anualiza o último dividendo mensal (preço ÷ (último dividendo × 12)) para expressar a quantidade de anos, enquanto o P/L de uma ação é o lucro reportado pela fonte; "
+            (("As colunas Graham e Buffett exibem recomendações independentes: uma não é média da outra e cada filosofia combina Qualidade, Preço, bloqueios e cobertura de dados. A avaliação usa parâmetros versionados definidos na configuração da aplicação, com confiança explícita, aproximações declaradas e limitações; a interface não exibe o perfil configurado. Inconclusivo indica cobertura/evidência insuficiente ou dados essenciais ausentes (não é reprovação) e N/A indica ausência de avaliação. "
+             "O P/L de um FII anualiza o último dividendo mensal (preço ÷ (último dividendo × 12)) para expressar a quantidade de anos, enquanto o P/L de uma ação é o lucro reportado pela fonte; "
              "N/A indica ausência do dado. O Preço Típico é a referência de preço médio de 52 semanas ((máxima + mínima + cotação) / 3); o P / PT expressa o desconto (negativo) ou prêmio (positivo) da cotação frente a esse preço típico. "
              "O FFO/Receita indica quanto da receita vira caixa operacional; o Dividendos/Receita, quanto da receita é destinado a dividendos; e o Dividendos/FFO, quanto do caixa operacional é consumido pelos dividendos (abaixo de 100% o FFO cobre os dividendos, acima de 100% os dividendos superam o FFO e negativo o FFO foi negativo no período). "
              "O Shorts% expressa a magnitude relativa da aposta baixista sobre o free float (para FIIs, sobre o total de cotas, na ausência de free float); o Fechamento Shorts expressa a dificuldade operacional de fechamento em dias, com valores acima de 5 considerados altos. "
@@ -424,7 +426,7 @@ TAB_CONTENT = {
               "Oportunidades, Riscos e ameaças, Relações com entidades, Questões em aberto, Perspectivas futuras e Análise SWOT. "
               "Cada elemento traz descrição, premissas, evidências e conexões. A atualização é manual: use \"Atualizar mapa\" com a I.A. "
               "configurada (o botão \"Atualizar tudo\" permite selecionar documentos, notícias, resumos e mapas mentais; com a I.A. configurada, resumos e mapas podem ser incluídos no lote). "
-              "Sem mapa em cache, a árvore mostra orientação de geração. \"Copiar mapa\" copia a representação em Markdown. "
+              "Sem mapa em cache, a árvore mostra orientação de geração. A seção determinística de avaliação fundamentalista exibe confiança, cobertura, aproximações, pendências essenciais, limitações e evolução própria, conforme os parâmetros configurados na aplicação, sem exibir o perfil ao usuário. \"Copiar mapa\" copia a representação em Markdown. "
               "Fatos, declarações, interpretações, inferências e hipóteses são distinguidos visualmente; trate inferências e hipóteses como não confirmadas."), ""),
         ]
     ),
