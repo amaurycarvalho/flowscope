@@ -1,3 +1,7 @@
+## 0. Reavaliação obrigatória antes da implementação
+
+- [ ] 0.1 Reavaliar e adaptar esta change à arquitetura central de persistência em SQLite (change/ADR própria), revisando proposta, design, specs e tasks antes de iniciar qualquer implementação; confirmar localização do banco, schema/versionamento, migração, backup/integridade, convivência com FTS5/banco central e relação com os stores de documentos e notícias; registrar a aprovação explícita da revisão
+
 ## 1. Pré-requisitos e Setup
 
 - [ ] 1.1 Verificar que a `llm-chat` está implementada e registrar o resultado

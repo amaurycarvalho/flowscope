@@ -6,6 +6,10 @@ As portas `DocumentoIndexavel` e `DocumentSource` vivem em `domain/chat/ports.py
 
 Esta change **depende de** `chat-arvore-navegavel`: o chat passa a expor o estado local como árvore navegável, com manifesto estável como prefixo cacheável e a operação `buscar_semantico` no protocolo. A recuperação vetorial é o backend dessa operação e NÃO altera o manifesto nem a assinatura do estado.
 
+## Reavaliação obrigatória de persistência
+
+Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer implementação. Em particular, o banco próprio em `~/.flowscope/fii_docs.db`, a decisão de VectorStore SQLite (seção 1), o schema/versionamento, a localização dos dados, a convivência com o FTS5 e com o banco central, o backup/restauração e a extração de texto a partir dos stores persistentes precisam ser reconciliados com a fundação central de persistência. A seção 1 permanece provisória até essa revisão aprovada.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -28,6 +32,8 @@ Esta change **depende de** `chat-arvore-navegavel`: o chat passa a expor o estad
 Python puro, zero dependências nativas. Para ~5k chunks, a busca cosine O(n) leva ~5-10ms, suficiente para o volume esperado.
 
 Alternativa considerada: banco vetorial dedicado (ex.: `sqlite-vec`, Chroma) — descartado por adicionar dependências nativas e complexidade de empacotamento.
+
+**Reavaliação obrigatória:** a decisão de manter um banco SQLite próprio para o VectorStore fica condicionada à arquitetura central de persistência; se o VectorStore for mantido, deve reutilizar a fundação comum (localização, conexão, migrações, backup e integridade) ou justificar tecnicamente o banco separado.
 
 ### 2. fastembed como provider default de embedding
 
@@ -68,6 +74,8 @@ Alternativa considerada: substituir a cascata de documentos pela busca vetorial 
 - **[Trade-off] Indexação manual** → o usuário dispara via GUI/CLI, sem indexação automática em background.
 
 ## Migration Plan
+
+**Pré-requisito:** concluir a reavaliação e adaptação à arquitetura central de persistência descrita acima antes de iniciar qualquer passo.
 
 1. Confirmar que a `llm-chat` e a `llm-core` estão implementadas.
 2. Confirmar que a `chat-arvore-navegavel` está implementada (árvore + operação `buscar_semantico`).

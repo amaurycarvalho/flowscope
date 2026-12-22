@@ -1,3 +1,5 @@
+**Reavaliação obrigatória antes da implementação:** esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer task de implementação. As decisões atuais de persistência — VectorStore em SQLite próprio em `~/.flowscope/fii_docs.db`, schema/versionamento, localização do banco, convivência com o FTS5 e com o banco central, backup e migração — são provisórias e ficam condicionadas a essa revisão aprovada.
+
 ## Why
 
 A `llm-chat` responde a partir da árvore de conhecimento navegável e da navegação lexical, sem embeddings. Isso atende perguntas diretas, mas não escala para busca semântica sobre grandes volumes de documentos. Esta change adiciona a recuperação vetorial como evolução dependente da `llm-chat` e, sobretudo, da `chat-arvore-navegavel`, que define o protocolo da árvore e a operação `buscar_semantico`.

@@ -12,6 +12,10 @@ Ver `proposal.md` para motivação e escopo. O estado atual que condiciona o des
 - A tabela de Fundamentos, o filtro, a ordenação, o CSV e a seção do Mapa Mental assumem hoje os dois núcleos Graham/Buffett e colunas estáticas.
 - `B3MarketPricePort` usado pela análise atual é alimentado com dados diários da watchlist; o universo relativo precisa de dados de mercado no escopo de todos os constituintes.
 
+## Reavaliação obrigatória de persistência
+
+Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer implementação. As decisões da seção 8 — snapshots em arquivos JSON endereçados por hash, avaliações em JSONL append-only por ticker, localização dos arquivos, schema/versionamento e política de retenção sem expurgo — são provisórias e devem ser reconciliadas com a fundação central de persistência, incluindo integridade referencial, migração dos históricos existentes e reprodução. A seção 8 permanece provisória até essa revisão aprovada.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -165,6 +169,8 @@ A pontuação composta É o percentil composto usado nas faixas. Alternativa des
 
 ### 8. Persistência e reprodução
 
+**Decisão provisória:** os formatos, a localização e a política de retenção descritos nesta seção devem ser reavaliados e adaptados à arquitetura central de persistência em SQLite antes da implementação (ver "Reavaliação obrigatória de persistência").
+
 - Store de snapshots: arquivos JSON imutáveis endereçados por hash, sem expurgo automático.
 - Store de avaliações: JSONL append-only próprio por ticker, com codec e versão próprios.
 - Cada avaliação registra perfil/versão, parâmetros efetivos e fingerprint, ticker, classe/subtipo/segmento, data de referência, status, universo e filtros, referência/hash do snapshot, indicadores de entrada, percentis individuais, pesos, amostra por indicador, cobertura, confiança, exclusões com motivos e limitações.
@@ -209,7 +215,7 @@ Os defaults versionados ficam no código; o bloco é opcional, tem validação e
 
 ## Migration Plan
 
-1. Aprovar proposta, design e specs; registrar a aprovação antes de iniciar qualquer implementação.
+1. Aprovar proposta, design e specs, incluindo a reavaliação e adaptação à arquitetura central de persistência em SQLite; registrar a aprovação antes de iniciar qualquer implementação.
 2. Implementar fundação de perfis e motor relativo sem ativar o perfil por padrão; o comportamento de `gb_simple_v1` e `gb_complete_v1` permanece idêntico.
 3. Adicionar campos opcionais de segmento/classificação de FII com codec retrocompatível e testes de leitura de históricos antigos.
 4. Implementar captura e store de snapshots, depois ações, FIIs, apresentação e reprodução, conforme as fases das tasks.

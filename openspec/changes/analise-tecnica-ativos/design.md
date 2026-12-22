@@ -14,6 +14,10 @@ Ver `proposal.md` para motivação e escopo, e as specs da change para o comport
 - `config.json` é lido por módulos distintos (`presentation/gui/app.py` para preferências, `infrastructure/referencia.py` para data de referência, `infrastructure/feature_flags.py` para flags pontuadas, `infrastructure/llm/config.py` para LLM). Não há validação centralizada de perfil técnico.
 - A change `avaliacao-fundamentalista-relativa` está ativa na mesma branch e também altera colunas, filtro, ordenação e Mapa Mental.
 
+## Reavaliação obrigatória de persistência
+
+Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer implementação. Em particular, a persistência em JSONL sob `~/.cache/flowscope/technical-analysis/`, a alternativa de SQLite descartada na seção 7, a localização dos dados, o schema/versionamento, a migração, a retenção, a concorrência e a relação com o cache de mercado precisam ser reconciliados com a fundação central de persistência. A seção 7 permanece provisória até essa revisão aprovada.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -126,7 +130,7 @@ O store fica em `~/.cache/flowscope/technical-analysis/<TICKER>.jsonl` (namespac
 - Escrita: lock por arquivo em processo + `_atomic_write_bytes` (append montando o novo conteúdo completo, como nos stores atuais); falha não altera o arquivo. Um lock/registro de in-flight por identidade evita cálculo redundante simultâneo no processo. Não há cálculo incremental na v1; recálculo completo é barato para séries de centenas de pontos e garante consistência.
 - Política de resultado antigo: não exibir como válido; se uma tela exibir último resultado conhecido enquanto o recomputo ocorre, ele deve vir marcado com `data_as_of` claramente identificado como desatualizado.
 
-Alternativa descartada: arquivo JSON único sobrescrito por ticker. Perde histórico/auditoria e permite que uma escrita antiga apague a recente. Alternativa descartada: SQLite. Introduziria segunda infraestrutura de armazenamento sem justificativa, contrariando a spec.
+Alternativa descartada: arquivo JSON único sobrescrito por ticker. Perde histórico/auditoria e permite que uma escrita antiga apague a recente. Alternativa descartada: SQLite. Introduziria segunda infraestrutura de armazenamento sem justificativa, contrariando a spec. **Reavaliação obrigatória:** essa rejeição de SQLite e a decisão por JSONL ficam suspensas até a revisão da arquitetura central de persistência descrita no início deste design; a decisão final deve ser registrada antes de implementar.
 
 ### 8. Integração na apresentação
 

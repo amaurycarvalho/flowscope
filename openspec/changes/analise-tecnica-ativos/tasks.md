@@ -1,5 +1,9 @@
 # Tasks
 
+## 0. Reavaliação obrigatória antes da implementação
+
+- [ ] 0.1 Reavaliar e adaptar esta change à arquitetura central de persistência em SQLite (change/ADR própria), revisando proposta, design, specs e tasks antes de iniciar qualquer implementação; confirmar localização dos dados, schema/versionamento, migração, retenção, concorrência e relação com o cache de mercado; registrar a aprovação explícita da revisão
+
 ## 1. Configuração, perfis e contrato-base
 
 - [ ] 1.1 Criar o leitor validado do bloco `technical_analysis` do `config.json` com defaults formais (`enabled=true`, `calculation_profile=standard_v1`), rejeição explícita de perfil presente inválido e estado desabilitado; verificar com testes de bloco ausente, válido, desabilitado, perfil desconhecido e JSON malformado

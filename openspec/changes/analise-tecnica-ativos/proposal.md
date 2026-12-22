@@ -1,5 +1,7 @@
 # Proposal
 
+**Reavaliação obrigatória antes da implementação:** esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer task de implementação. As decisões atuais de persistência — store JSONL em `~/.cache/flowscope/technical-analysis/<TICKER>.jsonl`, rejeição de SQLite, localização dos dados, schema/versionamento, migração, retenção, concorrência e relação com o cache de mercado — são provisórias e ficam condicionadas a essa revisão aprovada.
+
 ## Why
 
 O FlowScope já reúne fundamentos, evolução histórica e um mapa mental determinístico do ticker, mas não responde como o ativo se comporta tecnicamente no mercado de forma reproduzível e auditável. A análise técnica precisa existir como dimensão independente, alimentada pela série real já disponível no cache de mercado, sem se confundir com Graham/Buffett nem depender de IA ou de aquisição nova de dados.

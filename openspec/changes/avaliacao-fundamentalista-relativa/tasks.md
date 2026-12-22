@@ -4,6 +4,7 @@
 
 - [ ] 0.1 Revisar `proposal.md`, `design.md` e as specs desta change com o mantenedor, confirmando snapshots imutáveis obrigatórios, histórico estrito, captura sob demanda, erro explícito para perfil desconhecido e pontuação composta como percentil composto; verificar que a aprovação está registrada antes de qualquer alteração de código
 - [ ] 0.2 Confirmar que `GB_SIMPLE_V1` continua sendo o padrão e que nenhum resultado ou histórico absoluto será alterado; verificar que a decisão de aprovação não inclui implementação automática nesta etapa
+- [ ] 0.3 Reavaliar e adaptar esta change à arquitetura central de persistência em SQLite (change/ADR própria), revisando proposta, design, specs e tasks antes de iniciar qualquer implementação; confirmar formato e localização dos snapshots e avaliações, schema/versionamento, migração dos históricos existentes, integridade referencial, retenção e reprodução; registrar a aprovação explícita da revisão
 
 ## 1. Fundação de perfis e configuração
 

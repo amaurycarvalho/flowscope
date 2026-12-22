@@ -2,6 +2,8 @@
 
 **Estado de planejamento:** esta change é uma proposta e REQUER revisão e aprovação explícita antes de qualquer implementação.
 
+**Reavaliação obrigatória antes da implementação:** esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer task de implementação. As decisões atuais de persistência — snapshots JSON imutáveis endereçados por hash, JSONL append-only por ticker, ausência de expurgo, localização dos dados e convivência com os históricos fundamentalistas existentes — são provisórias e ficam condicionadas a essa revisão aprovada.
+
 ## Why
 
 O FlowScope já avalia ativos em termos absolutos por Graham e Buffett, mas não responde como um ativo se posiciona em relação aos seus pares de mercado. Um perfil relativo permite comparar ações e FIIs de tijolo dentro de universos compatíveis, sem transformar posição relativa em recomendação absoluta e sem expor avaliações históricas a viés de sobrevivência.
