@@ -65,13 +65,215 @@ CREATE TABLE cutover_state (
 )
 
 
+MIGRATION_MARKET_INSTRUMENTS = Migration(
+    id="0003_market_instruments",
+    version=3,
+    description="Cria registro de instrumentos e aliases com vigência",
+    sql="""
+CREATE TABLE instrumento (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    categoria TEXT,
+    mercado TEXT,
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE instrumento_alias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    valor TEXT NOT NULL,
+    fonte TEXT NOT NULL,
+    observado_em TEXT NOT NULL,
+    vigente_desde TEXT,
+    vigente_ate TEXT,
+    criado_em TEXT NOT NULL
+);
+CREATE UNIQUE INDEX ux_instrumento_alias_ativo
+    ON instrumento_alias(tipo, valor) WHERE vigente_ate IS NULL;
+CREATE INDEX ix_instrumento_alias_instrumento
+    ON instrumento_alias(instrumento_id, tipo);
+CREATE INDEX ix_instrumento_alias_valor
+    ON instrumento_alias(tipo, valor);
+""",
+)
+
+MIGRATION_MARKET_QUOTES = Migration(
+    id="0004_market_quotes",
+    version=4,
+    description="Cria proveniência de arquivos B3 e cotações diárias normalizadas",
+    sql="""
+CREATE TABLE arquivo_mercado_b3 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data_pregao TEXT NOT NULL,
+    caminho_relativo TEXT NOT NULL,
+    hash_sha256 TEXT NOT NULL,
+    import_run_id INTEGER REFERENCES import_runs(id) ON DELETE SET NULL,
+    processado_em TEXT NOT NULL,
+    divergencia INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(data_pregao, hash_sha256)
+);
+CREATE INDEX ix_arquivo_mercado_b3_data
+    ON arquivo_mercado_b3(data_pregao);
+CREATE TABLE cotacao_diaria (
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    data_pregao TEXT NOT NULL,
+    segmento TEXT NOT NULL,
+    preco_minimo INTEGER NOT NULL,
+    preco_maximo INTEGER NOT NULL,
+    preco_medio INTEGER NOT NULL,
+    preco_ultimo INTEGER NOT NULL,
+    qtd_negocios INTEGER NOT NULL,
+    volume_financeiro INTEGER NOT NULL,
+    qtd_instrumentos INTEGER NOT NULL,
+    arquivo_id INTEGER REFERENCES arquivo_mercado_b3(id) ON DELETE SET NULL,
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (instrumento_id, data_pregao, segmento)
+);
+CREATE INDEX ix_cotacao_diaria_data
+    ON cotacao_diaria(data_pregao);
+""",
+)
+
+MIGRATION_MARKET_SNAPSHOTS = Migration(
+    id="0005_market_snapshots",
+    version=5,
+    description="Cria snapshots de carteira/listagem, fechamentos e short interest",
+    sql="""
+CREATE TABLE indice_carteira_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    indice TEXT NOT NULL,
+    observado_em TEXT NOT NULL,
+    data_referencia TEXT,
+    hash_conteudo TEXT NOT NULL,
+    criado_em TEXT NOT NULL
+);
+CREATE INDEX ix_indice_carteira_snapshot_indice
+    ON indice_carteira_snapshot(indice, observado_em, id);
+CREATE TABLE indice_carteira_item (
+    snapshot_id INTEGER NOT NULL
+        REFERENCES indice_carteira_snapshot(id) ON DELETE CASCADE,
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    ticker TEXT NOT NULL,
+    ordem INTEGER NOT NULL,
+    qtd_teorica INTEGER,
+    participacao TEXT,
+    PRIMARY KEY (snapshot_id, ticker)
+);
+CREATE TABLE listagem_fundos_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo_fundo TEXT NOT NULL,
+    total_records INTEGER NOT NULL,
+    completa INTEGER NOT NULL,
+    observado_em TEXT NOT NULL,
+    hash_conteudo TEXT NOT NULL,
+    criado_em TEXT NOT NULL
+);
+CREATE INDEX ix_listagem_fundos_snapshot_tipo
+    ON listagem_fundos_snapshot(tipo_fundo, completa, observado_em, id);
+CREATE TABLE listagem_fundos_item (
+    snapshot_id INTEGER NOT NULL
+        REFERENCES listagem_fundos_snapshot(id) ON DELETE CASCADE,
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    ordem INTEGER NOT NULL,
+    acronym TEXT NOT NULL,
+    id_primario TEXT,
+    fund_name TEXT,
+    trading_name TEXT,
+    PRIMARY KEY (snapshot_id, ordem)
+);
+CREATE TABLE indice_fechamento (
+    indice TEXT NOT NULL,
+    data TEXT NOT NULL,
+    fechamento INTEGER NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (indice, data)
+);
+CREATE TABLE short_interest (
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    data_referencia TEXT NOT NULL,
+    acoes_alugadas INTEGER NOT NULL,
+    isin TEXT,
+    empresa TEXT,
+    tipo TEXT,
+    mercado TEXT,
+    fonte TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (instrumento_id, data_referencia)
+);
+CREATE INDEX ix_short_interest_data
+    ON short_interest(data_referencia);
+""",
+)
+
+MIGRATION_MARKET_PROVENTOS = Migration(
+    id="0006_market_proventos",
+    version=6,
+    description="Cria proventos estruturados e evidências documentais",
+    sql="""
+CREATE TABLE provento (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    chave_natural TEXT NOT NULL UNIQUE,
+    hash_conteudo TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    data_base TEXT,
+    data_pagamento TEXT,
+    data_informacao TEXT,
+    valor_por_unidade TEXT NOT NULL,
+    valor_por_unidade_literal TEXT NOT NULL,
+    periodo_referencia TEXT NOT NULL DEFAULT '',
+    isento_ir INTEGER NOT NULL DEFAULT 0,
+    ano_referencia INTEGER,
+    nota_isencao TEXT,
+    codigo_isin TEXT,
+    codigo_negociacao TEXT,
+    entidade_nome TEXT,
+    entidade_cnpj TEXT,
+    entidade_nome_administrador TEXT,
+    entidade_cnpj_administrador TEXT,
+    entidade_responsavel TEXT,
+    entidade_telefone TEXT,
+    fonte_principal TEXT NOT NULL,
+    prioridade INTEGER NOT NULL,
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE INDEX ix_provento_instrumento
+    ON provento(instrumento_id, tipo, data_base);
+CREATE TABLE provento_evidencia (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provento_id INTEGER NOT NULL REFERENCES provento(id) ON DELETE CASCADE,
+    fonte TEXT NOT NULL,
+    prioridade INTEGER NOT NULL,
+    documento_relativo TEXT,
+    documento_id TEXT,
+    url TEXT,
+    extraido_em TEXT NOT NULL
+);
+CREATE INDEX ix_provento_evidencia_provento
+    ON provento_evidencia(provento_id);
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
-    """Retorna a lista ordenada e determinística de migrações da fundação."""
-    return (MIGRATION_IMPORT_CONTROL, MIGRATION_CUTOVER_STATE)
+    """Retorna a lista ordenada e determinística de migrações do schema."""
+    return (
+        MIGRATION_IMPORT_CONTROL,
+        MIGRATION_CUTOVER_STATE,
+        MIGRATION_MARKET_INSTRUMENTS,
+        MIGRATION_MARKET_QUOTES,
+        MIGRATION_MARKET_SNAPSHOTS,
+        MIGRATION_MARKET_PROVENTOS,
+    )
 
 
 __all__ = [
     "MIGRATION_CUTOVER_STATE",
     "MIGRATION_IMPORT_CONTROL",
+    "MIGRATION_MARKET_INSTRUMENTS",
+    "MIGRATION_MARKET_PROVENTOS",
+    "MIGRATION_MARKET_QUOTES",
+    "MIGRATION_MARKET_SNAPSHOTS",
     "default_migrations",
 ]

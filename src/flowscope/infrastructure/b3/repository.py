@@ -10,17 +10,22 @@ from flowscope.application.calendar.ports import (
     WeekendBusinessDayLookup,
 )
 from flowscope.application.cancellation import CancellationToken
+from flowscope.application.market_ports import (
+    MarketIndexPort,
+    MarketQuotesPort,
+    MarketSourceGate,
+)
 from flowscope.application.ports import DataRepository, IndexHistoryRepository
 from flowscope.domain.entities import TradeDay
 from flowscope.domain.index_history import IndexClose
+from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.domain.sampling import SamplingConfig
 from flowscope.infrastructure.b3.calendar import fibonacci_dates, resolve_dates
 from flowscope.infrastructure.b3.client import B3Client
 from flowscope.infrastructure.b3.parser import (
     INDEX_HISTORY_SCHEMA_VERSION,
-    ParseError,
-    parse_csv,
 )
+from flowscope.infrastructure.b3.repository_sqlite import B3RepositorySqliteMixin
 
 logger = logging.getLogger(__name__)
 
@@ -34,17 +39,24 @@ def _checar(cancel_token: CancellationToken | None) -> None:
         cancel_token.raise_if_cancelled()
 
 
-class B3DataRepository(DataRepository, IndexHistoryRepository):
+class B3DataRepository(B3RepositorySqliteMixin, DataRepository, IndexHistoryRepository):
     """Implementa os ports de dados e de série de índices com cache local."""
 
     def __init__(
         self: "B3DataRepository",
         client: B3Client | None = None,
         business_day: BusinessDayLookup | None = None,
+        *,
+        quotes_port: MarketQuotesPort | None = None,
+        index_port: MarketIndexPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
-        """Inicializa o repositório com o cliente B3 e o lookup de dia útil."""
+        """Inicializa o repositório com o cliente B3, lookup e portas."""
         self._business_day = business_day or WeekendBusinessDayLookup()
         self._client = client or B3Client(business_day=self._business_day)
+        self._quotes = quotes_port
+        self._indexes = index_port
+        self._gate = gate
 
     def get_available_dates(self: "B3DataRepository", ref_date: date,
                             config: SamplingConfig | None = None) -> list[date]:
@@ -73,7 +85,16 @@ class B3DataRepository(DataRepository, IndexHistoryRepository):
             business_day=self._business_day,
         )
 
+    def _sqlite_ativo(self: "B3DataRepository") -> bool:
+        """Indica se o domínio de mercado está em SQLite."""
+        return (
+            self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
+
     def _has_data(self: "B3DataRepository", d: date) -> bool:
+        if self._sqlite_ativo() and self._quotes is not None:
+            return self._quotes.possui_dados(d)
         content = self._client._cache.get(d)
         if content is None:
             return True
@@ -91,7 +112,10 @@ class B3DataRepository(DataRepository, IndexHistoryRepository):
             return []
         fechamentos: list[IndexClose] = []
         for year in range(start.year, end.year + 1):
-            fechamentos.extend(self._get_index_year(index, year))
+            if self._sqlite_ativo() and self._indexes is not None:
+                fechamentos.extend(self._get_index_year_sqlite(index, year))
+            else:
+                fechamentos.extend(self._get_index_year(index, year))
         return [c for c in fechamentos if start <= c.date <= end]
 
     def _get_index_year(
@@ -136,6 +160,8 @@ class B3DataRepository(DataRepository, IndexHistoryRepository):
                           cancel_token: CancellationToken | None = None) -> list[str]:
         """Retorna a lista de tickers do índice, informando o progresso via callback."""
         _checar(cancel_token)
+        if self._sqlite_ativo() and self._indexes is not None:
+            return self._index_tickers_sqlite(index, progress_callback)
         return self._client.fetch_portfolio(index, progress_callback=progress_callback)
 
     def fetch_trades(
@@ -145,34 +171,17 @@ class B3DataRepository(DataRepository, IndexHistoryRepository):
         cancel_token: CancellationToken | None = None,
     ) -> list[TradeDay]:
         """Baixa e combina as negociações das datas informadas, filtrando por tickers quando indicado."""
-        all_trades: list[TradeDay] = []
-        for d in date_range:
-            _checar(cancel_token)
-            try:
-                content = self._client.fetch_file(
-                    d, progress_callback=progress_callback, cache_only=cache_only,
-                )
-                if content is None:
-                    continue
-                trades = parse_csv(content)
-                if tickers is not None:
-                    trades = [
-                        t for t in trades if t.ticker.value in tickers
-                    ]
-                all_trades.extend(trades)
-            except ParseError as e:
-                logger.warning("Erro ao processar CSV da data %s: %s", d, e)
-                if progress_callback:
-                    progress_callback(f"{d} (erro ao processar CSV)", True)
-                continue
-            except Exception as e:
-                logger.warning(
-                    "Erro ao baixar dados da data %s: %s. Pulando esta data.", d, e
-                )
-                if progress_callback:
-                    progress_callback(f"{d} (erro ao baixar)", True)
-                continue
-        return all_trades
+        if self._sqlite_ativo() and self._quotes is not None:
+            return self._fetch_trades_sqlite(
+                date_range,
+                tickers,
+                progress_callback,
+                cache_only,
+                cancel_token,
+            )
+        return self._fetch_trades_legado(
+            date_range, tickers, progress_callback, cache_only, cancel_token
+        )
 
 
 def _closes_from_values(values: object) -> list[IndexClose]:

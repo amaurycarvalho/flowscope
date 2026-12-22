@@ -42,9 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     _adicionar_subcomando_mcp(subcomandos)
     from flowscope.presentation.cli_acoes import adicionar_subcomandos_acao
     from flowscope.presentation.cli_consultas import adicionar_subcomandos_consulta
+    from flowscope.presentation.cli_persistencia import (
+        adicionar_subcomando_persistencia,
+    )
 
     adicionar_subcomandos_acao(subcomandos)
     adicionar_subcomandos_consulta(subcomandos)
+    adicionar_subcomando_persistencia(subcomandos)
     return parser
 
 

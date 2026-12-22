@@ -8,9 +8,14 @@ de FII/FIAGRO ``fii_proventos.php?papel={TICKER}``, normalizando as linhas em
 
 import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 
+from flowscope.application.market_ports import (
+    MarketProventosPort,
+    MarketSourceGate,
+)
 from flowscope.domain.fii.dividends import DividendoConsolidado
+from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.infrastructure.cache import CacheManager
 
 from .client import FundamentusClient
@@ -33,13 +38,26 @@ class FundamentusDividendHistoryProvider:
         cache: CacheManager | None = None,
         ttl_days: int = _TTL_DIAS,
         fii_loader: Callable[[str], str] | None = None,
+        *,
+        proventos_port: MarketProventosPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
-        """Inicializa o provider com os loaders, o cliente e o cache opcional."""
+        """Inicializa o provider com loaders, cliente, cache e portas."""
         self._client = client or FundamentusClient()
         self._loader = loader or self._client.fetch_proventos
         self._fii_loader = fii_loader or self._client.fetch_fii_proventos
         self._cache = cache
         self._ttl_days = ttl_days
+        self._proventos_port = proventos_port
+        self._gate = gate
+
+    def _sqlite_ativo(self: "FundamentusDividendHistoryProvider") -> bool:
+        """Indica se o domínio de mercado está em SQLite."""
+        return (
+            self._proventos_port is not None
+            and self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
 
     def obter_dividendos(
         self: "FundamentusDividendHistoryProvider",
@@ -51,6 +69,8 @@ class FundamentusDividendHistoryProvider:
         Consulta primeiro a página de ações e, se ela não retornar proventos,
         consulta a página de rendimentos de FII/FIAGRO.
         """
+        if self._sqlite_ativo():
+            return self._obter_sqlite(ticker, reference_date)
         dividendos = self._parse(self._carregar(ticker), parse_proventos)
         if not dividendos:
             dividendos = self._parse(
@@ -62,6 +82,56 @@ class FundamentusDividendHistoryProvider:
             if dividendo.data_base is None
             or dividendo.data_base <= reference_date
         ]
+
+    def _obter_sqlite(
+        self: "FundamentusDividendHistoryProvider",
+        ticker: str,
+        reference_date: date,
+    ) -> list[DividendoConsolidado]:
+        """Pós-cutover: lê proventos do banco e persiste nova extração."""
+        persistidos = self._proventos_port.obter_dividendos(
+            ticker, reference_date
+        )
+        if persistidos:
+            return persistidos
+        dividendos = self._parse(self._carregar(ticker), parse_proventos)
+        sufixo = "proventos"
+        if not dividendos:
+            dividendos = self._parse(
+                self._carregar_fii(ticker), parse_proventos_fii
+            )
+            sufixo = "fii_proventos"
+        filtrados = [
+            dividendo
+            for dividendo in dividendos
+            if dividendo.data_base is None
+            or dividendo.data_base <= reference_date
+        ]
+        self._persistir(ticker, sufixo, filtrados)
+        return self._proventos_port.obter_dividendos(ticker, reference_date)
+
+    def _persistir(
+        self: "FundamentusDividendHistoryProvider",
+        ticker: str,
+        sufixo: str,
+        dividendos: list[DividendoConsolidado],
+    ) -> None:
+        """Grava os dividendos extraídos como proventos estruturados."""
+        if not dividendos:
+            return
+        normalizado = ticker.strip().upper()
+        agora = datetime.now(UTC).isoformat()
+        documento = f"fundamentus_{sufixo}_{normalizado}"
+        for dividendo in dividendos:
+            self._proventos_port.salvar_provento(
+                normalizado,
+                tipo="Rendimento",
+                valor_por_unidade=dividendo.valor,
+                data_base=dividendo.data_base,
+                fonte=dividendo.fonte or "FUNDAMENTUS",
+                documento_id=documento,
+                observado_em=agora,
+            )
 
     def _parse(
         self: "FundamentusDividendHistoryProvider",

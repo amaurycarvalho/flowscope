@@ -2,9 +2,15 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
+from flowscope.application.market_ports import (
+    MarketIdentityPort,
+    MarketSourceGate,
+)
 from flowscope.domain.b3 import B3Fund
 from flowscope.domain.cvm import normalizar_cnpj
+from flowscope.domain.market import DOMINIO_MERCADO, IdentidadeFundo
 from flowscope.infrastructure.b3.fund_identity_store import (
     FundIdentityRecord,
     JsonFundIdentityStore,
@@ -12,7 +18,13 @@ from flowscope.infrastructure.b3.fund_identity_store import (
 from flowscope.infrastructure.b3.funds_client import (
     B3FundosClient,
     ResolucaoCandidato,
+    _chave_cache,
 )
+from flowscope.infrastructure.b3.funds_client.constants import (
+    _PREFIXO_IDENTIDADE_FRESCOR,
+    TTL_RESOLUCAO_TICKER_DIAS,
+)
+from flowscope.infrastructure.cache import CacheManager
 
 _DIGITOS_CNPJ = 14
 
@@ -35,10 +47,25 @@ class B3FundRepository:
         self: "B3FundRepository",
         client: B3FundosClient | None = None,
         identity_store: JsonFundIdentityStore | None = None,
+        *,
+        identity_port: MarketIdentityPort | None = None,
+        gate: MarketSourceGate | None = None,
+        cache: CacheManager | None = None,
     ) -> None:
-        """Inicializa o repositório com o cliente e o store de identidade."""
+        """Inicializa o repositório com cliente, store e porta de identidade."""
         self._client = client or B3FundosClient()
         self._identity_store = identity_store
+        self._identity_port = identity_port
+        self._gate = gate
+        self._cache = cache
+
+    def _sqlite_ativo(self: "B3FundRepository") -> bool:
+        """Indica se o domínio de mercado está em SQLite."""
+        return (
+            self._identity_port is not None
+            and self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
 
     def tipo_fundo(self: "B3FundRepository", ticker: str) -> str | None:
         """Retorna o tipo de fundo do ticker na B3, ou ``None`` sem dados."""
@@ -46,6 +73,11 @@ class B3FundRepository:
 
     def obter_tipo_fundo(self: "B3FundRepository", ticker: str) -> str | None:
         """Retorna o tipo persistido da identidade, consultando a B3 se preciso."""
+        if self._sqlite_ativo():
+            identidade = self._identity_port.obter_identidade_fundo(ticker)
+            if identidade is not None and identidade.type_fund:
+                return identidade.type_fund
+            return self.tipo_fundo(ticker)
         if self._identity_store is not None:
             registro = self._identity_store.obter(ticker)
             if registro is not None and registro.type_fund:
@@ -60,6 +92,8 @@ class B3FundRepository:
         incompleta, recorre ao registro persistido, quando existir.
         """
         chave = ticker.strip().upper()
+        if self._sqlite_ativo():
+            return self._find_by_ticker_sqlite(chave)
         try:
             resolucao = self._resolver(chave)
         except Exception:  # resolução tolerante
@@ -71,6 +105,74 @@ class B3FundRepository:
         if resolucao.completa:
             return None
         return self._identidade_persistida(chave)
+
+    def _find_by_ticker_sqlite(
+        self: "B3FundRepository", chave: str
+    ) -> B3Fund | None:
+        """Resolve usando o registro de instrumentos e metadados de frescor."""
+        identidade = self._identity_port.obter_identidade_fundo(chave)
+        if identidade is not None and self._fresco(chave):
+            return _fundo_de_identidade(identidade)
+        try:
+            resolucao = self._resolver(chave)
+        except Exception:  # fallback para identidade persistida
+            return _fundo_de_identidade(identidade) if identidade else None
+        fundo = self._fundo_de_resolucao(chave, resolucao)
+        if fundo is not None:
+            self._persistir_sqlite(fundo, resolucao.tipo_fund, chave)
+            return fundo
+        if resolucao.completa:
+            return None
+        return _fundo_de_identidade(identidade) if identidade else None
+
+    def _fresco(self: "B3FundRepository", ticker: str) -> bool:
+        """Verifica o TTL do metadado de frescor da identidade do ticker."""
+        if self._cache is None:
+            return False
+        meta = self._cache.read_meta(
+            _chave_cache(_PREFIXO_IDENTIDADE_FRESCOR, ticker)
+        )
+        if not isinstance(meta, dict):
+            return False
+        bruto = meta.get("cached_at")
+        if not isinstance(bruto, str):
+            return False
+        try:
+            momento = datetime.fromisoformat(bruto)
+        except ValueError:
+            return False
+        if momento.tzinfo is None:
+            momento = momento.replace(tzinfo=UTC)
+        return (
+            datetime.now(UTC) - momento
+        ).days < TTL_RESOLUCAO_TICKER_DIAS
+
+    def _persistir_sqlite(
+        self: "B3FundRepository",
+        fundo: B3Fund,
+        type_fund: str | None,
+        chave: str,
+    ) -> None:
+        """Grava a identidade no registro de instrumentos e metadados."""
+        cnpj = normalizar_cnpj(fundo.trading_name)
+        cnpj_valido = cnpj if len(cnpj) == _DIGITOS_CNPJ else None
+        agora = datetime.now(UTC).isoformat()
+        self._identity_port.salvar_identidade_fundo(
+            fundo.ticker,
+            id_fnet=fundo.fnet_id,
+            primary_id=fundo.primary_id,
+            name=fundo.name,
+            trading_name=fundo.trading_name,
+            cnpj=cnpj_valido,
+            type_fund=type_fund,
+            fonte="B3",
+            observado_em=agora,
+        )
+        if self._cache is not None:
+            self._cache.write_meta(
+                _chave_cache(_PREFIXO_IDENTIDADE_FRESCOR, chave),
+                {"cached_at": agora, "ticker": chave},
+            )
 
     def resolver_code_cvm(
         self: "B3FundRepository", ticker: str
@@ -191,6 +293,17 @@ class B3FundRepository:
         if registro is None:
             return None
         return _fundo_do_registro(registro)
+
+
+def _fundo_de_identidade(identidade: IdentidadeFundo) -> B3Fund:
+    """Reconstrói ``B3Fund`` a partir da identidade persistida em SQLite."""
+    return B3Fund(
+        ticker=identidade.ticker,
+        fnet_id=identidade.id_fnet,
+        primary_id=identidade.primary_id,
+        name=identidade.name,
+        trading_name=identidade.cnpj or identidade.trading_name,
+    )
 
 
 def _fundo_do_registro(registro: FundIdentityRecord) -> B3Fund:

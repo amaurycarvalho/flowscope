@@ -57,6 +57,7 @@ from flowscope.infrastructure.b3.noticias_vinculo import baixar_conteudo_vincula
 from flowscope.infrastructure.b3.renda_fixa_documentos import (
     criar_listador_documentos,
 )
+from flowscope.infrastructure.b3.reports_repository import B3ReportsRepository
 from flowscope.infrastructure.b3.repository import B3DataRepository
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.calendar import (
@@ -134,6 +135,13 @@ from flowscope.infrastructure.performance import (
 from flowscope.infrastructure.persistence.bootstrap import (
     PersistenceRuntime,
     initialize_persistence,
+)
+from flowscope.infrastructure.persistence.cutover import CutoverService
+from flowscope.infrastructure.persistence.market_migration import (
+    MarketMigrationService,
+)
+from flowscope.infrastructure.persistence.market_repositories import (
+    MarketRepository,
 )
 from flowscope.infrastructure.persistence.migrations.runner import Migration
 from flowscope.infrastructure.persistence.paths import DataPaths
@@ -457,6 +465,9 @@ class Nucleo:
     llm_factory: Callable[[], LLMPort]
     logger: PythonLogAdapter
     persistence: PersistenceRuntime
+    market_repository: MarketRepository
+    market_gate: CutoverService
+    market_migration: MarketMigrationService
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -508,6 +519,10 @@ def montar_nucleo(
         app_version=__version__,
         migrations=migrations,
     )
+    market_repository = MarketRepository(persistencia.manager)
+    market_gate = CutoverService(
+        persistencia.manager, persistencia.paths, persistencia.backup
+    )
     documentos = montar_adaptadores_documentos(base)
     noticias = montar_adaptadores_noticias(base)
     mapa_mental = montar_adaptadores_mapa_mental(
@@ -516,12 +531,30 @@ def montar_nucleo(
     calendar = build_calendar_services(cache_dir=base)
     lookup = calendar.lookup
     repo = B3DataRepository(
-        B3Client(business_day=lookup),
+        B3Client(
+            cache=cache,
+            business_day=lookup,
+            index_port=market_repository,
+            gate=market_gate,
+        ),
         business_day=lookup,
+        quotes_port=market_repository,
+        index_port=market_repository,
+        gate=market_gate,
     )
     b3_fund_identity_store = JsonFundIdentityStore(base)
+    b3_fundos_client = B3FundosClient(
+        cache=cache,
+        identity_port=market_repository,
+        index_port=market_repository,
+        gate=market_gate,
+    )
     b3_fund_repository = B3FundRepository(
-        identity_store=b3_fund_identity_store
+        client=b3_fundos_client,
+        identity_store=b3_fund_identity_store,
+        identity_port=market_repository,
+        gate=market_gate,
+        cache=cache,
     )
     cvm_registro_repo = CvmRegistroFundoRepository()
     fund_classification_resolver = CvmFundClassificationResolver(
@@ -540,13 +573,20 @@ def montar_nucleo(
 
     fundamental_repo = B3FundamentalRepository(
         fund_repository=b3_fund_repository,
+        reports_repository=B3ReportsRepository(client=b3_fundos_client),
         patrimonio_source=CvmMonthlyPatrimonioSource(),
+        proventos_port=market_repository,
+        gate=market_gate,
     )
     fundamental_acionistas_provider = CvmAcionistasSource(
         cache=cache,
         resolver_code_cvm=b3_fund_repository.resolver_code_cvm,
     )
-    fundamental_dividend_provider = FundamentusDividendHistoryProvider(cache=cache)
+    fundamental_dividend_provider = FundamentusDividendHistoryProvider(
+        cache=cache,
+        proventos_port=market_repository,
+        gate=market_gate,
+    )
     performance_cache = JsonPerformanceCache(cache_dir=base)
     performance_snapshot_store = JsonPerformanceSnapshotStore(cache_dir=base)
     renda_fixa = montar_adaptadores_renda_fixa(
@@ -609,8 +649,14 @@ def montar_nucleo(
             cache=cache,
             fund_repository=b3_fund_repository,
             cvm_source=cvm_companhias_estrangeiras,
+            proventos_port=market_repository,
+            gate=market_gate,
         ),
-        fundamental_short_interest_provider=B3ShortInterestSource(cache=cache),
+        fundamental_short_interest_provider=B3ShortInterestSource(
+            cache=cache,
+            short_interest_port=market_repository,
+            gate=market_gate,
+        ),
         history_store=JsonFundamentalHistoryStore(cache_dir=base),
         fundamental_rating_store=JsonFundamentalRatingStore(cache_dir=base),
         fundamental_simplificado_rating_store=JsonFundamentalSimplificadoStore(
@@ -626,6 +672,15 @@ def montar_nucleo(
         llm_factory=documentos.llm_factory,
         logger=PythonLogAdapter(logging.getLogger("flowscope")),
         persistence=persistencia,
+        market_repository=market_repository,
+        market_gate=market_gate,
+        market_migration=MarketMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=market_repository,
+            app_version=__version__,
+        ),
     )
 
 

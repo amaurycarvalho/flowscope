@@ -12,11 +12,16 @@ from datetime import date
 from pathlib import Path
 
 from flowscope.application.deduplicacao import DeduplicacaoConteudo
+from flowscope.application.market_ports import (
+    MarketProventosPort,
+    MarketSourceGate,
+)
 from flowscope.domain.bdr import AvisoBdr, DadosBdr, DividendoBdr
 from flowscope.domain.fii.dividends import (
     DividendoConsolidado,
     consolidar_dividendos,
 )
+from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.infrastructure.b3.bdr.cache import PdfCache
 from flowscope.infrastructure.b3.bdr.client import BdrClient
 from flowscope.infrastructure.b3.bdr.constants import MESES_JANELA, PASTA_CACHE
@@ -24,6 +29,11 @@ from flowscope.infrastructure.b3.bdr.news import listar_avisos
 from flowscope.infrastructure.b3.bdr.parser import (
     parse_dividendos,
     parse_identidade,
+)
+from flowscope.infrastructure.b3.bdr.provider_sqlite import (
+    dados_bdr_sqlite,
+    data_aviso,
+    persistir_evento_bdr,
 )
 from flowscope.infrastructure.b3.bdr.text import extrair_texto
 from flowscope.infrastructure.b3.fund_repository import B3FundRepository
@@ -35,7 +45,6 @@ from flowscope.infrastructure.content_hashes import (
 from flowscope.infrastructure.cvm.companhias_estrangeiras import (
     CvmCompanhiaEstrangeiraSource,
 )
-from flowscope.infrastructure.fii.fundamentus.normalizers import para_data
 
 logger = logging.getLogger("flowscope")
 
@@ -59,6 +68,9 @@ class BdrDividendProvider:
         cvm_source: CvmCompanhiaEstrangeiraSource | None = None,
         companhias_estrangeiras: CvmCompanhiaEstrangeiraSource | None = None,
         cnpj_resolver: Callable[[str], str | None] | None = None,
+        *,
+        proventos_port: MarketProventosPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
         """Inicializa o provider com o cliente, o cache e o extrator de texto."""
         self._client = client or BdrClient()
@@ -78,6 +90,16 @@ class BdrDividendProvider:
         self._fund_repository = fund_repository or b3_repository
         self._cvm_source = cvm_source or companhias_estrangeiras
         self._cnpj_resolver = cnpj_resolver
+        self._proventos_port = proventos_port
+        self._gate = gate
+
+    def _sqlite_ativo(self: "BdrDividendProvider") -> bool:
+        """Indica se o domínio de mercado está em SQLite."""
+        return (
+            self._proventos_port is not None
+            and self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
 
     def deduplicacao(
         self: "BdrDividendProvider", ticker: str
@@ -105,6 +127,12 @@ class BdrDividendProvider:
         pode ser vazio, mas nunca lança exceção para não interromper a análise
         do ticker.
         """
+        if self._sqlite_ativo():
+            persistido = dados_bdr_sqlite(
+                self._proventos_port, ticker, reference_date
+            )
+            if persistido is not None:
+                return persistido
         try:
             avisos = listar_avisos(
                 self._client.coletar_noticias,
@@ -146,6 +174,17 @@ class BdrDividendProvider:
                 consolidado = evento.para_consolidado()
                 if consolidado is not None:
                     dividendos.append(consolidado)
+                if self._sqlite_ativo():
+                    persistir_evento_bdr(
+                        self._proventos_port,
+                        self._pdf_cache,
+                        self._cache_root,
+                        ticker,
+                        evento,
+                        aviso,
+                        reference_date,
+                        data_aviso=data_aviso,
+                    )
         dados = DadosBdr(
             dividendos=tuple(consolidar_dividendos(dividendos)),
             nome_depositario=identidade.depositario,
@@ -255,7 +294,7 @@ class BdrDividendProvider:
         reference_date: date,
     ) -> bytes | None:
         """Obtém o PDF do aviso, reutilizando o cache e tolerando falha de rede."""
-        referencia = _data_aviso(aviso, reference_date)
+        referencia = data_aviso(aviso, reference_date)
         if self._pdf_cache.existe(ticker, referencia, aviso.id_noticia):
             return self._pdf_cache.ler(ticker, referencia, aviso.id_noticia)
         try:
@@ -311,7 +350,7 @@ def _ordenar_avisos(
     """Ordena os avisos do mais recente para o mais antigo."""
     return sorted(
         avisos,
-        key=lambda aviso: _data_aviso(aviso, reference_date),
+        key=lambda aviso: data_aviso(aviso, reference_date),
         reverse=True,
     )
 
@@ -332,16 +371,3 @@ def _aplicar_companhia(companhia: object, dados: DadosBdr) -> DadosBdr:
         or dados.situacao_cadastral,
         auditor=getattr(companhia, "auditor", None) or dados.auditor,
     )
-
-
-def _data_aviso(aviso: AvisoBdr, reference_date: date) -> date:
-    """Resolve a data de referência do aviso para a árvore de cache."""
-    texto = (aviso.data_publicacao or "").strip()
-    if texto:
-        try:
-            return date.fromisoformat(texto[:10])
-        except ValueError:
-            convertida = para_data(texto)
-            if convertida is not None:
-                return convertida
-    return reference_date

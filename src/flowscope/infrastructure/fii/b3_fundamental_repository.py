@@ -7,13 +7,22 @@ CVM como fallback.
 
 import logging
 from calendar import monthrange
-from datetime import date
+from datetime import UTC, date, datetime
 
+from flowscope.application.market_ports import (
+    MarketProventosPort,
+    MarketSourceGate,
+)
 from flowscope.domain.b3 import B3Fund, B3InformeMensal
 from flowscope.domain.cvm import normalizar_cnpj
 from flowscope.domain.fii.analysis import PatrimonioFii
-from flowscope.domain.structured import Provento
+from flowscope.domain.market import DOMINIO_MERCADO, ProventoRegistro
+from flowscope.domain.structured import ISIN, Provento, ValorProvento
 from flowscope.infrastructure.b3.fund_repository import B3FundRepository
+from flowscope.infrastructure.b3.funds_client import PARSER_VERSION
+from flowscope.infrastructure.b3.funds_client.constants import (
+    _PREFIXO_DOCUMENTO_HTML,
+)
 from flowscope.infrastructure.b3.reports_repository import B3ReportsRepository
 
 logger = logging.getLogger("flowscope")
@@ -31,11 +40,16 @@ class B3FundamentalRepository:
         fund_repository: B3FundRepository | None = None,
         reports_repository: B3ReportsRepository | None = None,
         patrimonio_source: object | None = None,
+        *,
+        proventos_port: MarketProventosPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
         """Inicializa o repositório com as fontes B3 e a fonte de patrimônio."""
         self._fundos = fund_repository or B3FundRepository()
         self._relatorios = reports_repository or B3ReportsRepository()
         self._patrimonio_source = patrimonio_source
+        self._proventos_port = proventos_port
+        self._gate = gate
         self._fundos_cache: dict[str, B3Fund | None] = {}
         self._informes_cache: dict[tuple[str, date], B3InformeMensal | None] = {}
         self._patrimonio_cache: dict[
@@ -92,14 +106,86 @@ class B3FundamentalRepository:
         self: "B3FundamentalRepository", ticker: str, reference_date: date
     ) -> list[Provento]:
         """Retorna os proventos do ticker disponíveis até a data de referência."""
+        inicio = _subtrair_meses(reference_date, _MESES_JANELA)
+        if self._sqlite_ativo():
+            return self._obter_proventos_sqlite(
+                ticker, reference_date, inicio
+            )
         fundo = self._resolver(ticker)
         if fundo is None:
             return []
-        inicio = _subtrair_meses(reference_date, _MESES_JANELA)
         documentos = self._relatorios.extrair_proventos(
             str(fundo.fnet_id), inicio, reference_date, ticker
         )
         return [documento.provento for documento in documentos]
+
+    def _sqlite_ativo(self: "B3FundamentalRepository") -> bool:
+        """Indica se o domínio de mercado está em SQLite."""
+        return (
+            self._proventos_port is not None
+            and self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
+
+    def _obter_proventos_sqlite(
+        self: "B3FundamentalRepository", ticker: str, reference_date: date, inicio: date
+    ) -> list[Provento]:
+        """Pós-cutover: lê proventos persistidos e persiste nova extração."""
+        persistidos = self._proventos_port.obter_proventos(ticker)
+        if persistidos:
+            return _proventos_dos_registros(
+                persistidos, inicio, reference_date
+            )
+        fundo = self._resolver(ticker)
+        if fundo is None:
+            return []
+        documentos = self._relatorios.extrair_proventos(
+            str(fundo.fnet_id), inicio, reference_date, ticker
+        )
+        self._persistir_documentos(ticker, documentos)
+        return _proventos_dos_registros(
+            self._proventos_port.obter_proventos(ticker),
+            inicio,
+            reference_date,
+        )
+
+    def _persistir_documentos(
+        self: "B3FundamentalRepository", ticker: str, documentos: list[object]
+    ) -> None:
+        """Grava documentos estruturados como proventos com evidência."""
+        agora = datetime.now(UTC).isoformat()
+        for documento in documentos:
+            provento = documento.provento
+            entidade = documento.entidade
+            relativo = (
+                f"{_PREFIXO_DOCUMENTO_HTML}_{PARSER_VERSION}_"
+                f"{documento.id_documento}.json"
+            )
+            self._proventos_port.salvar_provento(
+                ticker,
+                tipo=provento.tipo,
+                valor_por_unidade=provento.valor_por_unidade.value,
+                data_base=provento.data_base,
+                data_pagamento=provento.data_pagamento,
+                data_informacao=provento.data_informacao,
+                periodo_referencia=provento.periodo_referencia,
+                isento_ir=provento.isento_ir,
+                ano_referencia=provento.ano_referencia,
+                nota_isencao=provento.nota_isencao,
+                codigo_isin=provento.codigo_isin.value,
+                codigo_negociacao=provento.codigo_negociacao,
+                entidade_nome=entidade.nome,
+                entidade_cnpj=entidade.cnpj.value,
+                entidade_nome_administrador=entidade.nome_administrador,
+                entidade_cnpj_administrador=entidade.cnpj_administrador.value,
+                entidade_responsavel=entidade.responsavel,
+                entidade_telefone=entidade.telefone,
+                fonte="B3",
+                documento_relativo=relativo,
+                documento_id=documento.id_documento,
+                url=documento.url_documento,
+                observado_em=agora,
+            )
 
     def obter_patrimonio(
         self: "B3FundamentalRepository", ticker: str, reference_date: date
@@ -189,6 +275,44 @@ class B3FundamentalRepository:
                 )
                 self._fundos_cache[chave] = None
         return self._fundos_cache[chave]
+
+
+def _proventos_dos_registros(
+    registros: list[ProventoRegistro], inicio: date, reference_date: date
+) -> list[Provento]:
+    """Reconstrói ``Provento`` de domínio a partir das linhas persistidas."""
+    resultado: list[Provento] = []
+    for registro in registros:
+        if registro.data_base is not None and not (
+            inicio <= registro.data_base <= reference_date
+        ):
+            continue
+        isin = _isin_seguro(registro.codigo_isin)
+        resultado.append(
+            Provento(
+                codigo_isin=isin,
+                codigo_negociacao=registro.codigo_negociacao or "",
+                tipo=registro.tipo,
+                data_base=registro.data_base,
+                valor_por_unidade=ValorProvento(registro.valor_por_unidade),
+                data_pagamento=registro.data_pagamento,
+                periodo_referencia=registro.periodo_referencia,
+                isento_ir=registro.isento_ir,
+                data_informacao=registro.data_informacao,
+                ano_referencia=registro.ano_referencia,
+                nota_isencao=registro.nota_isencao,
+            )
+        )
+    return resultado
+
+
+def _isin_seguro(valor: str | None) -> ISIN:
+    """Constrói ISIN, usando placeholder válido quando ausente."""
+    try:
+        return ISIN(valor or "")
+    except ValueError:
+        return ISIN("BRAAAAAAAAAA")
+
 
 
 def _informe_para_patrimonio(

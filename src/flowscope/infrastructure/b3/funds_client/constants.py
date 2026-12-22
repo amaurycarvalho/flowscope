@@ -73,3 +73,4 @@ TTL_PAGINA_ESTATICA_DIAS = 7
 #: Prefixos das chaves de cache da aquisição B3.
 _PREFIXO_DOCUMENTO_HTML = "fund_doc_html"
 _PREFIXO_IDENTIDADE = "fund_classes"
+_PREFIXO_IDENTIDADE_FRESCOR = "fund_identity_fresh"

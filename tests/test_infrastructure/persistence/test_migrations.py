@@ -19,18 +19,18 @@ class TestMigrationRunner:
     def test_banco_vazio_aplica_todas_em_ordem_e_registra(self, tmp_path):
         manager = DatabaseManager(tmp_path / "f.db")
         runner = MigrationRunner(manager, default_migrations(), app_version="1.2.3")
+        esperadas = [m.id for m in default_migrations()]
         aplicadas = runner.run()
-        assert aplicadas == ("0001_import_control", "0002_cutover_state")
+        assert list(aplicadas) == esperadas
         with manager.connection() as conn:
             linhas = conn.execute(
                 "SELECT id, version, checksum, applied_at, app_version "
                 "FROM schema_migrations ORDER BY version"
             ).fetchall()
-        assert [linha[0] for linha in linhas] == [
-            "0001_import_control",
-            "0002_cutover_state",
-        ]
-        assert [linha[1] for linha in linhas] == [1, 2]
+        assert [linha[0] for linha in linhas] == esperadas
+        assert [linha[1] for linha in linhas] == list(
+            range(1, len(esperadas) + 1)
+        )
         assert all(linha[2] for linha in linhas)
         assert all(linha[3] for linha in linhas)
         assert all(linha[4] == "1.2.3" for linha in linhas)
@@ -41,7 +41,9 @@ class TestMigrationRunner:
         assert runner.run()
         assert runner.run() == ()
         with manager.connection() as conn:
-            assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
+            assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == len(
+                default_migrations()
+            )
 
     def test_atualizacao_de_versao_anterior_preserva_dados(self, tmp_path):
         manager = DatabaseManager(tmp_path / "f.db")
@@ -155,7 +157,7 @@ class TestMigrationRunner:
         with manager.open_isolated(arquivos[0]) as conn:
             assert read_schema_version(conn) == 1
 
-    def test_migracao_de_schema_nao_cria_tabelas_de_dominio(self, tmp_path):
+    def test_migracoes_criam_tabelas_de_infraestrutura_e_mercado(self, tmp_path):
         manager = DatabaseManager(tmp_path / "f.db")
         MigrationRunner(manager, default_migrations()).run()
         with manager.connection() as conn:
@@ -170,5 +172,17 @@ class TestMigrationRunner:
             "import_runs",
             "import_items",
             "cutover_state",
+            "instrumento",
+            "instrumento_alias",
+            "arquivo_mercado_b3",
+            "cotacao_diaria",
+            "indice_carteira_snapshot",
+            "indice_carteira_item",
+            "listagem_fundos_snapshot",
+            "listagem_fundos_item",
+            "indice_fechamento",
+            "short_interest",
+            "provento",
+            "provento_evidencia",
             "sqlite_sequence",
         }

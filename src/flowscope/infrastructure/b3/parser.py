@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 
 from flowscope.domain.entities import TradeDay
 from flowscope.domain.index_history import IndexClose
+from flowscope.domain.market import CarteiraItem
 from flowscope.domain.value_objects import Price, Ticker, Volume
 
 logger = logging.getLogger("flowscope")
@@ -110,6 +111,61 @@ def parse_index_csv(content: str) -> list[str]:
             continue
         tickers.append(ticker)
     return tickers
+
+
+def parse_index_csv_itens(content: str) -> list[CarteiraItem]:
+    """Extrai tickers e atributos opcionais (quantidade/participação)."""
+    itens: list[CarteiraItem] = []
+    for line in content.splitlines():
+        item = _linha_carteira(line)
+        if item is not None:
+            itens.append(item)
+    return itens
+
+
+def _linha_carteira(line: str) -> CarteiraItem | None:
+    """Interpreta uma linha de carteira em ``CarteiraItem``."""
+    texto = line.strip()
+    if not texto:
+        return None
+    partes = texto.split(";")
+    ticker = partes[0].strip()
+    if not _ticker_carteira_valido(ticker):
+        return None
+    return CarteiraItem(
+        ticker=ticker,
+        qtd_teorica=_inteiro_br(partes[3]) if len(partes) > 3 else None,
+        participacao=_decimal_br(partes[4]) if len(partes) > 4 else None,
+    )
+
+
+def _ticker_carteira_valido(ticker: str) -> bool:
+    """Valida se a primeira coluna representa um ticker de carteira."""
+    if not ticker or ticker.startswith(("Quantidade", "Redutor")):
+        return False
+    if ticker in ("Código", "C\u00f3digo"):
+        return False
+    return ticker.isascii() and ticker.isupper()
+
+
+def _inteiro_br(valor: str) -> int | None:
+    """Interpreta inteiro com separador de milhar brasileiro."""
+    digitos = valor.strip().replace(".", "")
+    if not digitos.isdigit():
+        return None
+    return int(digitos)
+
+
+def _decimal_br(valor: str) -> Decimal | None:
+    """Interpreta decimal brasileiro opcional."""
+    texto = valor.strip()
+    if not texto:
+        return None
+    normalizado = texto.replace(".", "").replace(",", ".") if "," in texto else texto
+    try:
+        return Decimal(normalizado)
+    except InvalidOperation:
+        return None
 
 
 def parse_index_history(payload: object, year: int) -> list[IndexClose]:

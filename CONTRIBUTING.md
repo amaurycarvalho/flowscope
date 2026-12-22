@@ -117,6 +117,7 @@ Via comando instalado no ambiente virtual ou via módulo:
 .venv/bin/flowscope --create-shortcut       # criar atalho no desktop (Linux)
 .venv/bin/flowscope mcp                     # servidor MCP (stdio)
 .venv/bin/flowscope nav listar /noticias/grupos   # navegar a árvore de conhecimento
+.venv/bin/flowscope persistencia migrar-mercado   # importar/validar/cutover do mercado
 .venv/bin/flowscope --help                  # exibir ajuda com todos os parâmetros
 .venv/bin/flowscope --version               # exibir versão
 

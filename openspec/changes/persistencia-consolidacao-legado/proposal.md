@@ -4,7 +4,7 @@
 
 ## Why
 
-Depois das migrações de mercado, fundamentos, motores analíticos, documentos/notícias e conhecimento, ainda podem restar arquivos JSON/CSV e stores auxiliares (por exemplo, performance, calendário, carteiras e metadados de cache condicional). Esta etapa consolida o inventário, migra o máximo que for dado estruturado persistente e elimina fontes de verdade duplicadas, sem mover arquivos nem remover mecanismos antes da validação.
+Depois das migrações de mercado, fundamentos, motores analíticos, documentos/notícias e conhecimento, ainda podem restar arquivos JSON/CSV e stores auxiliares (por exemplo, performance, calendário, carteiras e metadados de cache condicional). Esta etapa consolida o inventário, migra o máximo que for dado estruturado persistente, verifica oportunidades de indices de banco e elimina fontes de verdade duplicadas, sem mover arquivos nem remover mecanismos antes da validação.
 
 ## What Changes
 

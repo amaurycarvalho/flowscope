@@ -1,7 +1,6 @@
 """Listagem de fundos e resolução de ticker na API de fundos listados."""
 
 import logging
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import requests
@@ -19,27 +18,16 @@ from flowscope.infrastructure.b3.funds_client.fundos_helpers import (
     _fund_root,
     _selecionar_fund,
 )
+from flowscope.infrastructure.b3.funds_client.fundos_sqlite import (
+    FundosSqliteMixin,
+)
+from flowscope.infrastructure.b3.funds_client.fundos_types import (
+    ListagemFundos,
+    ResolucaoCandidato,
+)
 from flowscope.infrastructure.http_retry import ConteudoInvalido
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class ListagemFundos:
-    """Resultado da listagem de fundos, com indicador de completude."""
-
-    fundos: list[dict] = field(default_factory=list)
-    completa: bool = False
-    total_records: int = 0
-
-
-@dataclass(frozen=True)
-class ResolucaoCandidato:
-    """Candidato selecionado e se a listagem que o originou estava completa."""
-
-    candidato: dict | None
-    completa: bool
-    tipo_fund: str | None = None
 
 
 class _ListagemIncompleta(Exception):
@@ -51,7 +39,7 @@ class _ListagemIncompleta(Exception):
         self.listagem = listagem
 
 
-class FundosListagemMixin:
+class FundosListagemMixin(FundosSqliteMixin):
     """Mixin com listagem paginada de fundos e resolução de identidade."""
 
     def listar_fundos(self: "FundosListagemMixin", type_fund: str = "FII") -> list[dict]:
@@ -70,6 +58,8 @@ class FundosListagemMixin:
         A listagem só é gravada no cache quando a coleta atinge ``totalRecords``;
         uma coleta parcial preserva a última listagem completa já armazenada.
         """
+        if self._mercado_sqlite() and self._index_port is not None:
+            return self._obter_listagem_sqlite(type_fund)
         key = self._chave_cache("fundos_listados", type_fund)
 
         def _fetch() -> dict[str, object]:
@@ -182,6 +172,8 @@ class FundosListagemMixin:
         """Consulta ``GetListClassFund`` para o registro primário encontrado."""
         id_primario = str(primario.get("id"))
         chave = self._chave_cache(_PREFIXO_IDENTIDADE, id_primario)
+        if self._mercado_sqlite() and self._identity_port is not None:
+            return self._candidatos_sqlite(ticker, tipo, id_primario, chave)
 
         def _fetch() -> dict[str, object]:
             dados = self._get_json(
@@ -255,6 +247,8 @@ class FundosListagemMixin:
         """
         if type_fund is not None:
             return self._obter_candidato_da_b3(ticker, type_fund)
+        if self._mercado_sqlite() and self._identity_port is not None:
+            return self._obter_candidato_sqlite(ticker)
         chave = self._chave_cache("fund_resolution", ticker.upper())
         cacheado = _resolucao_cacheada(self._cache.read_meta(chave))
         if cacheado is not None:
@@ -300,8 +294,10 @@ class FundosListagemMixin:
         exceção. O resultado bem-sucedido é cacheado por 30 dias; uma ausência
         não é cacheada, para não congelar falhas transitórias.
         """
-        if type_fund is None:
-            candidato = self.obter_candidato(ticker).candidato
+        if type_fund is None or (
+            self._mercado_sqlite() and self._identity_port is not None
+        ):
+            candidato = self.obter_candidato(ticker, type_fund).candidato
             id_fnet = candidato.get("id") if candidato else None
             return str(id_fnet) if id_fnet else None
 

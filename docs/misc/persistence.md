@@ -7,9 +7,16 @@ arquivos legados. A implementação vive em
 `src/flowscope/infrastructure/persistence/` e as portas transversais em
 `src/flowscope/application/persistence_ports.py`.
 
-Nesta etapa (fundação) **nenhuma rotina de domínio usa o SQLite**. Apenas as
-tabelas de infraestrutura são criadas: `schema_migrations`, `import_runs`,
-`import_items` e `cutover_state`.
+A fundação criou as tabelas de infraestrutura (`schema_migrations`,
+`import_runs`, `import_items` e `cutover_state`). A Etapa 2 adiciona o domínio
+de mercado: registro de instrumentos/aliases, cotações normalizadas,
+proveniência dos arquivos da B3, snapshots de carteiras e listagens,
+fechamentos de índice, short interest e proventos/evidências, com importação
+legada, validação de equivalência e cutover explícito. Antes do cutover
+(`active_source='legacy'`) os consumidores preservam o comportamento legado;
+após o cutover (`active_source='sqlite'`) leem somente os novos repositórios.
+Documentos, notícias, `informe-mensal`, fundamentos e `llm-chat-rag` ficam
+fora desta etapa.
 
 ## 1. Arquitetura e estrutura dos módulos
 
@@ -33,6 +40,12 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `cutover.py` | Validação de equivalência, cutover explícito e rollback por domínio |
 | `diagnostics.py` | Snapshot de runtime (versões, DBCONFIG, limites, extensões, capacidades) e log de arranque |
 | `bootstrap.py` | `initialize_persistence`: inicializa banco, migrações, backup, integridade e diagnóstico |
+| `market_decimals.py` | Matriz/inventário decimal do domínio de mercado e codec central |
+| `market_codecs.py` | Mapeadores linha-modelo (`TradeDay`, `IndexClose`, `FundIdentityRecord`, `DividendoConsolidado`) |
+| `market_repositories.py` | Repositórios SQLite de instrumentos/aliases, cotações/proveniência, carteiras/listagens, fechamentos, short interest e proventos |
+| `market_importers.py` | Importadores legados do mercado pelo framework (lotes, idempotência, retomada) |
+| `market_equivalence.py` | Verificações de equivalência por dataset (contagem, datas, tickers, identidade, carteira, séries, short interest e proventos) |
+| `market_migration.py` | Gateway explícito de importação, validação, cutover e rollback do domínio de mercado |
 
 A inicialização acontece em `presentation/composicao.py` (`montar_nucleo`),
 ponto de composição compartilhado por GUI, CLI e MCP. Quando um `CacheManager`
@@ -44,6 +57,10 @@ backups dentro do diretório temporário, sem tocar o banco real do usuário.
 - As portas transversais ficam em `application/persistence_ports.py`:
   `UnitOfWorkPort`, `BackupPort`, `IntegrityPort` e
   `PersistenceDiagnosticsPort`.
+- As portas de domínio de mercado ficam em `application/market_ports.py`:
+  `MarketIdentityPort`, `MarketQuotesPort`, `MarketIndexPort`,
+  `MarketShortInterestPort`, `MarketProventosPort` e `MarketSourceGate`. O caso
+  de uso explícito de migração está em `application/migrar_mercado.py`.
 - **Não existe repositório CRUD genérico.** Cada domínio futuro declara portas
   orientadas ao domínio (por exemplo `listar_sessoes`, `salvar_sessao`).
 - A aplicação controla o escopo transacional pela unidade de trabalho; o
@@ -210,10 +227,18 @@ principal nunca abre arquivo externo.
   e trocar dados legados é operação explícita e separada (seção 7), nunca
   confundida com migração de schema.
 
-A fundação define duas migrações de infraestrutura:
+A fundação define duas migrações de infraestrutura e a Etapa 2 adiciona quatro
+migrações de mercado:
 
 1. `0001_import_control` — `import_runs` e `import_items`;
-2. `0002_cutover_state` — `cutover_state`.
+2. `0002_cutover_state` — `cutover_state`;
+3. `0003_market_instruments` — `instrumento` e `instrumento_alias` (índice
+   único parcial de aliases ativos por `(tipo, valor)`);
+4. `0004_market_quotes` — `arquivo_mercado_b3` e `cotacao_diaria`;
+5. `0005_market_snapshots` — `indice_carteira_snapshot`/`indice_carteira_item`,
+   `listagem_fundos_snapshot`/`listagem_fundos_item`, `indice_fechamento` e
+   `short_interest`;
+6. `0006_market_proventos` — `provento` e `provento_evidencia`.
 
 ## 6. Backup, restauração e integridade
 
@@ -305,12 +330,38 @@ Arredondamento só ocorre via `round_decimal(..., rounding=..., policy=...)` com
 política explícita e testada; nenhuma conversão de persistência arredonda por
 conta própria.
 
-### Escalas de domínio
+### Matriz decimal de mercado (Etapa 2)
 
-Esta etapa **não escolhe escalas de campos de domínio**. As etapas 2–7 devem
-preencher o inventário/matriz (formato acima) antes de definir o schema de cada
-domínio, com base na magnitude real dos dados legados; `DecimalInventory` é o
-registro verificável dessa decisão.
+A Etapa 2 mediu os dados reais/fixtures antes de fixar as escalas: 140 CSVs
+`CASH` (~147k linhas), 56.993 registros de short interest e 3 arquivos de
+histórico de índice. Preços e fechamentos de índice têm no máximo 2 casas
+(0,01 a 208.639,00); `NtlFinVol` tem até 2 casas e máximo ~37,9 bilhões;
+quantidades e short interest são inteiros; participação opcional de carteira
+tem até 3 casas; `valor_por_unidade` de provento aparece com até 5 casas nos
+fixtures (`0.08355`). Cada campo tem estratégia, unidade/escala e política de
+arredondamento; `default_market_inventory()` registra exatamente esta matriz:
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max observados | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `cotacao_diaria.preco_minimo` | B3 | BRL | `integer_scaled` | 2 | 2 | 0.01 / 208639.00 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.preco_maximo` | B3 | BRL | `integer_scaled` | 2 | 2 | 0.01 / 208639.00 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.preco_medio` | B3 | BRL | `integer_scaled` | 2 | 2 | 0.01 / 208639.00 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.preco_ultimo` | B3 | BRL | `integer_scaled` | 2 | 2 | 0.01 / 208639.00 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.volume_financeiro` | B3 | BRL | `integer_scaled` | 2 | 2 | 0 / 37900000000.00 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.qtd_negocios` | B3 | quantidade | `integer_scaled` | 0 | 0 | 0 / 2147483647 | filtro, ordenação, agregação | não | não | `none` |
+| `cotacao_diaria.qtd_instrumentos` | B3 | quantidade | `integer_scaled` | 0 | 0 | 0 / 2147483647 | filtro, ordenação, agregação | não | não | `none` |
+| `indice_fechamento.fechamento` | B3 | pontos | `integer_scaled` | 2 | 2 | 0.01 / 208639.00 | filtro, ordenação, agregação | não | não | `none` |
+| `indice_carteira_item.qtd_teorica` | B3 | quantidade | `integer_scaled` | 0 | 0 | 0 / 25884437336 | filtro, ordenação, agregação | não | não | `none` |
+| `indice_carteira_item.participacao` | B3 | percentual | `text_canonical` | — | variável (até 3 casas) | 0 / 100 | filtro, ordenação | não | sim | `none` |
+| `short_interest.acoes_alugadas` | B3 | quantidade | `integer_scaled` | 0 | 0 | 0 / 194503553 | filtro, ordenação, agregação | não | não | `none` |
+| `provento.valor_por_unidade` | B3/Fundamentus/BDR | BRL/unidade | `text_canonical` | — | variável (até 5 casas) | 0 / 1000 | filtro, ordenação, agregação | não | sim | `none` |
+
+`DecimalInventory.verify` pode ser chamado com a lista de campos obrigatórios e
+os repositórios usam `DecimalCodec` para codificar/decodificar; nenhum
+repositório converte decimal por conta própria. Valores `float` são proibidos,
+precisão acima da escala escalada falha explicitamente e o texto canônico de
+provento preserva todas as casas (o literal original fica em
+`valor_por_unidade_literal`).
 
 ## 8. Importação legada e cutover
 
@@ -337,7 +388,93 @@ registro verificável dessa decisão.
 - A fonte é somente leitura; arquivos legados permanecem inalterados ao final
   de sucesso ou falha. O framework não importa dados de domínio nesta etapa.
 
+### Importadores do domínio de mercado
+
+O domínio `mercado` importa os stores legados pelo framework existente,
+sempre em modo somente leitura e com caminhos relativos à raiz lógica:
+
+| Dataset | Store legado | Conteúdo importado |
+| --- | --- | --- |
+| `fund_identity` | `fund_identity/<TICKER>.json` | identidade do fundo (ticker, idFNET, id primário, nome, CNPJ, tipo); aliases ausentes ficam nulos |
+| `fund_resolution` | `fund_resolution_*.json` | identidade positiva usada na resolução de ticker |
+| `fund_classes` | `fund_classes_*.json` | classes/idFNET e aliases de identidade sem inventar ticker |
+| `codecvm` | `codecvm_*.json` | aliases `code_cvm`, CNPJ, ISIN, `tipo_bdr` e nome de empresa listada; negativos são ignorados |
+| `portfolio` | `portfolio_<ÍNDICE>.json` | snapshot de carteira com `observado_em` de `cached_at` e `data_referencia` nula |
+| `fundos_listados` | `fundos_listados_*.json` | snapshot de listagem com total, completude e membros |
+| `index_history` | `index_history_<ÍNDICE>_<ANO>.json` | fechamentos por `(índice, data)` |
+| `short_interest` | `b3_emprestimos_*.json` | saldos inteiros por ticker/data; enriquecimento nulo no legado |
+| `cotacoes_csv` | `AAAA-MM-DD.csv` | proveniência (caminho relativo + SHA-256 + data) e cotações `CASH` normalizadas; o CSV bruto permanece intacto |
+
+Cada arquivo usa chave natural/hash no `import_items`; CSVs usam o SHA-256 do
+conteúdo e registram divergência (`divergencia=1`) quando a mesma data recebe
+outro hash, sem apagar o arquivo anterior. O checkpoint guarda o último arquivo
+confirmado do lote, permitindo retomada após falha. Lotes são transacionais e
+uma falha reverte dados, ledger e progresso.
+
+### Chaves naturais, aliases e proventos
+
+- `instrumento` tem chave substituta inteira; aliases ativos são únicos por
+  `(tipo, valor)` por índice único parcial (`vigente_ate IS NULL`). Mudança de
+  ticker encerra o alias anterior com `vigente_ate` e grava o novo, mantendo o
+  histórico consultável. Categoria e mercado são atributos do instrumento,
+  distintos dos aliases; `idFNET` é obrigatório para reconstruir identidade de
+  fundo.
+- `cotacao_diaria` usa chave natural `(instrumento_id, data_pregao, segmento)`;
+  `arquivo_mercado_b3` é único por `(data_pregao, hash_sha256)`.
+- `indice_carteira_snapshot` compara o hash canônico da composição com o último
+  snapshot do índice e só grava novo quando muda; `data_referencia` fica nula
+  quando o legado não a fornece.
+- `listagem_fundos_snapshot` registra `total_records`, `completa` e hash;
+  somente a última listagem completa é vigente, e uma parcial não substitui a
+  completa.
+- `indice_fechamento` usa chave natural `(indice, data)`; o ano corrente pode
+  ser completado/atualizado e anos anteriores não são sobrescritos com valores
+  diferentes.
+- `short_interest` usa chave natural `(instrumento_id, data_referencia)` e
+  campos opcionais de ISIN/empresa/tipo/mercado; a nova aquisição enriquece os
+  aliases do instrumento.
+- `provento` usa chave natural normalizada
+  `instrumento_id|tipo|data-base (ou primeira data disponível)|valor canônico`
+  para deduplicar o mesmo evento entre fontes, e um `hash_conteudo` SHA-256 dos
+  campos normalizados. Evidências ficam em `provento_evidencia` (fonte,
+  prioridade, documento relativo, id e URL), sem duplicar por fonte/documento.
+  A prioridade configurada é registrada por evidência/provento
+  (`B3=1`, `CVM=2`, `FUNDAMENTUS=3`, `BDR=4`; vence o menor valor). O valor
+  canônico em `TEXT` preserva todas as casas e o literal original fica em
+  `valor_por_unidade_literal`; eventos societários sem fonte não são criados.
+
 ### Validação de equivalência e cutover
+
+A validação do domínio de mercado compara cada dataset legado com o banco:
+identidade campo a campo, aliases de resolução/classes/codeCVM, contagem, datas,
+tickers e valores das cotações, composição/instante observado das carteiras,
+itens/total das listagens completas, fechamentos por índice/ano, mapas de
+short interest (com campos enriquecidos nulos no legado) e proventos
+representativos/consistência de chave e evidência. Divergências reprovam a
+validação e bloqueiam o cutover.
+
+A operação explícita `flowscope persistencia migrar-mercado` executa
+importar → validar → backup obrigatório → cutover, imprime um relatório JSON
+estruturado e retorna erro sem ativar SQLite se importação ou validação falhar.
+O arranque não importa dados nem altera `cutover_state`. Reexecuções após o
+cutover reportam o estado atual sem duplicar dados nem repetir a ativação; o
+rollback explícito restaura o backup e volta `active_source='legacy'`.
+
+### Portas, consumidores e convivência pós-cutover
+
+Os consumidores (`DataRepository`, `IndexHistoryRepository`,
+`LoadIndexPortfolioUseCase`, `B3FundRepository`/identidade, short interest,
+Fundamentos/dividendos/Performance e extração B3/BDR) consultam o gate
+`cutover_state` do domínio `mercado`: enquanto `legacy`, mantêm exatamente o
+comportamento anterior; quando `sqlite`, leem apenas os repositórios
+persistidos. A aquisição pós-cutover grava dados estruturados no SQLite e
+mantém no cache apenas originais (CSV/HTML/PDF) e metadados de revalidação ou
+frescor (sem payload JSON de carteira, listagem, resolução, identidade,
+histórico de índice ou short interest). Os stores JSON legados ficam no lugar e
+não são consultados como fonte de verdade após o cutover; a consolidação/remoção
+fica para a Etapa 7. `informe-mensal`, catálogo documental, PDFs BDR e demais
+documentos permanecem originais referenciados por caminho relativo; valores
+fundamentalistas pertencem à Etapa 3 e `llm-chat-rag` permanece fora.
 
 `CutoverService` aplica o contrato por domínio:
 
@@ -367,13 +504,16 @@ banco com justificativa).
 | --- | --- | --- |
 | `~/.flowscope/config.json` | CFG | Não migrar; permanece em `~/.flowscope/config.json` |
 | `~/.flowscope/logs/` | CFG/log | Não migrar; logs permanecem no filesystem |
-| `<cache>/AAAA-MM-DD.csv` (cotações B3) | DSP (normalizar; CSV bruto fica como original) | Etapa 2 — `persistencia-mercado-ativos` |
+| `<cache>/AAAA-MM-DD.csv` (cotações B3) | ORIG (CSV bruto) + DSP (cotações normalizadas) | Etapa 2 — `persistencia-mercado-ativos` |
 | `<cache>/portfolio_<ÍNDICE>.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
 | `<cache>/fundos_listados_<TIPO>.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
 | `<cache>/fund_identity/<TICKER>.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
+| `<cache>/fund_classes_*.json`, `fund_resolution_*.json`, `codecvm_*.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
+| `<cache>/index_history_<ÍNDICE>_<ANO>.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
+| `<cache>/fundamentus_*proventos*.json` (HTML bruto de proventos) | REV/origem | Etapa 2 — `persistencia-mercado-ativos` (provento estruturado vai ao banco; HTML permanece como origem) |
 | `<cache>/b3_emprestimos_btb-v1_*.json` (short interest) | DSP | Etapa 2 — `persistencia-mercado-ativos` |
-| `<cache>/informe-mensal/...` | DSP | Etapa 2 — `persistencia-mercado-ativos` (ou Etapa 3 se virar dado fundamentalista) |
-| `<cache>/bdr/...` (PDFs de avisos) | ORIG | Metadados na Etapa 2; PDFs permanecem no lugar |
+| `<cache>/informe-mensal/...` | ORIG | Etapa 5 — `persistencia-documentos-noticias` (metadados/catálogo); valores extraídos na Etapa 3 |
+| `<cache>/bdr/...` (PDFs de avisos) | ORIG | Etapa 2 — referência relativa em evidência de provento; catálogo/metadados na Etapa 5; PDFs permanecem no lugar |
 | `<cache>/fundamentos/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` |
 | `<cache>/direitos-obrigacoes/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` |
 | `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | DSP | Etapa 4 — `persistencia-motores-analiticos` |
@@ -393,7 +533,7 @@ banco com justificativa).
 | `<cache>/calendar/holidays/<ANO>.json` | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
 | `<cache>/calendar/locks/calendar.lock` | TRANS | Excluído: lock de arquivo transitório |
 | `<cache>/flowscope.acao.lock` | TRANS | Excluído: lock global de ação (`ActionLock`) |
-| `<cache>/<metadados de cache condicional/versões>` (`portfolio_*.json`, `fundos_listados_*.json`, `b3_emprestimos_*`) | DSP/REV | Classificados acima conforme o dado; metadados puros de revalidação permanecem no cache |
+| `<cache>/<metadados de cache condicional/versões>` (`portfolio_*.json`, `fundos_listados_*.json`, `b3_emprestimos_*`, `index_history_*`, `fund_resolution_*`, `fund_classes_*`, `codecvm_*`) | DSP/REV | Dados estruturados classificados acima (Etapa 2); após o cutover permanecem no cache apenas metadados puros de revalidação/frescor |
 | `<cache>/<arquivos temporários e caches derivados revalidáveis>` | TRANS/REV | Excluído do banco: revalidável/transitório |
 
 Um novo mecanismo de persistência encontrado sem classificação neste inventário
@@ -440,7 +580,12 @@ do domínio financeiro e não se confunde com este diagnóstico.
   `NaN`/infinito, híbrido, inventário); importação fake (idempotência, retomada,
   inconsistências, fidelidade); cutover (validação bloqueia, backup obrigatório,
   rollback, legado intacto, referência relativa); diagnóstico e inicialização
-  em GUI/CLI/MCP com diretório temporário.
+  em GUI/CLI/MCP com diretório temporário; migrações/restrições de mercado,
+  matriz decimal e round-trip de codecs, resolução de aliases, upsert idempotente,
+  snapshot mais recente, listagem completa prevalecendo, intervalo de datas,
+  importadores legados idempotentes/retomáveis com fonte intacta, validação de
+  equivalência por dataset, cutover/rollback, consumidores equivalentes antes e
+  depois do gate e CLI `persistencia migrar-mercado`.
 - Verificação por alteração: `make lint`, `make complexity` e os testes
   relacionados/impactados. A suíte completa (`make test`) e o quality gate
   completo (`make quality-gate`) permanecem em task manual do usuário quando

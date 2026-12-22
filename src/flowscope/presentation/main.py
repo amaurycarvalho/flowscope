@@ -98,6 +98,14 @@ def _tratar_modos_especiais(args: argparse.Namespace) -> bool:
         executar_consultar(args)
         return True
 
+    if getattr(args, "comando", None) == "persistencia":
+        from flowscope.presentation.cli_persistencia import (
+            executar_persistencia,
+        )
+
+        executar_persistencia(args)
+        return True
+
     if args.create_shortcut:
         _create_shortcut_or_exit()
         return True

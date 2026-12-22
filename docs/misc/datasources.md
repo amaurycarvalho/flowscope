@@ -123,8 +123,13 @@ Cada linha do segmento `CASH` vira um `TradeDay`:
 | `fin_vol` | `NtlFinVol` |
 | `fin_instr_qty` | `FinInstrmQty` |
 
-**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, sem expiração. Com
-`cache_only`, os dias ausentes não são baixados.
+**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, sem expiração, mantido
+como arquivo original/proveniência. Antes do cutover, as negociações são lidas
+desse cache legado; após o cutover (`cutover_state` do domínio `mercado`), as
+cotações normalizadas são persistidas em SQLite e o CSV bruto permanece apenas
+como origem/hash. Com `cache_only`, a disponibilidade é decidida pelos dados
+persistidos após o cutover e os dias ausentes não são baixados. Ver
+[`persistence.md`](persistence.md).
 
 ### 2.2 Carteiras de índice (IBOV, IDIV, IFIX)
 
@@ -158,8 +163,11 @@ Redutor;;;0,99999999;
 
 **Saída normalizada:** `list[str]` com os tickers válidos da carteira.
 
-**Cache:** chave `portfolio_<ÍNDICE>` em JSON, TTL de 7 dias. Resultados vazios
-são invalidados para não congelar falhas transitórias.
+**Cache/snapshot:** antes do cutover, chave `portfolio_<ÍNDICE>` em JSON com
+TTL de 7 dias (resultados vazios são invalidados). Após o cutover, a carteira
+corrente é o snapshot persistido mais recente em SQLite e o cache mantém apenas
+o metadado de frescor (TTL de 7 dias), sem payload JSON; a aquisição opcional
+captura `Qtde. Teórica` e `Part. (%)`. Ver [`persistence.md`](persistence.md).
 
 ### 2.3 Evolução diária dos índices
 
@@ -197,10 +205,12 @@ brasileiro). `null` indica dia sem pregão:
 **Normalização:** pares `(data, fechamento)` (`IndexClose`), ignorando valores
 `null` ou inválidos e ordenando por data.
 
-**Cache:** chave `index_history_<ÍNDICE>_<ANO>` em JSON. O ano corrente tem
-TTL de 1 dia; anos anteriores são tratados como imutáveis. Uma mudança de
-versão de schema (`INDEX_HISTORY_SCHEMA_VERSION`) invalida séries geradas por
-versões anteriores.
+**Cache/série:** antes do cutover, chave `index_history_<ÍNDICE>_<ANO>` em
+JSON. Após o cutover, os fechamentos vivem em SQLite por `(índice, data)`,
+mantendo-se apenas o metadado de frescor/versão no cache; o ano corrente tem
+TTL de 1 dia e anos anteriores são imutáveis. Uma mudança de versão de schema
+(`INDEX_HISTORY_SCHEMA_VERSION`) invalida séries geradas por versões anteriores.
+Ver [`persistence.md`](persistence.md).
 
 ### 2.4 Ações alugadas / _short interest_ (`BTBLendingOpenPosition`)
 
@@ -247,9 +257,13 @@ Content-Type: application/json
 linhas `Market = "Total"`; na ausência da linha `Total`, soma as demais linhas
 do ticker.
 
-**Cache:** por data (`b3_emprestimos_btb-v1_AAAA-MM-DD.json`). Como a B3
+**Cache/saldos:** antes do cutover, por data
+(`b3_emprestimos_btb-v1_AAAA-MM-DD.json`). Após o cutover, os saldos são
+persistidos por instrumento/data em SQLite (com ISIN/empresa/tipo/mercado
+opcionais enriquecendo aliases) e o cache guarda apenas frescor; como a B3
 publica a posição do pregão anterior, a consulta recua até 7 dias. Cache vazio
-é descartado para permitir nova tentativa após a publicação.
+é descartado para permitir nova tentativa após a publicação. Ver
+[`persistence.md`](persistence.md).
 
 ---
 

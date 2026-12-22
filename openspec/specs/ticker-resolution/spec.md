@@ -20,23 +20,24 @@ O sistema DEVE, a partir de um ticker (ex: `ALZR11`), tentar obter o identificad
 - **THEN** o sistema DEVE retornar `None`
 
 ### Requirement: Cache de resolução de ticker
-O sistema DEVE cachear o resultado positivo da resolução ticker → idFNET utilizando `CacheManager.get_or_fetch` com TTL de 30 dias e chave versionada no formato `fund_resolution_{ticker}`. Resultado negativo NÃO DEVE ser cacheado, para não congelar falhas transitórias.
+
+O sistema DEVE persistir o resultado positivo da resolução ticker → idFNET como alias do instrumento no registro de instrumentos em SQLite e manter um metadado de frescor com TTL de 30 dias. Resultado negativo NÃO DEVE ser persistido, para não congelar falhas transitórias. O metadado de frescor segue versionado pela versão de aquisição e não é fonte de verdade dos dados.
 
 #### Scenario: Cache hit para ticker já resolvido
-- **WHEN** o ticker `ALZR11` foi resolvido há menos de 30 dias
-- **THEN** o sistema DEVE retornar o idFNET do cache sem realizar requisição HTTP
+- **WHEN** o ticker `ALZR11` foi resolvido há menos de 30 dias e existe alias persistido
+- **THEN** o sistema DEVE retornar o idFNET do registro persistido sem realizar requisição HTTP
 
 #### Scenario: Resultado negativo não é cacheado
 - **WHEN** um ticker não é encontrado na B3
-- **THEN** o sistema DEVE retornar ausência sem gravar a ausência no cache, permitindo nova tentativa em execução futura
+- **THEN** o sistema DEVE retornar ausência sem gravar a ausência no registro nem no metadado de frescor, permitindo nova tentativa em execução futura
 
 #### Scenario: Cache hit para ticker não-fundo
 - **WHEN** `PETR4` foi consultado há menos de 30 dias e retornou `None`
 - **THEN** o sistema NÃO DEVE reutilizar a ausência do cache e DEVE consultar a B3 novamente
 
 #### Scenario: Versão anterior da chave é ignorada
-- **WHEN** existe um registro de resolução gravado por versão anterior da aquisição
-- **THEN** o sistema DEVE tratá-lo como ausente e resolver o ticker novamente
+- **WHEN** existe um metadado de resolução gravado por versão anterior da aquisição
+- **THEN** o sistema DEVE tratá-lo como expirado e resolver o ticker novamente, preservando o alias persistido até nova confirmação
 
 ### Requirement: Construção de token Base64 para API B3 Fundos
 O sistema DEVE construir tokens Base64 para os endpoints da API `fundsListedProxy` serializando objetos JSON com `separators=(",",":")` e codificando em Base64, seguindo o mesmo padrão usado no `B3Client` para portfolios.
@@ -51,7 +52,7 @@ O sistema DEVE construir tokens Base64 para os endpoints da API `fundsListedProx
 
 ### Requirement: Fallback da identidade persistida quando a B3 está indisponível
 
-O sistema DEVE consultar a identidade persistida ticker → idFNET → CNPJ quando a resolução na B3 falhar ou a listagem de fundos vier incompleta, retornando a identidade armazenada sem lançar exceção.
+O sistema DEVE consultar a identidade persistida ticker → idFNET → CNPJ no registro de instrumentos quando a resolução na B3 falhar ou a listagem de fundos vier incompleta, retornando a identidade armazenada sem lançar exceção.
 
 #### Scenario: B3 indisponível usa identidade persistida
 - **WHEN** a consulta à B3 falha por indisponibilidade e existe identidade persistida para o ticker
