@@ -9,7 +9,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from flowscope.application.fundamental_ports import (
@@ -50,7 +50,7 @@ class JsonFundamentalHistoryStore:
         """Inicializa o store com o diretório, o relógio e a política de retenção."""
         base = cache_dir if cache_dir is not None else CacheManager().get_cache_dir()
         self._cache_dir = Path(base) / DIRETORIO_HISTORICO
-        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._now = now or (lambda: datetime.now(UTC))
         self._schema_version = schema_version
         self._retention = timedelta(days=retention_days)
         self._bdr_parser_version = bdr_parser_version

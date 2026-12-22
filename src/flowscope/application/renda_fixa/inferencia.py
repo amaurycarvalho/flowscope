@@ -12,7 +12,7 @@ import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from flowscope.application.avaliar_guidance import CATEGORIA_RELATORIO
@@ -261,7 +261,7 @@ class InferirDireitosObrigacoesUseCase:
             CarteiraInferencias(
                 ticker=ticker,
                 parser_version=self._prompt_version,
-                adquirido_em=datetime.now(timezone.utc).isoformat(),
+                adquirido_em=datetime.now(UTC).isoformat(),
                 itens=tuple(itens),
             )
         )

@@ -8,7 +8,7 @@ vazias ou ``None`` sem propagar exceção.
 
 import logging
 from calendar import monthrange
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Protocol
 
 from flowscope.application.structured_use_cases import ExtrairProventosUseCase
@@ -79,7 +79,7 @@ class FundamentalRepository:
 
     def obter_nome(self: "FundamentalRepository", ticker: str) -> str | None:
         """Retorna o nome do fundo a partir do primeiro documento disponível."""
-        hoje = datetime.now(timezone.utc).date()
+        hoje = datetime.now(UTC).date()
         documentos = self._buscar_documentos(ticker, hoje)
         if not documentos:
             return None

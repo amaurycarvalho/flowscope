@@ -8,7 +8,7 @@ leitura tolera arquivos corrompidos, tratando-os como ausência de cache.
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from flowscope.application.performance.modelos import PerformanceCacheKey
@@ -57,7 +57,7 @@ class JsonPerformanceCache:
         payload = {
             "schema_version": chave.schema_version,
             "chave": chave.identidade(),
-            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "cached_at": datetime.now(UTC).isoformat(),
             "resultado": resultado,
         }
         try:

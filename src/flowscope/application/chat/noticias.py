@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.application.chat.arvore import No, no_folha, no_interno
 from flowscope.application.document_preview import (
@@ -42,7 +42,7 @@ TETO_ITEM = 12000
 
 def _hoje() -> date:
     """Retorna a data corrente em UTC, usada como período padrão."""
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 class FonteNoticias:

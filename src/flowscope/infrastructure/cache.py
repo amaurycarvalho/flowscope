@@ -3,7 +3,7 @@
 import json
 import platform
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
@@ -97,14 +97,14 @@ class CacheManager:
                 data = json.loads(meta_path.read_text(encoding="utf-8"))
                 cached_at = datetime.fromisoformat(data["cached_at"])
                 if cached_at.tzinfo is None:
-                    cached_at = cached_at.replace(tzinfo=timezone.utc)
-                delta = datetime.now(timezone.utc) - cached_at
+                    cached_at = cached_at.replace(tzinfo=UTC)
+                delta = datetime.now(UTC) - cached_at
                 if delta.days < ttl_days:
                     return data
             except (KeyError, ValueError, json.JSONDecodeError):
                 pass
         result = fetch_fn()
-        payload = {"cached_at": datetime.now(timezone.utc).isoformat(), **result}
+        payload = {"cached_at": datetime.now(UTC).isoformat(), **result}
         _gravar_texto_atomico(
             meta_path, json.dumps(payload, indent=2, default=str)
         )

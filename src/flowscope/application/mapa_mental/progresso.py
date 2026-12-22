@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from typing import TypeAlias
 
-ProgressoCallback: TypeAlias = Callable[..., None]
+type ProgressoCallback = Callable[..., None]
 
 
 def _aceita_numerico(progress: ProgressoCallback) -> bool:

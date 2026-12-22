@@ -1328,6 +1328,22 @@ Além dos caches por data, a aplicação mantém:
 | `<cache>/calendar/holidays/<ANO>.json` | Feriados anuais normalizados, TTL e metadados de origem |
 | `<cache>/calendar/locks/calendar.lock` | Lock dedicado da gravação do calendário |
 
+### 9.4 Fronteira entre fontes/cache e dados persistidos
+
+As fontes externas continuam sendo baixadas para o cache local acima e os
+arquivos originais (CSV, JSON, PDF, HTML, ZIP) permanecem no filesystem. A
+fundação de persistência SQLite fica em um diretório de dados persistente
+próprio (`<data_dir>/flowscope.db`), separado do cache e da configuração:
+metadados estruturados migrados dos stores legados passam a residir no banco,
+enquanto arquivos brutos/revalidáveis permanecem referenciados por caminho
+relativo à raiz lógica do acervo. O `config.json` continua em
+`~/.flowscope/config.json`.
+
+A arquitetura da base, a segurança, os limites, as migrações, o backup, a
+matriz decimal, o framework de importação legada e o inventário classificado de
+todos os stores estão documentados em [Persistência local em
+SQLite](persistence.md).
+
 O catálogo de notícias e a árvore de conhecimento do Chat AI/MCP leem apenas
 esse cache local; a atualização de novos itens acontece por ação explícita de
 carregamento.

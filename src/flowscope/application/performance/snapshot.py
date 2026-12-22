@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.application.performance.classificacao import (
     benchmark_padrao,
@@ -63,7 +63,7 @@ def montar_snapshot(
     cached_at: datetime | None = None,
 ) -> dict:
     """Acrescenta ao payload o contexto auto-descritivo do cálculo."""
-    momento = cached_at or datetime.now(timezone.utc)
+    momento = cached_at or datetime.now(UTC)
     return {
         "schema_version": SCHEMA_VERSION_SNAPSHOT,
         "source": source,

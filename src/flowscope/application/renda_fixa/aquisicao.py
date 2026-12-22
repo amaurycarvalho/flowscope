@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.application.cancellation import CancellationToken
 from flowscope.application.renda_fixa.assinatura import assinatura_conteudo
@@ -165,7 +165,7 @@ class AquisicaoTitulos:
             tipo_ativo=tipo_ativo,
             assinatura=assinatura,
             parser_version=self._parser_version,
-            adquirido_em=datetime.now(timezone.utc).isoformat(),
+            adquirido_em=datetime.now(UTC).isoformat(),
             data_referencia=_data_referencia(dados, reference_date),
             fontes=dict(dados.fontes),
             obrigacoes=obrigacoes,

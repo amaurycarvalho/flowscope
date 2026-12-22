@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.application.calendar.models import (
     ESTADO_DEFASADO,
@@ -16,7 +16,7 @@ from flowscope.application.calendar.ports import (
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class CalendarStoreMixin:

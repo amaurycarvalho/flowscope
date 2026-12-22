@@ -34,7 +34,7 @@ cd flowscope
 
 Requisitos:
 
-- Python 3.10+ (versão declarada em `pyproject.toml`; o CI testa Python 3.12 e 3.13 e o build de release usa Python 3.12);
+- Python 3.12+ (versão declarada em `pyproject.toml`; o CI testa Python 3.12 e 3.13 e o build de release usa Python 3.12). A elevação do baseline de Python 3.10 para 3.12 é uma mudança incompatível para instalações via código-fonte que ainda usavam versões anteriores;
 - `make` e `git`;
 - no Linux, `python3-tk` para a interface gráfica;
 - Node.js/npm para o alvo `make duplication` e para `make install-quality-tools` (instala `jscpd@4.0.1` globalmente);
@@ -283,5 +283,6 @@ As specs do projeto são escritas em português e usam "DEVE" como termo normati
 - [Painéis da interface](docs/misc/panels.md)
 - [Indicadores calculados](docs/misc/indicators.md)
 - [Fontes de dados](docs/misc/datasources.md)
+- [Persistência local em SQLite](docs/misc/persistence.md)
 - [Servidor MCP e subcomandos `nav`](docs/misc/mcp.md)
 - [Payloads de LLM](docs/misc/llm-payloads.md)

@@ -10,7 +10,7 @@ CLI e pelo servidor MCP, evitando que cada superfície recomponha o mesmo grafo.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -131,6 +131,12 @@ from flowscope.infrastructure.performance import (
     JsonPerformanceCache,
     JsonPerformanceSnapshotStore,
 )
+from flowscope.infrastructure.persistence.bootstrap import (
+    PersistenceRuntime,
+    initialize_persistence,
+)
+from flowscope.infrastructure.persistence.migrations.runner import Migration
+from flowscope.infrastructure.persistence.paths import DataPaths
 from flowscope.infrastructure.referencia import (
     registrar_last_fundamentals,
     resolver_data_referencia,
@@ -450,6 +456,7 @@ class Nucleo:
     guidance_store: JsonGuidanceStore
     llm_factory: Callable[[], LLMPort]
     logger: PythonLogAdapter
+    persistence: PersistenceRuntime
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -474,10 +481,33 @@ class Nucleo:
         return B3MarketPriceFromResult
 
 
-def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
-    """Monta o grafo neutro de dependências, sem depender de Tk."""
+def montar_nucleo(
+    cache: CacheManager | None = None,
+    *,
+    data_paths: DataPaths | None = None,
+    migrations: Sequence[Migration] | None = None,
+) -> Nucleo:
+    """Monta o grafo neutro de dependências, sem depender de Tk.
+
+    Inicializa a fundação SQLite no ponto de composição compartilhado por
+    GUI, CLI e MCP. Com ``cache`` injetado (testes), os caminhos de
+    persistência ficam isolados dentro do mesmo diretório temporário.
+    """
+    cache_injetado = cache is not None
     cache = cache or CacheManager()
     base = cache.get_cache_dir()
+    caminhos = data_paths or (
+        DataPaths.for_injected_cache(base)
+        if cache_injetado
+        else DataPaths.resolve(cache_dir=base)
+    )
+    from flowscope import __version__
+
+    persistencia = initialize_persistence(
+        caminhos,
+        app_version=__version__,
+        migrations=migrations,
+    )
     documentos = montar_adaptadores_documentos(base)
     noticias = montar_adaptadores_noticias(base)
     mapa_mental = montar_adaptadores_mapa_mental(
@@ -595,6 +625,7 @@ def montar_nucleo(cache: CacheManager | None = None) -> Nucleo:
         guidance_store=JsonGuidanceStore(cache_dir=base),
         llm_factory=documentos.llm_factory,
         logger=PythonLogAdapter(logging.getLogger("flowscope")),
+        persistence=persistencia,
     )
 
 

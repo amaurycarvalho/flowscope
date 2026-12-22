@@ -8,7 +8,7 @@ os demais (RFC-007 §73).
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import TypeVar
 
@@ -190,7 +190,7 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         ``on_item``, quando informado, é chamado com o ticker normalizado antes
         de processá-lo, permitindo descrever a atividade corrente no log.
         """
-        referencia = reference_date or datetime.now(timezone.utc).date()
+        referencia = reference_date or datetime.now(UTC).date()
         self.houve_atualizacao = False
         self.houve_falha_recuperavel = False
         resultados: list[AnaliseFundamental] = []
@@ -547,7 +547,7 @@ _T = TypeVar("_T")
 _R = TypeVar("_R")
 
 
-def _classificar_se_presente(
+def _classificar_se_presente(  # noqa: UP047
     valor: _T | None, classificador: Callable[[_T], _R]
 ) -> _R | None:
     """Aplica ``classificador`` apenas quando ``valor`` está presente."""

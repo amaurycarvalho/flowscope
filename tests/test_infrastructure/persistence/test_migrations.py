@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+from flowscope.infrastructure.persistence.backup import BackupService
+from flowscope.infrastructure.persistence.database import DatabaseManager
+from flowscope.infrastructure.persistence.errors import PersistenceMigrationError
+from flowscope.infrastructure.persistence.migrations.definitions import (
+    default_migrations,
+)
+from flowscope.infrastructure.persistence.migrations.runner import (
+    Migration,
+    MigrationRunner,
+)
+from flowscope.infrastructure.persistence.schema_meta import read_schema_version
+
+import pytest
+
+
+class TestMigrationRunner:
+    def test_banco_vazio_aplica_todas_em_ordem_e_registra(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        runner = MigrationRunner(manager, default_migrations(), app_version="1.2.3")
+        aplicadas = runner.run()
+        assert aplicadas == ("0001_import_control", "0002_cutover_state")
+        with manager.connection() as conn:
+            linhas = conn.execute(
+                "SELECT id, version, checksum, applied_at, app_version "
+                "FROM schema_migrations ORDER BY version"
+            ).fetchall()
+        assert [linha[0] for linha in linhas] == [
+            "0001_import_control",
+            "0002_cutover_state",
+        ]
+        assert [linha[1] for linha in linhas] == [1, 2]
+        assert all(linha[2] for linha in linhas)
+        assert all(linha[3] for linha in linhas)
+        assert all(linha[4] == "1.2.3" for linha in linhas)
+
+    def test_reexecucao_idempotente(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        runner = MigrationRunner(manager, default_migrations())
+        assert runner.run()
+        assert runner.run() == ()
+        with manager.connection() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
+
+    def test_atualizacao_de_versao_anterior_preserva_dados(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        m1 = Migration("m1", 1, "cria dados", "CREATE TABLE dados (id INTEGER PRIMARY KEY, valor TEXT)")
+        m2 = Migration("m2", 2, "adiciona extra", "ALTER TABLE dados ADD COLUMN extra TEXT")
+        MigrationRunner(manager, [m1]).run()
+        with manager.write_transaction() as conn:
+            conn.execute("INSERT INTO dados (valor) VALUES ('mantido')")
+        aplicadas = MigrationRunner(manager, [m2, m1]).run()
+        assert aplicadas == ("m2",)
+        with manager.connection() as conn:
+            linha = conn.execute("SELECT valor, extra FROM dados").fetchone()
+            versao = read_schema_version(conn)
+        assert linha == ("mantido", None)
+        assert versao == 2
+
+    def test_migracao_invalida_faz_rollback_e_para(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        m1 = Migration("m1", 1, "ok", "CREATE TABLE t1 (id INTEGER PRIMARY KEY)")
+        m2 = Migration(
+            "m2",
+            2,
+            "invalida",
+            "CREATE TABLE parcial (id INTEGER PRIMARY KEY); ISTO NAO E SQL;",
+        )
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(manager, [m1, m2]).run()
+        with manager.connection() as conn:
+            tabelas = {
+                linha[0]
+                for linha in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            migracoes = [
+                linha[0]
+                for linha in conn.execute("SELECT id FROM schema_migrations")
+            ]
+        assert "t1" in tabelas
+        assert "parcial" not in tabelas
+        assert migracoes == ["m1"]
+
+    def test_checksum_divergente_falha_seguro(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        original = Migration("m1", 1, "v1", "CREATE TABLE t (id INTEGER)")
+        MigrationRunner(manager, [original]).run()
+        alterada = Migration("m1", 1, "v1", "CREATE TABLE t (id INTEGER, x TEXT)")
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(manager, [alterada]).run()
+        with manager.connection() as conn:
+            colunas = [
+                linha[1] for linha in conn.execute("PRAGMA table_info(t)").fetchall()
+            ]
+        assert colunas == ["id"]
+
+    def test_migracao_aplicada_nao_e_reexecutada_nem_alterada_silenciosamente(
+        self, tmp_path
+    ):
+        manager = DatabaseManager(tmp_path / "f.db")
+        m1 = Migration(
+            "m1",
+            1,
+            "log",
+            "CREATE TABLE log (id INTEGER PRIMARY KEY, marca TEXT);"
+            "INSERT INTO log (marca) VALUES ('aplicada');",
+        )
+        runner = MigrationRunner(manager, [m1])
+        assert runner.run() == ("m1",)
+        assert runner.run() == ()
+        with manager.connection() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM log").fetchone()[0] == 1
+
+    def test_migracoes_duplicadas_rejeitadas(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(
+                manager,
+                [
+                    Migration("a", 1, "a", "SELECT 1"),
+                    Migration("a", 2, "b", "SELECT 2"),
+                ],
+            )
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(
+                manager,
+                [
+                    Migration("a", 1, "a", "SELECT 1"),
+                    Migration("b", 1, "b", "SELECT 2"),
+                ],
+            )
+
+    def test_backup_automatico_antes_de_migracoes_pendentes(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        sistemas = tmp_path
+        from flowscope.infrastructure.persistence.paths import DataPaths
+
+        paths = DataPaths.for_injected_cache(sistemas)
+        paths.backups_dir.mkdir(parents=True, exist_ok=True)
+        m1 = Migration("m1", 1, "base", "CREATE TABLE dados (id INTEGER)")
+        m2 = Migration("m2", 2, "extra", "CREATE TABLE extra (id INTEGER)")
+        MigrationRunner(manager, [m1]).run()
+        backup = BackupService(
+            manager,
+            paths,
+            retention_count=10,
+            expected_schema_version=2,
+        )
+        MigrationRunner(manager, [m1, m2], backup_service=backup).run()
+        arquivos = list(paths.backups_dir.glob("flowscope-*pre-migration.db"))
+        assert len(arquivos) == 1
+        with manager.open_isolated(arquivos[0]) as conn:
+            assert read_schema_version(conn) == 1
+
+    def test_migracao_de_schema_nao_cria_tabelas_de_dominio(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        MigrationRunner(manager, default_migrations()).run()
+        with manager.connection() as conn:
+            tabelas = {
+                linha[0]
+                for linha in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+        assert tabelas == {
+            "schema_migrations",
+            "import_runs",
+            "import_items",
+            "cutover_state",
+            "sqlite_sequence",
+        }

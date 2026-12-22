@@ -7,7 +7,7 @@ normalizado e combinadas com o fundo correspondente; o download usa
 """
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.domain.cvm import RegistroClasseCvm, normalizar_cnpj
 from flowscope.infrastructure.cvm.datasets import (
@@ -117,7 +117,7 @@ class CvmRegistroFundoRepository:
         reference_date: date | None,
     ) -> dict[str, bytes]:
         """Baixa, extrai e memoriza os CSVs do snapshot corrente."""
-        ano = (reference_date or datetime.now(timezone.utc).date()).year
+        ano = (reference_date or datetime.now(UTC).date()).year
         data = self._downloader.baixar_ano(ano)
         digest = hash_sha256(data)
         if self._csvs_cache is not None and self._digest_cache == digest:

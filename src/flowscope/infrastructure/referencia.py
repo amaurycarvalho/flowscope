@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from flowscope.infrastructure.action_lock import ActionLock, OperacaoEmAndamento
@@ -83,7 +83,7 @@ def registrar_last_fundamentals(
     sob o lock global de ação, de modo que uma carga concorrente não perca
     chaves como ``last_tickers`` ou ``llm``.
     """
-    momento = fetched_at or datetime.now(timezone.utc)
+    momento = fetched_at or datetime.now(UTC)
     gravar_config(
         {
             CHAVE_MARCADOR: {

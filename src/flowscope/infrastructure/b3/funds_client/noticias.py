@@ -1,7 +1,7 @@
 """Listagem de notícias do Plantão B3."""
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import requests
 
@@ -35,11 +35,11 @@ class FundosNoticiasMixin:
         Sem período informado, consulta os últimos 30 dias. O resultado é
         cacheado por cerca de 1 hora, usando o horário na chave de cache.
         """
-        hoje = datetime.now(timezone.utc).date()
+        hoje = datetime.now(UTC).date()
         data_inicial = data_inicio or hoje - timedelta(days=30)
         data_final = data_fim or hoje
         palavra_filtro = palavra or ""
-        hora = datetime.now(timezone.utc).strftime("%Y%m%d%H")
+        hora = datetime.now(UTC).strftime("%Y%m%d%H")
         key = (
             f"noticias_{agencia}_{data_inicial.isoformat()}_"
             f"{data_final.isoformat()}_{palavra_filtro}_{hora}"

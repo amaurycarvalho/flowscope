@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 
 from flowscope.domain.mapa_mental import (
@@ -83,4 +83,4 @@ class ResultadoMapa:
 
 def agora_iso() -> str:
     """Retorna o instante atual em ISO 8601 UTC, sem microssegundos."""
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()

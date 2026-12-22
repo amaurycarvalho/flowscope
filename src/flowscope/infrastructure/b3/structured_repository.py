@@ -1,6 +1,6 @@
 """Repositório de proventos que combina o cliente de fundos e o parsing HTML."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from urllib.parse import parse_qs, urlparse
 
 from flowscope.application.structured_ports import ProventosRepository
@@ -41,7 +41,7 @@ class FundosRepository(ProventosRepository):
             html,
             id_documento=id_documento,
             url_documento=url_documento,
-            data_extracao=datetime.now(timezone.utc).isoformat(),
+            data_extracao=datetime.now(UTC).isoformat(),
             ticker=str(ticker or ""),
             id_fnet=str(id_fnet or ""),
         )

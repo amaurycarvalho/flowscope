@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import requests
 
@@ -330,7 +330,7 @@ def _payload_resolucao(resultado: ResolucaoCandidato) -> dict[str, object]:
     candidato = resultado.candidato or {}
     id_fnet = candidato.get("id")
     return {
-        "cached_at": datetime.now(timezone.utc).isoformat(),
+        "cached_at": datetime.now(UTC).isoformat(),
         "idFNET": str(id_fnet) if id_fnet else None,
         "candidato": candidato,
         "completa": resultado.completa,
@@ -349,8 +349,8 @@ def _resolucao_cacheada(
     except (KeyError, ValueError):
         return None
     if cached_at.tzinfo is None:
-        cached_at = cached_at.replace(tzinfo=timezone.utc)
-    idade = datetime.now(timezone.utc) - cached_at
+        cached_at = cached_at.replace(tzinfo=UTC)
+    idade = datetime.now(UTC) - cached_at
     if idade.days >= TTL_RESOLUCAO_TICKER_DIAS:
         return None
     candidato = payload.get("candidato")

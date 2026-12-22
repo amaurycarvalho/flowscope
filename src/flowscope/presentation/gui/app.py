@@ -4,7 +4,7 @@ import json
 import logging
 import platform
 import tkinter as tk
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from tkinter import messagebox
 
@@ -339,7 +339,7 @@ class FlowScopeGUI(WatchlistTitleMixin, WiringMixin, TabActionsMixin, TabsLayout
         if self._prefs.get("last_date"):
             try:
                 self._date_entry.set_date(
-                    datetime.strptime(self._prefs["last_date"], "%Y-%m-%d").replace(tzinfo=timezone.utc).date()
+                    datetime.strptime(self._prefs["last_date"], "%Y-%m-%d").replace(tzinfo=UTC).date()
                 )
             except (ValueError, TypeError):
                 pass

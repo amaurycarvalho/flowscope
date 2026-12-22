@@ -7,7 +7,7 @@ import multiprocessing
 import platform
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from logging.handlers import SysLogHandler, TimedRotatingFileHandler
 
 import requests
@@ -167,8 +167,8 @@ def _registrar_auditoria(
         "CLI | comando=%s | args=%s | inicio=%s | fim=%s | duracao=%.3fs | codigo=%s",
         args.comando or _comando_principal(args),
         _argumentos_auditaveis(args),
-        datetime.fromtimestamp(inicio, tz=timezone.utc).isoformat(),
-        datetime.fromtimestamp(fim, tz=timezone.utc).isoformat(),
+        datetime.fromtimestamp(inicio, tz=UTC).isoformat(),
+        datetime.fromtimestamp(fim, tz=UTC).isoformat(),
         max(fim - inicio, 0.0),
         codigo,
     )
@@ -180,7 +180,7 @@ class _MillisecondFormatter(logging.Formatter):
         record: logging.LogRecord,
         datefmt: str | None = None,
     ) -> str:
-        created = datetime.fromtimestamp(record.created, tz=timezone.utc).astimezone()
+        created = datetime.fromtimestamp(record.created, tz=UTC).astimezone()
         if datefmt is None:
             datefmt = "%Y-%m-%d %H:%M:%S"
         formatted = created.strftime(datefmt)

@@ -10,7 +10,7 @@ import io
 import logging
 import unicodedata
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from flowscope.domain.cvm import CompanhiaEstrangeiraCvm, normalizar_cnpj
 from flowscope.infrastructure.cvm.datasets import CvmDatasetDownloader
@@ -250,7 +250,7 @@ class CvmCompanhiaEstrangeiraSource:
         """Carrega e parseia o cadastro, memorizando o índice em processo."""
         if self._indice_cache is not None:
             return self._indice_cache
-        ano = (reference_date or datetime.now(timezone.utc).date()).year
+        ano = (reference_date or datetime.now(UTC).date()).year
         try:
             data = self._downloader.baixar_ano(ano)
             csvs = _extrair_csvs(self._downloader, data, ano)

@@ -18,13 +18,15 @@ import logging
 import random
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import TypeVar
 
 import requests
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 #: Intervalos de espera (em segundos) antes de cada tentativa repetível.
 RETRY_DELAYS: tuple[float, ...] = (0, 1, 3, 10)
@@ -46,8 +48,6 @@ _PERMANENTES_5XX = frozenset({501, 505, 506, 511})
 
 #: Códigos de erro de origem atrás de Cloudflare, tratados como gateway.
 _GATEWAY = frozenset({520, 521, 522, 523, 524})
-
-T = TypeVar("T")
 
 
 class Categoria(enum.Enum):
@@ -147,8 +147,8 @@ def _retry_after_segundos(headers: Mapping[str, str] | None) -> float | None:
     if data is None:
         return None
     if data.tzinfo is None:
-        data = data.replace(tzinfo=timezone.utc)
-    delta = (data - datetime.now(timezone.utc)).total_seconds()
+        data = data.replace(tzinfo=UTC)
+    delta = (data - datetime.now(UTC)).total_seconds()
     return max(0.0, delta)
 
 
@@ -261,7 +261,7 @@ def _aguardar(
         dormir(segundos)
 
 
-def executar_com_retry(
+def executar_com_retry(  # noqa: UP047
     fn: Callable[[], T],
     *,
     metodo: str = "GET",
@@ -341,7 +341,7 @@ def _sempre_valido(_resultado: object) -> bool:
     return True
 
 
-def _controles(
+def _controles(  # noqa: UP047
     sleep: Callable[[float], None] | None,
     jitter: Callable[[], float] | None,
     validar: Callable[[T], bool] | None,
