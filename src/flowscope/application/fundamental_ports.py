@@ -327,6 +327,12 @@ class FundamentalHistoryStore(Protocol):
         """Retorna as datas com observação retida, em ordem crescente."""
         ...
 
+    def obter_em_ou_antes(
+        self: "FundamentalHistoryStore", ticker: str, data: date
+    ) -> AnaliseFundamental | None:
+        """Retorna a observação da data ou a mais recente anterior."""
+        ...
+
     def registrar(
         self: "FundamentalHistoryStore",
         ticker: str,

@@ -267,7 +267,9 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
             subabas=subabas,
         ),
         FonteFundamentos(
-            _carregar_fundamentos(watchlist, referencia),
+            _carregar_fundamentos(
+                watchlist, referencia, store=nucleo.history_store
+            ),
             watchlist=watchlist,
             data_referencia=referencia,
         ),
@@ -310,7 +312,10 @@ def _watchlist_config() -> list[str]:
 
 
 def _carregar_fundamentos(
-    watchlist: list[str], reference_date: date | None = None
+    watchlist: list[str],
+    reference_date: date | None = None,
+    *,
+    store: object | None = None,
 ) -> dict:
     """Lê a observação de cada ticker na data de referência resolvida.
 
@@ -318,11 +323,12 @@ def _carregar_fundamentos(
     ausência, a mais recente anterior ou igual. Sem ``reference_date``, usa a
     observação mais recente de cada ticker.
     """
-    from flowscope.infrastructure.fii.fundamental_history_store import (
-        JsonFundamentalHistoryStore,
-    )
+    if store is None:
+        from flowscope.infrastructure.fii.fundamental_history_store import (
+            JsonFundamentalHistoryStore,
+        )
 
-    store = JsonFundamentalHistoryStore()
+        store = JsonFundamentalHistoryStore()
     dados: dict = {}
     for ticker in watchlist:
         try:

@@ -256,6 +256,78 @@ CREATE INDEX ix_provento_evidencia_provento
 )
 
 
+MIGRATION_FUNDAMENTAL_OBSERVATIONS = Migration(
+    id="0007_fundamental_observations",
+    version=7,
+    description="Cria observações fundamentalistas com projeção tipada e payload",
+    sql="""
+CREATE TABLE fundamento_observacao (
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    data TEXT NOT NULL,
+    data_referencia TEXT,
+    schema_version INTEGER NOT NULL,
+    completa INTEGER NOT NULL,
+    parser_version TEXT,
+    fetched_at TEXT,
+    tipo_ativo TEXT,
+    sub_tipo TEXT,
+    fonte_classificacao TEXT,
+    cotacao INTEGER,
+    vp_cota TEXT,
+    p_vp TEXT,
+    p_l TEXT,
+    dividendos_12m_por_cota TEXT,
+    dividend_yield TEXT,
+    ultimo_dividendo_valor TEXT,
+    ffo_yield TEXT,
+    p_ffo TEXT,
+    ffo_12m TEXT,
+    ffo_3m TEXT,
+    lpa INTEGER,
+    roe TEXT,
+    roic TEXT,
+    receita INTEGER,
+    lucro_liquido INTEGER,
+    ebit INTEGER,
+    patrimonio INTEGER,
+    cotas INTEGER,
+    cotistas INTEGER,
+    cap_rate TEXT,
+    vacancia_media TEXT,
+    qtd_imoveis INTEGER,
+    shorts_pct TEXT,
+    payload_json TEXT NOT NULL,
+    PRIMARY KEY (instrumento_id, data)
+);
+CREATE INDEX ix_fundamento_observacao_data
+    ON fundamento_observacao(data);
+CREATE INDEX ix_fundamento_observacao_instrumento
+    ON fundamento_observacao(instrumento_id);
+""",
+)
+
+MIGRATION_RIGHTS_SNAPSHOTS = Migration(
+    id="0008_direitos_obrigacoes_snapshots",
+    version=8,
+    description="Cria snapshots correntes de direitos e obrigações por instrumento",
+    sql="""
+CREATE TABLE direitos_obrigacoes_snapshot (
+    instrumento_id INTEGER PRIMARY KEY REFERENCES instrumento(id),
+    parser_version TEXT,
+    data_referencia TEXT,
+    adquirido_em TEXT,
+    assinatura TEXT,
+    cnpj TEXT,
+    tipo_ativo TEXT,
+    payload_json TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE INDEX ix_direitos_obrigacoes_snapshot_assinatura
+    ON direitos_obrigacoes_snapshot(assinatura);
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -265,15 +337,19 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_MARKET_QUOTES,
         MIGRATION_MARKET_SNAPSHOTS,
         MIGRATION_MARKET_PROVENTOS,
+        MIGRATION_FUNDAMENTAL_OBSERVATIONS,
+        MIGRATION_RIGHTS_SNAPSHOTS,
     )
 
 
 __all__ = [
     "MIGRATION_CUTOVER_STATE",
+    "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
     "MIGRATION_IMPORT_CONTROL",
     "MIGRATION_MARKET_INSTRUMENTS",
     "MIGRATION_MARKET_PROVENTOS",
     "MIGRATION_MARKET_QUOTES",
     "MIGRATION_MARKET_SNAPSHOTS",
+    "MIGRATION_RIGHTS_SNAPSHOTS",
     "default_migrations",
 ]

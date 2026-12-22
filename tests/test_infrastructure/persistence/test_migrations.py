@@ -184,5 +184,7 @@ class TestMigrationRunner:
             "short_interest",
             "provento",
             "provento_evidencia",
+            "fundamento_observacao",
+            "direitos_obrigacoes_snapshot",
             "sqlite_sequence",
         }

@@ -20,11 +20,12 @@ Os dados fundamentalistas e seus históricos vivem hoje em JSON por ticker, com 
 ### New Capabilities
 
 - `persistencia-fundamentos`: persistência estruturada de fundamentos financeiros, histórico de observações, metadados de fontes/períodos e particularidades por classe de ativo.
+- `persistencia-direitos-obrigacoes`: persistência do snapshot corrente por instrumento dos títulos de renda fixa (obrigações, direitos, agregados, ausências e fontes), com importação legada e cutover próprios.
 
 ### Modified Capabilities
 
-- `fundamental-history-cache` (prevista): persistência, versionamento e retenção do histórico fundamentalista passam a usar a fundação SQLite.
-- Specs de provedores/fontes fundamentalistas que fixarem contratos de cache/persistência serão atualizadas no detalhamento.
+- `fundamental-history-cache` (prevista): leitura read-through e consultas de histórico passam a usar a fonte ativa (legado antes do cutover, SQLite depois), separando a janela de leitura de 365 dias da preservação do arquivo no banco.
+- `cvm-renda-fixa` (prevista): o contrato de cache por ticker passa a usar a fonte ativa, gravando no arquivo legado antes do cutover e no snapshot SQLite depois.
 
 ## Impact
 

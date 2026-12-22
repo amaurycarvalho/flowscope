@@ -28,6 +28,7 @@ from flowscope.application.fundamental_fallback import (
     CompositeFfoProvider,
     CompositeFundamentalProvider,
 )
+from flowscope.application.fundamental_ports import FundamentalHistoryStore
 from flowscope.application.load_portfolio_use_case import LoadIndexPortfolioUseCase
 from flowscope.application.mapa_mental.atualizar import AtualizarMapaMentalUseCase
 from flowscope.application.mapa_mental.fontes import ColetorFontesMapa
@@ -137,6 +138,15 @@ from flowscope.infrastructure.persistence.bootstrap import (
     initialize_persistence,
 )
 from flowscope.infrastructure.persistence.cutover import CutoverService
+from flowscope.infrastructure.persistence.fundamental_gate import (
+    GatedFundamentalHistoryStore,
+)
+from flowscope.infrastructure.persistence.fundamental_migration import (
+    FundamentalMigrationService,
+)
+from flowscope.infrastructure.persistence.fundamental_repository import (
+    FundamentalHistoryRepository,
+)
 from flowscope.infrastructure.persistence.market_migration import (
     MarketMigrationService,
 )
@@ -145,6 +155,15 @@ from flowscope.infrastructure.persistence.market_repositories import (
 )
 from flowscope.infrastructure.persistence.migrations.runner import Migration
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.renda_fixa_gate import (
+    GatedTitulosRepository,
+)
+from flowscope.infrastructure.persistence.renda_fixa_migration import (
+    DireitosObrigacoesMigrationService,
+)
+from flowscope.infrastructure.persistence.renda_fixa_repository import (
+    TitulosSQLiteRepository,
+)
 from flowscope.infrastructure.referencia import (
     registrar_last_fundamentals,
     resolver_data_referencia,
@@ -356,11 +375,12 @@ def montar_adaptadores_renda_fixa(
     fund_repository: B3FundRepository | None = None,
     acionistas: CvmAcionistasSource | None = None,
     catalogo: DocumentCatalog | None = None,
+    titulos_repositorio: object | None = None,
 ) -> AdaptadoresRendaFixa:
     """Monta o grafo de aquisição, consulta e inferência dos títulos."""
     gerenciador = cache or CacheManager(cache_dir=cache_dir)
     base = Path(cache_dir) if cache_dir is not None else gerenciador.get_cache_dir()
-    repositorio = RepositorioTitulosJson(base)
+    repositorio = titulos_repositorio or RepositorioTitulosJson(base)
     inferencias = RepositorioInferenciasJson(base)
     consulta = ConsultarTitulosUseCase(repositorio)
     catalogo = catalogo or DocumentCatalog(cache_dir=base)
@@ -454,7 +474,7 @@ class Nucleo:
     fundamental_indexadores_provider: CvmIndexadoresProvider
     fundamental_bdr_provider: BdrDividendProvider
     fundamental_short_interest_provider: B3ShortInterestSource
-    history_store: JsonFundamentalHistoryStore
+    history_store: FundamentalHistoryStore
     fundamental_rating_store: JsonFundamentalRatingStore
     fundamental_simplificado_rating_store: JsonFundamentalSimplificadoStore
     fundamental_qualitative_provider: JsonQualitativeEvaluationStore
@@ -468,6 +488,10 @@ class Nucleo:
     market_repository: MarketRepository
     market_gate: CutoverService
     market_migration: MarketMigrationService
+    fundamental_repository: FundamentalHistoryRepository
+    titulos_repository: TitulosSQLiteRepository
+    fundamental_migration: FundamentalMigrationService
+    direitos_obrigacoes_migration: DireitosObrigacoesMigrationService
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -522,6 +546,15 @@ def montar_nucleo(
     market_repository = MarketRepository(persistencia.manager)
     market_gate = CutoverService(
         persistencia.manager, persistencia.paths, persistencia.backup
+    )
+    fundamental_repository = FundamentalHistoryRepository(
+        persistencia.manager
+    )
+    titulos_repository = TitulosSQLiteRepository(persistencia.manager)
+    titulos_gateado = GatedTitulosRepository(
+        gate=market_gate,
+        legacy=RepositorioTitulosJson(base),
+        sqlite=titulos_repository,
     )
     documentos = montar_adaptadores_documentos(base)
     noticias = montar_adaptadores_noticias(base)
@@ -595,6 +628,7 @@ def montar_nucleo(
         fund_repository=b3_fund_repository,
         acionistas=fundamental_acionistas_provider,
         catalogo=documentos.catalogo,
+        titulos_repositorio=titulos_gateado,
     )
     fundamental_provider = CompositeFundamentalProvider(
         [
@@ -657,7 +691,11 @@ def montar_nucleo(
             short_interest_port=market_repository,
             gate=market_gate,
         ),
-        history_store=JsonFundamentalHistoryStore(cache_dir=base),
+        history_store=GatedFundamentalHistoryStore(
+            gate=market_gate,
+            legacy=JsonFundamentalHistoryStore(cache_dir=base),
+            sqlite=fundamental_repository,
+        ),
         fundamental_rating_store=JsonFundamentalRatingStore(cache_dir=base),
         fundamental_simplificado_rating_store=JsonFundamentalSimplificadoStore(
             cache_dir=base
@@ -679,6 +717,22 @@ def montar_nucleo(
             persistencia.paths,
             persistencia.backup,
             repo=market_repository,
+            app_version=__version__,
+        ),
+        fundamental_repository=fundamental_repository,
+        titulos_repository=titulos_repository,
+        fundamental_migration=FundamentalMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=fundamental_repository,
+            app_version=__version__,
+        ),
+        direitos_obrigacoes_migration=DireitosObrigacoesMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=titulos_repository,
             app_version=__version__,
         ),
     )

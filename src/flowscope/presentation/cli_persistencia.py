@@ -6,7 +6,17 @@ import argparse
 import json
 import sys
 
+from flowscope.application.migrar_direitos_obrigacoes import (
+    MigrarDireitosObrigacoesUseCase,
+)
+from flowscope.application.migrar_fundamentos import MigrarFundamentosUseCase
 from flowscope.application.migrar_mercado import MigrarMercadoUseCase
+
+_OPERACOES = {
+    "migrar-mercado": "migracao_mercado",
+    "migrar-fundamentos": "migracao_fundamentos",
+    "migrar-direitos-obrigacoes": "migracao_direitos_obrigacoes",
+}
 
 
 def adicionar_subcomando_persistencia(
@@ -17,26 +27,69 @@ def adicionar_subcomando_persistencia(
         "persistencia", help="Operações explícitas de persistência local"
     )
     operacoes = persistencia.add_subparsers(dest="operacao")
-    migrar = operacoes.add_parser(
+    _adicionar_migracao(
+        operacoes,
         "migrar-mercado",
-        help=(
-            "Importar o legado de mercado, validar equivalência, gerar "
-            "backup e ativar SQLite"
-        ),
+        "Importar o legado de mercado, validar equivalência, gerar "
+        "backup e ativar SQLite",
     )
-    migrar.add_argument(
+    _adicionar_migracao(
+        operacoes,
+        "migrar-fundamentos",
+        "Importar o legado de fundamentos, validar equivalência, gerar "
+        "backup e ativar SQLite",
+    )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-direitos-obrigacoes",
+        "Importar o legado de direitos/obrigações, validar equivalência, "
+        "gerar backup e ativar SQLite",
+    )
+
+
+def _adicionar_migracao(
+    operacoes: argparse._SubParsersAction,
+    nome: str,
+    ajuda: str,
+) -> None:
+    """Adiciona um subcomando de migração com ``--pretty``."""
+    parser = operacoes.add_parser(nome, help=ajuda)
+    parser.add_argument(
         "--pretty",
         action="store_true",
         help="Formatar o relatório JSON para leitura humana",
     )
 
 
-def _montar_servico() -> object:
+def _montar_servico(operacao: str = "migrar-mercado") -> object:
     """Monta o gateway de migração usando a composição compartilhada."""
     from flowscope.presentation.composicao import montar_nucleo
 
     nucleo = montar_nucleo()
+    if operacao == "migrar-fundamentos":
+        return nucleo.fundamental_migration
+    if operacao == "migrar-direitos-obrigacoes":
+        return nucleo.direitos_obrigacoes_migration
     return nucleo.market_migration
+
+
+def _resolver_servico(operacao: str) -> object:
+    """Instancia o serviço aceitando fakes sem parâmetros nos testes."""
+    if operacao == "migrar-mercado":
+        return _montar_servico()
+    try:
+        return _montar_servico(operacao)
+    except TypeError:
+        return _montar_servico()
+
+
+def _executar_caso(operacao: str, servico: object) -> object:
+    """Executa o caso de uso correspondente à operação informada."""
+    if operacao == "migrar-fundamentos":
+        return MigrarFundamentosUseCase(servico).executar()
+    if operacao == "migrar-direitos-obrigacoes":
+        return MigrarDireitosObrigacoesUseCase(servico).executar()
+    return MigrarMercadoUseCase(servico).executar()
 
 
 def _imprimir(dados: object, pretty: bool) -> None:
@@ -56,19 +109,24 @@ def _imprimir(dados: object, pretty: bool) -> None:
 def executar_persistencia(args: argparse.Namespace) -> None:
     """Executa o subcomando de persistência e retorna código de saída."""
     pretty = bool(getattr(args, "pretty", False))
-    if getattr(args, "operacao", None) != "migrar-mercado":
+    operacao = getattr(args, "operacao", None)
+    if operacao not in _OPERACOES:
         _imprimir(
             {
                 "sucesso": False,
                 "erro": "operacao_ausente",
-                "mensagem": "Informe 'migrar-mercado'.",
+                "mensagem": (
+                    "Informe 'migrar-mercado', 'migrar-fundamentos' ou "
+                    "'migrar-direitos-obrigacoes'."
+                ),
             },
             pretty,
         )
         sys.exit(1)
+    prefixo = _OPERACOES[operacao]
     try:
-        servico = _montar_servico()
-        relatorio = MigrarMercadoUseCase(servico).executar()
+        servico = _resolver_servico(operacao)
+        relatorio = _executar_caso(operacao, servico)
     except Exception as exc:  # erro de infraestrutura vira relatório JSON
         _imprimir(
             {
@@ -76,17 +134,18 @@ def executar_persistencia(args: argparse.Namespace) -> None:
                 "estado": "desconhecido",
                 "ativo": False,
                 "erro": str(exc),
-                "mensagem": "Falha ao executar a migração de mercado.",
+                "mensagem": f"Falha ao executar a migração ({operacao}).",
             },
             pretty,
         )
-        print(f"Erro (migracao_mercado): {exc}", file=sys.stderr)
+        print(f"Erro ({prefixo}): {exc}", file=sys.stderr)
         sys.exit(1)
-    dados = relatorio.as_dict()
+    dados = relatorio.as_dict()  # type: ignore[attr-defined]
     _imprimir(dados, pretty)
-    if not relatorio.sucesso:
+    if not relatorio.sucesso:  # type: ignore[attr-defined]
         print(
-            f"Erro (migracao_mercado): {relatorio.erro or relatorio.mensagem}",
+            f"Erro ({prefixo}): "
+            f"{relatorio.erro or relatorio.mensagem}",  # type: ignore[attr-defined]
             file=sys.stderr,
         )
         sys.exit(1)

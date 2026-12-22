@@ -824,7 +824,13 @@ campos CVM ausentes como `N/A`.
 (conteúdo bruto histórico, não versionado). A observação persistida de BDR no
 histórico de fundamentos registra `parser_version`; uma mudança de versão
 impede reutilizá-la como definitiva e força o recomputo. O `PARSER_VERSION`
-atual é `bdr-2`.
+atual é `bdr-2`. O histórico fundamentalista usa a fonte ativa do domínio
+`fundamentos`: `<cache>/fundamentos/<TICKER>.json` antes do cutover e a tabela
+SQLite `fundamento_observacao` depois, sem dual-write e preservando os JSON
+legados no lugar. A leitura visível continua limitada à versão atual e a 365
+dias (inclusive no painel de evolução), enquanto o banco arquiva observações
+expiradas sem expurgo automático; a observação é chaveada por
+`(instrumento_id, data)` e mantém `data_referencia` separada.
 
 ### 4.2 Censuras públicas e condições excepcionais
 
@@ -1126,14 +1132,20 @@ informe mensal fornece somente os totais por ticker das colunas `Debentures` e
 `Certificados_Deposito_Valores_Mobiliarios`, que viram nós **agregados** com a
 última data/versão (nunca a soma de meses).
 
-**Cache por ticker:** `<cache>/direitos-obrigacoes/<TICKER>.json`, escrito
+**Cache por ticker:** antes do cutover do domínio `direitos_obrigacoes`, o
+snapshot fica em `<cache>/direitos-obrigacoes/<TICKER>.json`, escrito
 atomicamente, com `ticker`, `cnpj`, `tipo_ativo`, `assinatura`, `parser_version`,
-`adquirido_em`, `data_referencia`, `fontes` e as listas normalizadas. Se a
-assinatura do conteúdo não mudou, o arquivo é reutilizado sem reescrita. Antes
-de reparsear os datasets, a aquisição compara o hash dos arquivos anuais com o
-registrado em `fontes` no cache anterior; quando todos os datasets necessários
-estão inalterados, o resultado normalizado é reutilizado diretamente, sem
-reextrair ou reinterpretar FRE, FII e, principalmente, SECURIT CRI/CRA.
+`adquirido_em`, `data_referencia`, `fontes` e as listas normalizadas. Depois do
+cutover, a fonte ativa passa a ser exclusivamente o snapshot corrente da tabela
+SQLite `direitos_obrigacoes_snapshot` (um registro por `instrumento_id`, com
+cabeçalho tipado e payload completo), sem dual-write; o arquivo legado
+permanece no lugar. Se a assinatura do conteúdo não mudou, o armazenamento
+ativo é reutilizado sem reescrita. Antes de reparsear os datasets, a aquisição
+compara o hash dos arquivos anuais com o registrado em `fontes` no snapshot
+anterior; quando todos os datasets necessários estão inalterados, o resultado
+normalizado é reutilizado diretamente, sem reextrair ou reinterpretar FRE, FII
+e, principalmente, SECURIT CRI/CRA. A navegação da árvore/Chat é cache-only,
+sem downloads, e usa a mesma porta gateada (`TitulosRepository`).
 
 **Inferência a partir de resumos (opcional):** quando a flag
 `renda_fixa.inferir_no_resumo` está ligada (padrão `false`), há LLM configurada
@@ -1337,7 +1349,8 @@ Além dos caches por data, a aplicação mantém:
 | `<cache>/document-texts/...` | Textos extraídos de documentos/notícias |
 | `<cache>/guidance/...` | Guidance de distribuição por FII |
 | `<cache>/cvm/<DATASET>/<ANO>/` | ZIPs/CSVs brutos, hash e metadados da CVM (inclui `registro_fundo_classe` e `cad_cia_estrang`) |
-| `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência |
+| `<cache>/fundamentos/<TICKER>.json` | Observações fundamentalistas legadas (origem somente leitura; após o cutover a fonte é o SQLite) |
+| `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência (origem somente leitura; após o cutover a fonte é o snapshot SQLite) |
 | `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt |
 | `<cache>/calendar/holidays/<ANO>.json` | Feriados anuais normalizados, TTL e metadados de origem |
 | `<cache>/calendar/locks/calendar.lock` | Lock dedicado da gravação do calendário |
@@ -1354,9 +1367,12 @@ relativo à raiz lógica do acervo. O `config.json` continua em
 `~/.flowscope/config.json`.
 
 A arquitetura da base, a segurança, os limites, as migrações, o backup, a
-matriz decimal, o framework de importação legada e o inventário classificado de
-todos os stores estão documentados em [Persistência local em
-SQLite](persistence.md).
+matriz decimal, o framework de importação legada (incluindo fundamentos e
+direitos/obrigações), os gates por domínio e o inventário classificado de todos
+os stores estão documentados em [Persistência local em SQLite](persistence.md).
+Na Etapa 3, `fundamentos/<TICKER>.json` e `direitos-obrigacoes/<TICKER>.json`
+são os DSP migrados; `informe-mensal`, catálogo/HTML, brutos/metadados CVM,
+inferências, ratings, guidance, qualitative e mind-maps permanecem fora dela.
 
 O catálogo de notícias e a árvore de conhecimento do Chat AI/MCP leem apenas
 esse cache local; a atualização de novos itens acontece por ação explícita de

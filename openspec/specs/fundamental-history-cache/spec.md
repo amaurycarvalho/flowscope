@@ -49,7 +49,7 @@ O sistema DEVE consultar o cache antes de executar a aquisição de um ticker e,
 
 ### Requirement: Retenção de 365 dias
 
-O sistema DEVE reter observações por 365 dias, descartando as mais antigas que esse limite e ignorando observações expiradas na leitura.
+O sistema DEVE manter a leitura read-through e as consultas históricas existentes restritas à janela de 365 dias, ignorando observações expiradas na leitura, e DEVE preservar no SQLite as observações fora dessa janela sem descartá-las automaticamente.
 
 #### Scenario: Observação dentro do limite
 
@@ -59,7 +59,12 @@ O sistema DEVE reter observações por 365 dias, descartando as mais antigas que
 #### Scenario: Observação expirada
 
 - **WHEN** uma observação tem data anterior ao limite de 365 dias
-- **THEN** o sistema DEVE descartá-la ao gravar novas observações e NÃO DEVE servi-la na leitura
+- **THEN** o sistema NÃO DEVE servi-la nas leituras nem nas consultas históricas existentes
+
+#### Scenario: Observação expirada preservada no arquivo
+
+- **WHEN** uma observação tem data anterior ao limite de 365 dias e está persistida no SQLite
+- **THEN** ela DEVE permanecer arquivada no banco, sem expurgo automático nesta etapa
 
 ### Requirement: Política de falhas e dados parciais
 
@@ -115,12 +120,12 @@ O sistema DEVE expor a recuperação das observações de forma que consumidores
 
 ### Requirement: Persistência atômica e tolerância a corrupção
 
-O sistema DEVE gravar as observações de forma atômica e DEVE tratar armazenamento ausente ou corrompido como ausência de observação, refazendo a análise.
+O sistema DEVE gravar as observações de forma atômica na fonte ativa e DEVE tratar armazenamento ausente ou corrompido como ausência de observação, refazendo a análise.
 
 #### Scenario: Escrita atômica
 
 - **WHEN** uma observação é gravada
-- **THEN** o sistema DEVE escrever em arquivo temporário e renomeá-lo para o destino
+- **THEN** o sistema DEVE confirmar a observação completa sem deixar escrita parcial, por arquivo temporário renomeado ou transação no SQLite conforme a fonte ativa
 
 #### Scenario: Armazenamento corrompido
 

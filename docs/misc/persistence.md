@@ -12,11 +12,24 @@ A fundação criou as tabelas de infraestrutura (`schema_migrations`,
 de mercado: registro de instrumentos/aliases, cotações normalizadas,
 proveniência dos arquivos da B3, snapshots de carteiras e listagens,
 fechamentos de índice, short interest e proventos/evidências, com importação
-legada, validação de equivalência e cutover explícito. Antes do cutover
+legada, validação de equivalência e cutover explícito. A Etapa 3 adiciona o
+domínio fundamentalista (`fundamento_observacao`) e o snapshot corrente de
+direitos/obrigações (`direitos_obrigacoes_snapshot`), cada um com gate,
+importador, validação de equivalência e cutover próprios. Antes do cutover
 (`active_source='legacy'`) os consumidores preservam o comportamento legado;
 após o cutover (`active_source='sqlite'`) leem somente os novos repositórios.
-Documentos, notícias, `informe-mensal`, fundamentos e `llm-chat-rag` ficam
-fora desta etapa.
+Documentos, notícias, `informe-mensal`, catálogo/HTML, brutos/metadados CVM,
+inferências, ratings, guidance, qualitative, mind-maps e `llm-chat-rag` ficam
+fora da Etapa 3.
+
+### Classificação fechada da Etapa 3
+
+- **DSP migrado:** `<cache>/fundamentos/<TICKER>.json` e
+  `<cache>/direitos-obrigacoes/<TICKER>.json` (ver inventário na seção 9).
+- **Fora da Etapa 3:** `<cache>/informe-mensal/...` (HTML/ORIG), catálogo e HTML
+  documental, `<cache>/cvm/<DATASET>/<ANO>/` (brutos/metadados),
+  `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json`, ratings
+  fundamentalistas, guidance, qualitative e mind-maps.
 
 ## 1. Arquitetura e estrutura dos módulos
 
@@ -46,6 +59,18 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `market_importers.py` | Importadores legados do mercado pelo framework (lotes, idempotência, retomada) |
 | `market_equivalence.py` | Verificações de equivalência por dataset (contagem, datas, tickers, identidade, carteira, séries, short interest e proventos) |
 | `market_migration.py` | Gateway explícito de importação, validação, cutover e rollback do domínio de mercado |
+| `fundamental_decimals.py` | Matriz/inventário decimal dos 24 indicadores fundamentalistas e codec central |
+| `fundamental_codecs.py` | Codec/escritor único de `fundamento_observacao` (análise, payload versionado e projeção) |
+| `fundamental_identity.py` | Resolução de identidade I1 (alias ativo, histórico ou instrumento mínimo) |
+| `fundamental_repository.py` | Repositório SQLite da porta `FundamentalHistoryStore` (janela de 365 dias, imutabilidade, arquivo preservado) |
+| `renda_fixa_decimals.py` | Matriz/inventário decimal dos campos da carteira de direitos/obrigações |
+| `renda_fixa_codecs.py`, `renda_fixa_titulos_codec.py` | Codec do snapshot corrente de direitos/obrigações (carteira, títulos e documentos) com decimais centrais |
+| `renda_fixa_repository.py` | Repositório SQLite da porta `TitulosRepository` (`ler`/`gravar`) |
+| `fundamental_gate.py`, `renda_fixa_gate.py` | Adaptadores gateados que selecionam legado ou SQLite por domínio |
+| `fundamental_importers.py`, `renda_fixa_importers.py` | Importadores legados pelo framework (lotes, hash/chave, checkpoint, I1) |
+| `fundamental_equivalence.py`, `renda_fixa_equivalence.py` | Validação de equivalência entre legado e banco por domínio |
+| `fundamental_migration.py`, `renda_fixa_migration.py` | Gateways explícitos de importação, validação, cutover e rollback |
+| `import_report.py` | Relatório do framework com contagens de identidade I1 |
 
 A inicialização acontece em `presentation/composicao.py` (`montar_nucleo`),
 ponto de composição compartilhado por GUI, CLI e MCP. Quando um `CacheManager`
@@ -61,6 +86,12 @@ backups dentro do diretório temporário, sem tocar o banco real do usuário.
   `MarketIdentityPort`, `MarketQuotesPort`, `MarketIndexPort`,
   `MarketShortInterestPort`, `MarketProventosPort` e `MarketSourceGate`. O caso
   de uso explícito de migração está em `application/migrar_mercado.py`.
+- Fundamentos usam a porta `FundamentalHistoryStore` (`application/fundamental_ports.py`,
+  com `obter`, `historico`, `datas`, `obter_em_ou_antes` e `registrar`); direitos
+  e obrigações usam `TitulosRepository` (`application/renda_fixa/portas.py`, com
+  `ler`/`gravar`). Os casos de uso explícitos estão em
+  `application/migrar_fundamentos.py` e `application/migrar_direitos_obrigacoes.py`
+  sobre o contrato comum de `application/migrar_dominio.py`.
 - **Não existe repositório CRUD genérico.** Cada domínio futuro declara portas
   orientadas ao domínio (por exemplo `listar_sessoes`, `salvar_sessao`).
 - A aplicação controla o escopo transacional pela unidade de trabalho; o
@@ -227,8 +258,8 @@ principal nunca abre arquivo externo.
   e trocar dados legados é operação explícita e separada (seção 7), nunca
   confundida com migração de schema.
 
-A fundação define duas migrações de infraestrutura e a Etapa 2 adiciona quatro
-migrações de mercado:
+A fundação define duas migrações de infraestrutura, a Etapa 2 adiciona quatro
+migrações de mercado e a Etapa 3 adiciona duas migrações de domínio:
 
 1. `0001_import_control` — `import_runs` e `import_items`;
 2. `0002_cutover_state` — `cutover_state`;
@@ -238,7 +269,14 @@ migrações de mercado:
 5. `0005_market_snapshots` — `indice_carteira_snapshot`/`indice_carteira_item`,
    `listagem_fundos_snapshot`/`listagem_fundos_item`, `indice_fechamento` e
    `short_interest`;
-6. `0006_market_proventos` — `provento` e `provento_evidencia`.
+6. `0006_market_proventos` — `provento` e `provento_evidencia`;
+7. `0007_fundamental_observations` — `fundamento_observacao` (chave natural
+   `(instrumento_id, data)`, FK para `instrumento`, metadados e 24 indicadores
+   tipados anuláveis, `payload_json` e índices por instrumento/data);
+8. `0008_direitos_obrigacoes_snapshots` — `direitos_obrigacoes_snapshot`
+   (`instrumento_id` único/PK, FK para `instrumento`, cabeçalho tipado
+   `parser_version`/`data_referencia`/`adquirido_em`/`assinatura`/`cnpj`/
+   `tipo_ativo`, `payload_json` e índice por assinatura).
 
 ## 6. Backup, restauração e integridade
 
@@ -363,6 +401,57 @@ precisão acima da escala escalada falha explicitamente e o texto canônico de
 provento preserva todas as casas (o literal original fica em
 `valor_por_unidade_literal`).
 
+### Matriz decimal de fundamentos e direitos/obrigações (Etapa 3)
+
+A Etapa 3 mediu o acervo real disponível (225 arquivos de fundamentos com
+7.345 observações — versões de schema 1, 2 e 3 — e 44 arquivos de
+direitos/obrigações com 948 títulos, 1 agregado e 97 fontes) antes de fixar as
+estratégias. Derivados/razões têm precisão variável (até 34 casas observadas em
+`shorts_pct`) e ficam em `text_canonical`; `vp_cota`,
+`dividendos_12m_por_cota`, `ultimo_dividendo_valor` e `ffo_12m`/`ffo_3m` também
+usam texto canônico porque a medição não justifica escala fixa (os dois últimos
+não apareceram na medição). Campos de origem com escala observada estável usam
+`integer_scaled`; ausência permanece `NULL` e zero permanece zero. Todos os
+campos têm política de arredondamento `none` e `float` é rejeitado.
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max observados | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `fundamento_observacao.cotacao` | FUNDAMENTOS | BRL | `integer_scaled` | 2 | 2 | 0.30 / 468.39 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.vp_cota` | FUNDAMENTOS | BRL | `text_canonical` | — | variável (até 26 casas) | -1.18 / 329.56 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.p_vp` | FUNDAMENTOS | razão | `text_canonical` | — | variável (até 28 casas) | -0.25 / 11.53 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.p_l` | FUNDAMENTOS | razão | `text_canonical` | — | variável (até 27 casas) | -1378.54 / 3477.11 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.dividendos_12m_por_cota` | FUNDAMENTOS | BRL/cota | `text_canonical` | — | variável (até 9 casas) | 0.326 / 33.765634477 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.dividend_yield` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 29 casas) | 0 / 0.413 | filtro, ordenação | não | não | `none` |
+| `fundamento_observacao.ultimo_dividendo_valor` | FUNDAMENTOS | BRL/cota | `text_canonical` | — | variável (até 9 casas) | 0 / 7.0952 | filtro, ordenação | não | não | `none` |
+| `fundamento_observacao.ffo_yield` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 4 casas) | -1.1492 / 0.3776 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.p_ffo` | FUNDAMENTOS | razão | `text_canonical` | — | variável (até 27 casas) | 2.648305084745762711864406780 / 27.02702702702702702702702703 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.ffo_12m` | FUNDAMENTOS | BRL | `text_canonical` | — | não observado na medição | não observado | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.ffo_3m` | FUNDAMENTOS | BRL | `text_canonical` | — | não observado na medição | não observado | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.lpa` | FUNDAMENTOS | BRL/ação | `integer_scaled` | 2 | 2 | -2.72 / 10.89 | filtro, ordenação, agregação | sim | não | `none` |
+| `fundamento_observacao.roe` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | -1.79 / 2.085 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.roic` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | -0.131 / 0.793 | filtro, ordenação | sim | não | `none` |
+| `fundamento_observacao.receita` | FUNDAMENTOS | BRL | `integer_scaled` | 0 | 0 (inteiro observado) | 0 / 589940000000 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.lucro_liquido` | FUNDAMENTOS | BRL | `integer_scaled` | 0 | 0 (inteiro observado) | 55551000 / 140421000000 | filtro, ordenação, agregação | sim | não | `none` |
+| `fundamento_observacao.ebit` | FUNDAMENTOS | BRL | `integer_scaled` | 0 | 0 (inteiro observado) | -41918000 / 262571000000 | filtro, ordenação, agregação | sim | não | `none` |
+| `fundamento_observacao.patrimonio` | FUNDAMENTOS | BRL | `integer_scaled` | 2 | 2 | -12236900000 / 504698000000 | filtro, ordenação, agregação | sim | não | `none` |
+| `fundamento_observacao.cotas` | FUNDAMENTOS | quantidade | `integer_scaled` | 4 | até 4 casas observadas | 200000 / 15484700000 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.cotistas` | FUNDAMENTOS | quantidade | `integer_scaled` | 0 | 0 | 86 / 1570595 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.cap_rate` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | 0 / 1.045 | filtro, ordenação | não | não | `none` |
+| `fundamento_observacao.vacancia_media` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | 0 / 1.0 | filtro, ordenação | não | não | `none` |
+| `fundamento_observacao.qtd_imoveis` | FUNDAMENTOS | quantidade | `integer_scaled` | 0 | 0 | 0 / 108 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.shorts_pct` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 34 casas) | 0.0000005710739182089659975736211363 / 0.3426681703649577552100018242 | filtro, ordenação | não | não | `none` |
+| `direitos_obrigacoes_snapshot.titulo_quantidade` | CVM/B3/FRE/FII/SECURIT | quantidade | `text_canonical` | — | variável (0 casas observadas) | 0 / 1000000000 | filtro, ordenação | não | não | `none` |
+| `direitos_obrigacoes_snapshot.titulo_valor` | CVM/B3/FRE/FII/SECURIT | BRL | `text_canonical` | — | variável (0 casas observadas) | -1 / 466688152969096 | filtro, ordenação | sim | não | `none` |
+| `direitos_obrigacoes_snapshot.titulo_saldo_devedor` | CVM/B3/FRE/FII/SECURIT | BRL | `text_canonical` | — | variável (0 casas observadas) | 0 / 1372737364410 | filtro, ordenação | não | não | `none` |
+| `direitos_obrigacoes_snapshot.titulo_valor_posicao` | CVM/B3/FRE/FII/SECURIT | BRL | `text_canonical` | — | não observado na medição | não observado | filtro, ordenação | não | não | `none` |
+| `direitos_obrigacoes_snapshot.titulo_ltv` | CVM/B3/FRE/FII/SECURIT | percentual | `text_canonical` | — | não observado na medição | não observado | filtro, ordenação | não | não | `none` |
+| `direitos_obrigacoes_snapshot.agregado_valor` | CVM/B3/FRE/FII/SECURIT | BRL | `text_canonical` | — | variável (0 casas observadas) | 920865738 / 920865738 | filtro, ordenação | não | não | `none` |
+
+`default_fundamental_inventory()` e `default_rights_inventory()` registram
+exatamente essas matrizes; os codecs de fundamentos e de direitos usam o codec
+central para payload e projeção. Os decimais da carteira de direitos ficam no
+payload em texto canônico, sem `float`, preservando ausência (`None`) e zero.
+
 ## 8. Importação legada e cutover
 
 ### Framework de importação
@@ -386,7 +475,8 @@ provento preserva todas as casas (o literal original fica em
   `failed`/`running` da mesma origem/domínio/dataset e prossegue dele sem
   repetir lotes confirmados. Também é possível informar `resume_checkpoint`.
 - A fonte é somente leitura; arquivos legados permanecem inalterados ao final
-  de sucesso ou falha. O framework não importa dados de domínio nesta etapa.
+  de sucesso ou falha. O framework é genérico e não conhece os domínios; cada
+  importador fornece fonte/escritor específicos.
 
 ### Importadores do domínio de mercado
 
@@ -492,6 +582,69 @@ fundamentalistas pertencem à Etapa 3 e `llm-chat-rag` permanece fora.
    renomeado. O mecanismo antigo só é removido após validação, backup e
    regressão aprovados, sem manter duas fontes de verdade.
 
+### Importadores da Etapa 3 e identidade I1
+
+A Etapa 3 usa o framework existente para dois domínios independentes, sempre
+em modo somente leitura e com checkpoint no último arquivo confirmado:
+
+| Domínio | Dataset | Store legado | Chave natural / hash |
+| --- | --- | --- | --- |
+| `fundamentos` | `fundamentos` | `<cache>/fundamentos/<TICKER>.json` | `TICKER\|data` por observação; hash SHA-256 do registro normalizado (sem recálculo da análise) |
+| `direitos_obrigacoes` | `direitos_obrigacoes` | `<cache>/direitos-obrigacoes/<TICKER>.json` | ticker por snapshot corrente; hash SHA-256 do JSON legado normalizado |
+
+- **Fundamentos:** cada arquivo produz um registro por observação `data ->
+  registro`, validando `schema_version`, `completa`, `parser_version`,
+  `fetched_at` e a análise decodificável. Registros inválidos (JSON inválido,
+  chave/data ausente ou versão não decodificável) viram `records_inconsistent`
+  sem interromper o restante. A importação preserva o conteúdo sem executar o
+  pipeline de análise nem recalcular valores, inclusive versões antigas de
+  schema, e não reescreve os arquivos legados.
+- **Direitos/obrigações:** cada arquivo produz um snapshot corrente completo
+  (fontes, obrigações, direitos, agregados e ausências), preservando
+  `parser_version`, `data_referencia`, `adquirido_em`, assinatura e decimais
+  exatos sem executar a aquisição CVM/B3. Reexecução com o mesmo hash é
+  ignorada pelo ledger; hash divergente substitui o snapshot pelo escritor.
+- **Identidade (I1):** para cada ticker, o importador resolve primeiro o alias
+  de ticker ativo; sem ele, busca alias histórico e vincula ao instrumento
+  existente sem reativá-lo; se não houver instrumento, cria um instrumento
+  mínimo com apenas o alias de ticker observado (fonte `FUNDAMENTOS` ou
+  `DIREITOS_OBRIGACOES`), sem inventar CNPJ, ISIN, nome ou outros aliases. O
+  relatório de cada importação inclui `identidade` com as contagens
+  `alias_ativo`, `alias_historico` e `instrumento_minimo_criado`.
+- Os lotes são transacionais pelo framework; falha reverte dados, ledger e
+  progresso, registra a execução `failed` com último checkpoint consistente e
+  permite retomada. Os arquivos legados permanecem intactos ao final.
+
+### Equivalência, cutover e operação da Etapa 3
+
+- **Gates independentes:** `fundamentos` e `direitos_obrigacoes` têm validação,
+  backup e estado próprio em `cutover_state`; o cutover de um domínio não altera
+  o outro.
+- **Equivalência de fundamentos:** compara contagem, instrumentos, datas por
+  instrumento, versão de schema, completude, `parser_version`, `fetched_at`,
+  análise decodificada do payload, coerência entre colunas tipadas e payload e
+  distinção entre ausência e zero (projeção esperada x colunas). Divergência
+  reprova e bloqueia o cutover.
+- **Equivalência de direitos/obrigações:** compara instrumentos, contagem de
+  snapshots, cabeçalho tipado (`parser_version`, `data_referencia`,
+  `adquirido_em`, assinatura, `cnpj`, `tipo_ativo`), carteira decodificada campo
+  a campo e contagens de obrigações, direitos, agregados, ausências e fontes.
+- **Operação explícita:** `flowscope persistencia migrar-fundamentos` e
+  `flowscope persistencia migrar-direitos-obrigacoes` executam importar →
+  validar → backup obrigatório → cutover, imprimem relatório JSON estruturado e
+  retornam erro sem ativar SQLite se importação ou validação falhar. Nada é
+  importado ou alterado no arranque. Reexecuções após o cutover informam o
+  estado atual sem duplicar dados; o rollback explícito restaura o backup e
+  volta `active_source='legacy'`, exigindo nova validação.
+- **Portas e convivência:** `GatedFundamentalHistoryStore` e
+  `GatedTitulosRepository` na composição escolhem legado ou SQLite por
+  `cutover_state`; antes do cutover o comportamento anterior é mantido, depois
+  leituras e gravações usam somente SQLite (sem dual-write; os JSON legados
+  permanecem no lugar para a Etapa 7). O painel de evolução e demais consultas
+  continuam limitados à janela visível de 365 dias (R3b), enquanto o banco
+  preserva observações expiradas sem expurgo automático. A árvore/Chat de
+  direitos e obrigações continua cache-only, sem downloads na navegação.
+
 ## 9. Inventário legado classificado por etapa
 
 Classificações: **DSP** = dado estruturado persistente (migrar via framework);
@@ -512,12 +665,12 @@ banco com justificativa).
 | `<cache>/index_history_<ÍNDICE>_<ANO>.json` | DSP | Etapa 2 — `persistencia-mercado-ativos` |
 | `<cache>/fundamentus_*proventos*.json` (HTML bruto de proventos) | REV/origem | Etapa 2 — `persistencia-mercado-ativos` (provento estruturado vai ao banco; HTML permanece como origem) |
 | `<cache>/b3_emprestimos_btb-v1_*.json` (short interest) | DSP | Etapa 2 — `persistencia-mercado-ativos` |
-| `<cache>/informe-mensal/...` | ORIG | Etapa 5 — `persistencia-documentos-noticias` (metadados/catálogo); valores extraídos na Etapa 3 |
+| `<cache>/informe-mensal/...` | ORIG | Fora da Etapa 3; Etapa 5 — `persistencia-documentos-noticias` (metadados/catálogo); HTML permanece no lugar |
 | `<cache>/bdr/...` (PDFs de avisos) | ORIG | Etapa 2 — referência relativa em evidência de provento; catálogo/metadados na Etapa 5; PDFs permanecem no lugar |
-| `<cache>/fundamentos/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` |
-| `<cache>/direitos-obrigacoes/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` |
-| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | DSP | Etapa 4 — `persistencia-motores-analiticos` |
-| `<cache>/cvm/<DATASET>/<ANO>/` (ZIP/CSV/metadados brutos) | REV/ORIG | Metadados/derivados nas Etapas 3/5; brutos permanecem no cache (revisão final na Etapa 7) |
+| `<cache>/fundamentos/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` (migrado; legado preservado até a Etapa 7) |
+| `<cache>/direitos-obrigacoes/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` (DSP migrado para `direitos_obrigacoes_snapshot`) |
+| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | DSP | Fora da Etapa 3; Etapa 4 — `persistencia-motores-analiticos` |
+| `<cache>/cvm/<DATASET>/<ANO>/` (ZIP/CSV/metadados brutos) | REV/ORIG | Fora da Etapa 3; brutos/metadados permanecem no cache (metadados/derivados nas Etapas 5/7) |
 | `<cache>/documentos-relevantes/...` (PDFs) | ORIG | Etapa 5 — `persistencia-documentos-noticias` (metadados); PDFs no lugar |
 | `<cache>/noticias/...` (HTML, `index.json`, `NOTICIAS-*.json`, shards, `hashes.json`, `url-downloads.json`) | ORIG/DSP | Etapa 5 — `persistencia-documentos-noticias` (metadados/textos vão ao banco; HTML no lugar) |
 | `<cache>/document-summaries/...` | DSP | Etapa 5 — `persistencia-documentos-noticias` |
@@ -585,7 +738,17 @@ do domínio financeiro e não se confunde com este diagnóstico.
   snapshot mais recente, listagem completa prevalecendo, intervalo de datas,
   importadores legados idempotentes/retomáveis com fonte intacta, validação de
   equivalência por dataset, cutover/rollback, consumidores equivalentes antes e
-  depois do gate e CLI `persistencia migrar-mercado`.
+  depois do gate e CLI `persistencia migrar-mercado`; migrações e restrições de
+  `fundamento_observacao`/`direitos_obrigacoes_snapshot`, matriz decimal
+  fundamentalista e de direitos, codec/round-trip e coerência coluna x payload,
+  repositório SQLite de fundamentos (R3b, ausência/zero, imutabilidade,
+  parcialidade, bypass, falha total não registrada, rollback e registro
+  inválido), repositório SQLite de direitos (substituição atômica, ausência de
+  histórico e fidelidade), importadores legados com identidade I1, lotes,
+  retomada, idempotência e fonte intacta, validação de equivalência e
+  cutover/rollback dos dois domínios, adaptadores gateados e preservação dos
+  consumidores, e CLI `persistencia migrar-fundamentos` e
+  `migrar-direitos-obrigacoes`.
 - Verificação por alteração: `make lint`, `make complexity` e os testes
   relacionados/impactados. A suíte completa (`make test`) e o quality gate
   completo (`make quality-gate`) permanecem em task manual do usuário quando
