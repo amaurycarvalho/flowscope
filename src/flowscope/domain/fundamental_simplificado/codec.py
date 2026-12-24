@@ -2,17 +2,50 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+from types import ModuleType
 
+from flowscope.domain.fundamental import (
+    causa as causa_fundamental,
+)
+from flowscope.domain.fundamental import (
+    models_base,
+    models_config,
+    models_resultado,
+    normalization,
+    qualitative,
+)
+from flowscope.domain.fundamental_simplificado import (
+    causa as causa_simplificada,
+)
+from flowscope.domain.fundamental_simplificado import (
+    models_dados,
+)
+from flowscope.domain.fundamental_simplificado import (
+    models_resultado as models_resultado_simplificado,
+)
 from flowscope.domain.fundamental_simplificado.models import (
     AvaliacaoSimplificada,
 )
+
+_MODULOS_PERMITIDOS: dict[str, ModuleType] = {
+    "flowscope.domain.fundamental.causa": causa_fundamental,
+    "flowscope.domain.fundamental.models_base": models_base,
+    "flowscope.domain.fundamental.models_config": models_config,
+    "flowscope.domain.fundamental.models_resultado": models_resultado,
+    "flowscope.domain.fundamental.normalization": normalization,
+    "flowscope.domain.fundamental.qualitative": qualitative,
+    "flowscope.domain.fundamental_simplificado.causa": causa_simplificada,
+    "flowscope.domain.fundamental_simplificado.models_dados": models_dados,
+    "flowscope.domain.fundamental_simplificado.models_resultado": (
+        models_resultado_simplificado
+    ),
+}
 
 CODEC_SIMPLIFICADO_VERSION = "GB_SIMPLE_CODEC_V1"
 
@@ -23,10 +56,15 @@ def _caminho_classe(classe: type) -> str:
 
 
 def _importar_classe(caminho: str) -> type:
-    """Importa uma classe pelo caminho registrado."""
+    """Resolve uma classe de módulo de domínio permitido pelo caminho."""
     modulo_nome, _, nome = caminho.rpartition(".")
-    modulo = importlib.import_module(modulo_nome)
-    return getattr(modulo, nome)
+    modulo = _MODULOS_PERMITIDOS.get(modulo_nome)
+    if modulo is None:
+        raise ValueError(f"Módulo não permitido no codec: {modulo_nome}")
+    classe = getattr(modulo, nome, None)
+    if not isinstance(classe, type):
+        raise TypeError(f"Classe inválida no codec: {caminho}")
+    return classe
 
 
 def _marcador_enum(valor: Enum) -> dict[str, object]:

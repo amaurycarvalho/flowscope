@@ -10,7 +10,7 @@ O mapa mental e as avaliações qualitativas de IA são persistidos em JSON por 
 
 - Migrar o máximo disponível do legado de mapa mental (`mind-maps/*.json`), avaliações qualitativas e relacionamentos/evidências existentes, preservando valores, versões e proveniência sem recalcular conclusões.
 - Modelar o mapa mental como payload versionado associado a vínculos/evidências consultáveis (ativos, empresas, documentos, notícias, eventos, resultados), com classificação explícita da origem das afirmações e histórico de conclusões.
-- Integrar o mapa mental e o Chat AI aos repositórios e ao índice FTS5, priorizando informações relevantes/atualizadas sem reprocessar todo o acervo e mantendo o comportamento existente de navegação.
+- Integrar o mapa mental e o Chat AI aos repositórios persistidos, mantendo o comportamento existente de navegação. O índice FTS5 permanece restrito aos escopos `/documentos` e `/noticias` e continua servindo ao pré-filtro de notícias do mapa mental, sem novo índice para o mapa nem novo escopo de `buscar_textual`.
 - Manter o SQLite como fonte de dados/evidências: os agentes continuam responsáveis pela análise; não adicionar inferência, embeddings, banco vetorial ou qualquer item de `llm-chat-rag`.
 - Adaptar os construtores/apresentação do mapa mental, contexto do Chat AI e specs relacionadas, atualizando a documentação de proveniência/evidência em `docs/misc/persistence.md`.
 
@@ -22,9 +22,10 @@ O mapa mental e as avaliações qualitativas de IA são persistidos em JSON por 
 
 ### Modified Capabilities
 
-- `mapa-mental-ticker` (prevista): origem dos dados e persistência do mapa mental passam a usar a fundação SQLite.
-- `llm-chat-context`, `llm-chat-tree` e `noticias-chat-context` (previstas): recuperação de contexto passa a usar os novos repositórios/busca lexical, sem mudar o protocolo de navegação.
-- Specs de avaliação qualitativa/fundamentalista que fixarem persistência em JSON serão ajustadas no detalhamento.
+- `mapa-mental-ticker`: a persistência do mapa passa a selecionar o store JSON legado ou o repositório SQLite pela fonte ativa do domínio `mapa_mental`, sem alterar o comportamento de geração, apresentação ou cópia.
+- `llm-chat-tree`: o ramo `/mapa-mental` e a assinatura de estado passam a ler a fonte ativa do mapa mental, usando tokens de estado determinísticos quando a fonte for SQLite, sem mudar o protocolo de navegação.
+- `llm-chat-context` e `noticias-chat-context` não exigem delta: seus contratos já são compatíveis e não fixam persistência em JSON do mapa mental ou das avaliações qualitativas.
+- Nenhuma spec existente fixa persistência em JSON das avaliações qualitativas; a persistência delas fica definida na nova capability.
 
 ## Impact
 

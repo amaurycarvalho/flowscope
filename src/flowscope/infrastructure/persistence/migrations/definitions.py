@@ -578,6 +578,135 @@ CREATE VIRTUAL TABLE documento_busca_fts USING fts5(
 )
 
 
+MIGRATION_MAPA_MENTAL_QUALITATIVAS = Migration(
+    id="0013_mapa_mental_qualitativas",
+    version=13,
+    description="Cria persistência do mapa mental e das avaliações qualitativas",
+    sql="""
+CREATE TABLE mapa_mental (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrumento_id INTEGER REFERENCES instrumento(id),
+    ticker TEXT NOT NULL UNIQUE,
+    schema_version INTEGER NOT NULL,
+    prompt_version TEXT NOT NULL DEFAULT '',
+    modelo TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL DEFAULT '',
+    atualizado_em TEXT NOT NULL DEFAULT '',
+    hash_conteudo TEXT NOT NULL,
+    payload_json TEXT NOT NULL
+);
+CREATE INDEX ix_mapa_mental_instrumento ON mapa_mental(instrumento_id);
+CREATE TABLE mapa_mental_fonte (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    chave TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT '',
+    titulo TEXT NOT NULL DEFAULT '',
+    caminho TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL DEFAULT '',
+    hash TEXT NOT NULL DEFAULT '',
+    processado_em TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (mapa_id, chave)
+);
+CREATE TABLE mapa_mental_elemento (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    elemento_id TEXT NOT NULL,
+    grupo TEXT NOT NULL,
+    subgrupo TEXT NOT NULL DEFAULT '',
+    titulo TEXT NOT NULL DEFAULT '',
+    texto TEXT NOT NULL DEFAULT '',
+    classificacao TEXT NOT NULL,
+    confianca REAL NOT NULL,
+    materialidade TEXT NOT NULL,
+    horizonte TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (mapa_id, elemento_id)
+);
+CREATE INDEX ix_mapa_mental_elemento_grupo
+    ON mapa_mental_elemento(mapa_id, grupo);
+CREATE TABLE mapa_mental_relacao (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    relacao_id TEXT NOT NULL,
+    origem_id TEXT NOT NULL,
+    destino_id TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    sentido TEXT NOT NULL DEFAULT '',
+    descricao TEXT NOT NULL DEFAULT '',
+    certeza TEXT NOT NULL,
+    PRIMARY KEY (mapa_id, relacao_id)
+);
+CREATE TABLE mapa_mental_evidencia (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    contexto_tipo TEXT NOT NULL
+        CHECK (contexto_tipo IN ('elemento', 'relacao')),
+    contexto_id TEXT NOT NULL,
+    ordem INTEGER NOT NULL,
+    id_fonte TEXT NOT NULL,
+    tipo_fonte TEXT NOT NULL DEFAULT '',
+    titulo TEXT NOT NULL DEFAULT '',
+    caminho_ou_url TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL DEFAULT '',
+    trecho TEXT NOT NULL DEFAULT '',
+    documento_id INTEGER REFERENCES documento(id) ON DELETE SET NULL,
+    PRIMARY KEY (mapa_id, contexto_tipo, contexto_id, ordem)
+);
+CREATE INDEX ix_mapa_mental_evidencia_documento
+    ON mapa_mental_evidencia(documento_id);
+CREATE TABLE mapa_mental_questao (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    PRIMARY KEY (mapa_id, ordem)
+);
+CREATE TABLE mapa_mental_evolucao (
+    mapa_id INTEGER NOT NULL
+        REFERENCES mapa_mental(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    data TEXT NOT NULL DEFAULT '',
+    elemento_id TEXT NOT NULL,
+    interpretacao_anterior TEXT NOT NULL DEFAULT '',
+    nova_evidencia TEXT NOT NULL DEFAULT '',
+    motivo TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (mapa_id, ordem)
+);
+CREATE TABLE avaliacao_qualitativa (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrumento_id INTEGER REFERENCES instrumento(id),
+    ticker TEXT NOT NULL,
+    criterio TEXT NOT NULL,
+    data_referencia TEXT,
+    modelo TEXT NOT NULL DEFAULT '',
+    prompt_version TEXT NOT NULL DEFAULT '',
+    confianca TEXT,
+    valor_rubrica TEXT,
+    contraditoria INTEGER NOT NULL DEFAULT 0
+        CHECK (contraditoria IN (0, 1)),
+    valido_ate TEXT,
+    recomendacao TEXT,
+    hash_conteudo TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    UNIQUE (ticker, criterio)
+);
+CREATE INDEX ix_avaliacao_qualitativa_instrumento
+    ON avaliacao_qualitativa(instrumento_id);
+CREATE TABLE avaliacao_qualitativa_evidencia (
+    avaliacao_id INTEGER NOT NULL
+        REFERENCES avaliacao_qualitativa(id) ON DELETE CASCADE,
+    ordem INTEGER NOT NULL,
+    id_fonte TEXT NOT NULL,
+    fonte TEXT NOT NULL DEFAULT '',
+    trecho TEXT NOT NULL DEFAULT '',
+    data TEXT,
+    PRIMARY KEY (avaliacao_id, ordem)
+);
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -593,6 +722,7 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_ANALYTICS_RESULTS,
         MIGRATION_DOCUMENTS_NEWS,
         MIGRATION_DOCUMENTS_NEWS_FTS,
+        MIGRATION_MAPA_MENTAL_QUALITATIVAS,
     )
 
 
@@ -604,6 +734,7 @@ __all__ = [
     "MIGRATION_DOCUMENTS_NEWS_FTS",
     "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
     "MIGRATION_IMPORT_CONTROL",
+    "MIGRATION_MAPA_MENTAL_QUALITATIVAS",
     "MIGRATION_MARKET_INSTRUMENTS",
     "MIGRATION_MARKET_PROVENTOS",
     "MIGRATION_MARKET_QUOTES",

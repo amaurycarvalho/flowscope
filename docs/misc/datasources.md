@@ -1381,9 +1381,13 @@ os stores estão documentados em [Persistência local em SQLite](persistence.md)
 Na Etapa 3, `fundamentos/<TICKER>.json` e `direitos-obrigacoes/<TICKER>.json`
 são os DSP migrados; na Etapa 5, resumos, textos, índice de notícias, hashes,
 URLs, `guidance` e inferências de direitos/obrigações passam ao banco central
-sob o domínio `documentos_noticias`, com FTS5 e gate de fonte ativa. PDFs e HTML
-originais, `informe-mensal`, brutos/metadados CVM, ratings, qualitative e
-mind-maps permanecem no cache/filesystem.
+sob o domínio `documentos_noticias`, com FTS5 e gate de fonte ativa. Na Etapa
+6, `mind-maps/<TICKER>.json` e `fundamental-qualitative/<TICKER>.json` passam
+aos domínios `mapa_mental` e `avaliacoes_qualitativas` (payload canônico,
+projeções, gate de fonte ativa, importação/equivalência e cutover próprios),
+com token de estado do mapa incorporado à assinatura do Chat. PDFs e HTML
+originais, `informe-mensal`, brutos/metadados CVM e ratings permanecem no
+cache/filesystem.
 
 O catálogo de notícias e a árvore de conhecimento do Chat AI/MCP leem apenas
 esse cache local; a atualização de novos itens acontece por ação explícita de
@@ -1487,7 +1491,7 @@ somente-cache; a atualização forçada ocorre na CLI, na GUI ou nas cargas.
 ## 11. Avaliação fundamentalista Graham e Buffett
 
 - **Ações:** o adaptador da avaliação consome o parser do Fundamentus, incluindo indicadores e campos brutos de margens, liquidez corrente, dívida bruta/líquida, EBIT, lucro líquido, receita, rendimentos e volume médio de 2 meses, sempre registrando fonte (`FUNDAMENTUS`), data de referência e limitações. Esses campos brutos são persistidos em `AnaliseFundamental` (schema 3) e chegam ao pacote de avaliação. Séries históricas anuais de 5–10 anos e fluxo de caixa livre não estão disponíveis nessa fonte: enquanto não houver provedor, os critérios dependentes ficam `SEM_DADOS`; `GB_CRITERIA_V2` pode usar proxies correntes e `GB_VALUATION_V1` capitaliza o LPA corrente, com limitações explícitas, sem simular série histórica.
-- **Qualitativos:** o store `~/.cache/flowscope/fundamental-qualitative/<TICKER>.json` aceita avaliações estruturadas validadas (moat, gestão, compreensibilidade, previsibilidade e governança); sem evidência rastreável a rubrica é ignorada e o critério permanece `SEM_DADOS`.
+- **Qualitativos:** o store legado `~/.cache/flowscope/fundamental-qualitative/<TICKER>.json` aceita avaliações estruturadas validadas (moat, gestão, compreensibilidade, previsibilidade e governança); sem evidência rastreável a rubrica é ignorada e o critério permanece `SEM_DADOS`. Após o cutover do domínio `avaliacoes_qualitativas`, a fonte ativa é o repositório SQLite `avaliacao_qualitativa` (ver `persistence.md`), mantendo os mesmos contratos de leitura e escrita única.
 - **Units e fallback:** tickers `11` sem classificação determinística (ex.: units) usam o rótulo de exibição (`Papel`/`FII`/`BDR`) para selecionar a classe; a fonte do fallback fica registrada no pacote.
 - **BDRs:** usam identidade e dados disponíveis, mas fundamentos da companhia subjacente, exposição cambial, proporção BDR/ativo, spread e governança podem estar ausentes e viram `SEM_DADOS`/`Inconclusivo`.
 - **ETFs:** dados de look-through, custos, tracking error/difference, réplica, custódia e spread não são fornecidos pelas fontes atuais; a ausência é registrada como `SEM_DADOS` e impede conclusão enquanto a cobertura não bastar.

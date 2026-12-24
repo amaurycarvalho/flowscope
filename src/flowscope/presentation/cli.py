@@ -299,9 +299,13 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         *_titulos_paths(renda_fixa, watchlist),
         *mapa_mental.paths(),
     ]
+    store_mapa = getattr(mapa_mental, "store", None)
+    tokens = FonteMapaMental(store_mapa).tokens_estado()
     arvore = MontarArvore(
         fontes, backend_lexical=getattr(nucleo, "busca_textual", None)
-    ).montar(caminhos=caminhos, watchlist=watchlist)
+    ).montar(
+        caminhos=caminhos, watchlist=watchlist, tokens_estado=tokens
+    )
     return NavegacaoCore(arvore)
 
 

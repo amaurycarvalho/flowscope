@@ -26,14 +26,30 @@ DOMINIO_DOCUMENTOS_NOTICIAS = "documentos_noticias"
 #: Fonte de alias de identidade criada pelos importadores de documentos/notícias.
 FONTE_ALIAS_DOCUMENTOS_NOTICIAS = "DOCUMENTOS_NOTICIAS"
 
+#: Domínio de cutover do mapa mental corrente por ticker.
+DOMINIO_MAPA_MENTAL = "mapa_mental"
+
+#: Fonte de alias de identidade criada pelo domínio do mapa mental.
+FONTE_ALIAS_MAPA_MENTAL = "MAPA_MENTAL"
+
+#: Domínio de cutover das avaliações qualitativas estruturadas.
+DOMINIO_AVALIACOES_QUALITATIVAS = "avaliacoes_qualitativas"
+
+#: Fonte de alias de identidade criada pelo domínio das qualitativas.
+FONTE_ALIAS_AVALIACAO_QUALITATIVA = "AVALIACAO_QUALITATIVA"
+
 
 __all__ = [
+    "DOMINIO_AVALIACOES_QUALITATIVAS",
     "DOMINIO_DIREITOS_OBRIGACOES",
     "DOMINIO_DOCUMENTOS_NOTICIAS",
     "DOMINIO_FUNDAMENTOS",
+    "DOMINIO_MAPA_MENTAL",
     "DOMINIO_MOTORES_ANALITICOS",
+    "FONTE_ALIAS_AVALIACAO_QUALITATIVA",
     "FONTE_ALIAS_DIREITOS_OBRIGACOES",
     "FONTE_ALIAS_DOCUMENTOS_NOTICIAS",
     "FONTE_ALIAS_FUNDAMENTOS",
+    "FONTE_ALIAS_MAPA_MENTAL",
     "FONTE_ALIAS_MOTORES_ANALITICOS",
 ]

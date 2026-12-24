@@ -53,10 +53,15 @@ def montar_arvore_chat(painel: object, fundamentos: dict, watchlist: list[str]) 
         *get(painel, "_caminhos_guidance")(watchlist),
         *get(painel, "_caminhos_titulos")(watchlist),
     ]
-    anexar_mapa_mental(fontes, caminhos, get(painel, "_mapa_mental", None))
+    tokens: list[tuple[str, str]] = []
+    anexar_mapa_mental(
+        fontes, caminhos, get(painel, "_mapa_mental", None), tokens
+    )
     return MontarArvore(
         fontes, backend_lexical=get(painel, "_backend_lexical", None)
-    ).montar(caminhos=caminhos, watchlist=watchlist)
+    ).montar(
+        caminhos=caminhos, watchlist=watchlist, tokens_estado=tokens
+    )
 
 
 __all__ = ["montar_arvore_chat"]

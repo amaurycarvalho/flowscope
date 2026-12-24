@@ -251,7 +251,7 @@ class TestMigracoesAnaliticas:
         )
         assert antigo.schema_version == 8
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 12
+        assert atual.schema_version == 13
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -284,8 +284,8 @@ class TestMigracoesAnaliticas:
     ):
         paths = DataPaths.for_injected_cache(tmp_path)
         ruim = Migration(
-            id="0011_ruim",
-            version=13,
+            id="0014_ruim",
+            version=14,
             description="inválida",
             sql="CREATE TABLE parcial_analitico (id INTEGER); SELECT * FROM nao_existe;",
         )
@@ -296,7 +296,7 @@ class TestMigracoesAnaliticas:
                 migrations=(*default_migrations(), ruim),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 12
+        assert runtime.schema_version == 13
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' "

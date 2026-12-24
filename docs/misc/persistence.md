@@ -26,7 +26,12 @@ somente os novos repositórios. Documentos, notícias, `informe-mensal`,
 catálogo/HTML, brutos/metadados CVM, `guidance`, inferências de
 direitos/obrigações, qualitative, mind-maps e `llm-chat-rag` ficam fora da
 Etapa 4 (`guidance` e inferências passam à Etapa 5, condicionados à identidade
-canônica de documento).
+canônica de documento). A Etapa 6 adiciona o mapa mental corrente por ticker
+(`mapa_mental` e projeções) e as avaliações qualitativas estruturadas
+(`avaliacao_qualitativa` e evidências), com dois domínios de cutover
+independentes (`mapa_mental` e `avaliacoes_qualitativas`), gate de fonte ativa,
+tokens de estado para o Chat AI e importação/equivalência explícitas; o
+`llm-chat-rag` permanece fora.
 
 ### Classificação fechada da Etapa 3
 
@@ -35,7 +40,8 @@ canônica de documento).
 - **Fora da Etapa 3:** `<cache>/informe-mensal/...` (HTML/ORIG), catálogo e HTML
   documental, `<cache>/cvm/<DATASET>/<ANO>/` (brutos/metadados),
   `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json`, ratings
-  fundamentalistas, guidance, qualitative e mind-maps.
+  fundamentalistas, guidance, qualitative e mind-maps (os dois últimos passam à
+  Etapa 6).
 
 ## 1. Arquitetura e estrutura dos módulos
 
@@ -92,6 +98,14 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `documents_importers.py` | Importadores legados pelo framework (lotes, checkpoint, idempotência e fonte intacta) |
 | `documents_equivalence.py` | Equivalência do domínio, incluindo candidatos de notícias por ticker |
 | `documents_migration.py` | Gateway explícito de importação, validação, rebuild FTS, cutover e rollback |
+| `mapa_mental_decimals.py` | Matriz/inventário decimal da Etapa 6 (confiança REAL justificada e decimais qualitativos canônicos) |
+| `mapa_mental_codecs.py` | Codec canônico versionado do mapa mental (payload/projeções/hash) e das avaliações qualitativas (datas, evidências e decimais exatos) |
+| `mapa_mental_repository.py` | Repositório SQLite do mapa mental corrente, projeções transacionais, reconstrução, evidências e tokens de estado |
+| `qualitativas_repository.py` | Repositório SQLite das avaliações qualitativas e projeção de evidências |
+| `mapa_mental_gate.py` | Adaptadores SQLite e stores gateados (`GatedMindMapStore`, `GatedQualitativeEvaluationStore`) |
+| `mapa_mental_importers.py` | Importadores legados `mapas_mentais` e `avaliacoes_qualitativas` pelo framework (I1, checkpoint, idempotência) |
+| `mapa_mental_equivalence.py` | Validação de equivalência dos dois domínios (payload, projeções, datas e decimais exatos) |
+| `mapa_mental_migration.py` | Gateways explícitos de importação, validação, cutover e rollback dos dois domínios |
 
 A inicialização acontece em `presentation/composicao.py` (`montar_nucleo`),
 ponto de composição compartilhado por GUI, CLI e MCP. Quando um `CacheManager`
@@ -293,7 +307,8 @@ principal nunca abre arquivo externo.
 A fundação define duas migrações de infraestrutura, a Etapa 2 adiciona quatro
 migrações de mercado, a Etapa 3 adiciona duas migrações de domínio, a Etapa 4
 adiciona duas migrações analíticas com triggers de imutabilidade/append-only e a
-Etapa 5 adiciona duas migrações para documentos/notícias e FTS5:
+A Etapa 5 adiciona duas migrações para documentos/notícias e FTS5, e a
+Etapa 6 adiciona uma migração para mapa mental e avaliações qualitativas:
 
 1. `0001_import_control` — `import_runs` e `import_items`;
 2. `0002_cutover_state` — `cutover_state`;
@@ -328,7 +343,15 @@ Etapa 5 adiciona duas migrações para documentos/notícias e FTS5:
     consulta, com FKs e unicidades por identidade/escopo;
 12. `0012_documentos_noticias_fts` — projeção `documento_busca` e tabela virtual
     FTS5 `documento_busca_fts` (`content='documento_busca'`,
-    `content_rowid='documento_id'`, tokenizer `unicode61 remove_diacritics 2`).
+    `content_rowid='documento_id'`, tokenizer `unicode61 remove_diacritics 2`);
+13. `0013_mapa_mental_qualitativas` — `mapa_mental` (estado corrente único por
+    ticker, FK opcional de instrumento, hash e payload canônico),
+    `mapa_mental_fonte`, `mapa_mental_elemento` (`confianca` REAL),
+    `mapa_mental_relacao`, `mapa_mental_evidencia` (contexto elemento/relação,
+    ordem e FK opcional para `documento`), `mapa_mental_questao`,
+    `mapa_mental_evolucao`, `avaliacao_qualitativa` (única por ticker/critério,
+    decimais em TEXT canônico) e `avaliacao_qualitativa_evidencia`, com FKs,
+    índices e constraints; nenhuma tabela FTS5 nova é criada.
 
 ## 6. Backup, restauração e integridade
 
@@ -546,6 +569,37 @@ sem classificação e estratégia.
 | `analise_resultado_payload.peso_indicador` | AVALIACAO_RELATIVA | peso relativo | `text_canonical` | — | variável | 0 / 100 | cálculo, apresentação | não | não | `none` |
 | `analise_resultado_payload.valor_indicador` | AVALIACAO_RELATIVA | múltiplas | `text_canonical` | — | variável | ver payload | cálculo, comparação, apresentação | sim | não | `none` |
 | `snapshot_analitico.indicadores_brutos` | AVALIACAO_RELATIVA | múltiplas | `text_canonical` | — | variável | ver payload do snapshot | cálculo, comparação | sim | não | `none` |
+
+### Matriz decimal do mapa mental e das avaliações qualitativas (Etapa 6)
+
+A medição do legado real de mapa mental encontrou 7 arquivos em
+`mind-maps/*.json` (1.777.191 bytes no total; maior payload `GGRC11.json` com
+309.072 bytes), com 193 fontes processadas, 3 triagens de notícias, 1.192
+unidades de investigação, 128 elementos, 55 relações, 282 evidências em
+elementos/relações, 31 questões em aberto e 6 registros de evolução. Todas as
+128 confianças de elementos observadas são `float` entre `0.4` e `1.0`. O
+diretório legado `fundamental-qualitative` estava ausente no acervo medido (0
+arquivos e 0 avaliações); os campos qualitativos seguem o contrato estruturado
+do domínio. O maior payload (309.072 bytes) comporta-se sem truncamento: o
+limite `LENGTH` de conexão é 64 MiB e o payload é vinculado como parâmetro
+(`SQL_LENGTH` limita apenas o texto do comando).
+
+`mapa_mental_elemento.confianca` é um escore aproximado produzido pela LLM e usa
+`REAL` com justificativa explícita (não é valor financeiro); a confiança e o
+`valor_rubrica` das avaliações qualitativas são decimais exatos e usam
+`text_canonical` pelo componente central, sem `float` e sem arredondamento. O
+payload do mapa mantém a confiança no mesmo formato aproximado, enquanto o
+payload qualitativo preserva os decimais em texto canônico exato.
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max observados | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `mapa_mental_elemento.confianca` | LLM/mapa mental | fração (0..1) | `real` (aproximado justificado) | — | aproximada (escore subjetivo da LLM) | 0.4 / 1.0 | apresentação | não | não | `none` |
+| `avaliacao_qualitativa.confianca` | LLM/avaliação qualitativa | fração (0..1) | `text_canonical` | — | variável (Decimal exato do payload) | não observado na medição | comparação, apresentação | não | não | `none` |
+| `avaliacao_qualitativa.valor_rubrica` | LLM/avaliação qualitativa | pontos (0-100) | `text_canonical` | — | variável (Decimal exato do payload) | não observado na medição | comparação, ordenação, apresentação | não | não | `none` |
+
+`default_mapa_mental_inventory()` registra exatamente essa matriz e
+`verificar_campos_obrigatorios` reprova qualquer campo decimal proposto sem
+classificação/estratégia.
 
 ## 8. Importação legada e cutover
 
@@ -867,6 +921,72 @@ em modo somente leitura e com checkpoint no último arquivo confirmado:
   SQLite, sem dual-write. O filtro substring/regex das árvores permanece
   inalterado e apenas passa a ler textos/resumos do repositório persistido.
 
+### Mapa mental e avaliações qualitativas: persistência, gate e cutover (Etapa 6)
+
+- **Mapa mental corrente:** `mapa_mental` guarda um único estado corrente por
+  ticker (sem snapshots completos por atualização), resolvido pela identidade I1
+  (`MAPA_MENTAL`), com `schema_version`, `prompt_version`, `modelo`, datas,
+  `hash_conteudo` SHA-256 e `payload_json` canônico versionado produzido por
+  `MindMapCodec` sobre o codec de domínio existente. A leitura reconstrói o
+  `MapaMental` sem recálculo e tolera ausência ou payload corrompido retornando
+  ausência com aviso. `investigacao` e `triagem_noticias` permanecem no payload.
+- **Projeções derivadas:** fontes, elementos, relações, evidências, questões e
+  evolução são substituídas na mesma transação do upsert do payload; falha
+  reverte payload e projeções juntos. `reconstruir_projecoes()` regenera as
+  projeções a partir do payload. Evidências preservam a referência bruta
+  (`id_fonte`, `tipo_fonte`, `titulo`, `caminho_ou_url`, `data`, `trecho`) e só
+  vinculam `documento_id` quando o caminho/chave resolve para documento
+  persistido existente (preferindo o escopo documental do ticker), sem inventar
+  vínculo. A confiança do elemento é o escore aproximado `REAL` justificado na
+  matriz; `float` continua rejeitado em qualquer valor financeiro/payload fora
+  desse campo.
+- **Avaliações qualitativas:** `avaliacao_qualitativa` usa chave única
+  `(ticker, criterio)` e identidade I1 (`AVALIACAO_QUALITATIVA`), preservando
+  conclusão, evidências, fontes, data de referência, premissas, confiança,
+  limitações, modelo, `prompt_version`, `valor_rubrica`, recomendação,
+  contradição e validade sem revalidar/recalcular na leitura.
+  `avaliacao_qualitativa_evidencia` é projeção reconstruível. `confianca` e
+  `valor_rubrica` usam `text_canonical` exato (sem `float` e sem arredondamento,
+  distinguindo `NULL` de zero) e o payload preserva os mesmos valores.
+- **Gate e consumidores:** `GatedMindMapStore` e
+  `GatedQualitativeEvaluationStore` selecionam o store legado ou o adaptador
+  SQLite pela fonte ativa dos domínios `mapa_mental` e
+  `avaliacoes_qualitativas`. `montar_adaptadores_mapa_mental` recebe
+  `repo`/`gate` e propaga o store gateado ao painel, à atualização incremental,
+  à árvore `/mapa-mental` e ao CLI/MCP; o provedor qualitativo gateado é
+  injetado no serviço de avaliação fundamentalista na composição. Não há
+  dual-write: após o cutover a escrita ocorre somente no SQLite e os arquivos
+  legados não são lidos como fonte de verdade, permanecendo intactos para a
+  Etapa 7.
+- **Assinatura de estado do Chat AI:** a porta `MindMapStore` expõe
+  `tokens_estado()` determinísticos por ticker — no legado, caminho e `mtime`;
+  no SQLite, `ticker` e `hash_conteudo`. A assinatura do Chat incorpora esses
+  tokens além de caminhos/`mtime` e da watchlist, de modo que criar ou atualizar
+  um mapa invalida a navegação e recomputa o manifesto nas duas fontes; estado
+  sem mudança mantém o manifesto byte-a-byte idêntico. O índice FTS5 permanece
+  restrito aos escopos `/documentos` e `/notícias`, sem novo índice ou escopo
+  para `/mapa-mental`.
+- **Importação e equivalência:** os datasets `mapas_mentais` (`mind-maps/*.json`,
+  chave natural `TICKER`, um registro por arquivo com hash do payload) e
+  `avaliacoes_qualitativas` (`fundamental-qualitative/*.json`, chave
+  `TICKER|criterio`, hash de conteúdo) usam o framework existente em modo
+  somente leitura, com lotes transacionais, checkpoint no último arquivo
+  confirmado, retomada, idempotência e contagem de identidade I1. Arquivos ou
+  entradas corrompidas/inválidas viram inconsistentes sem interromper os demais,
+  e o legado permanece intacto. A equivalência do mapa compara tickers,
+  metadados, hash, payload decodificado, fontes, triagem, investigação,
+  elementos, relações, evidências, questões, evolução e projeções; a das
+  qualitativas compara tickers/critérios, campos, evidências, datas e decimais
+  exatos (distinguindo ausência de zero/vazio). Divergência reprova e bloqueia o
+  cutover.
+- **Operação explícita e rollback:** `flowscope persistencia migrar-mapa-mental`
+  e `flowscope persistencia migrar-avaliacoes-qualitativas` executam importar →
+  validar → backup obrigatório verificado → cutover, imprimem relatório JSON
+  estruturado e não ativam SQLite em falha. Os domínios são independentes em
+  `cutover_state`; reexecução após o cutover informa `reexecucao=true` sem
+  duplicar dados e o rollback explícito restaura o backup e devolve o domínio a
+  `legacy`. O arranque não importa nem altera `cutover_state`.
+
 ## 9. Inventário legado classificado por etapa
 
 Classificações: **DSP** = dado estruturado persistente (migrar via framework);
@@ -902,8 +1022,8 @@ banco com justificativa).
 | `<cache>/guidance/<TICKER>.json` | DSP | Fora da Etapa 4; Etapa 5 — `persistencia-documentos-noticias` (identidade canônica de documento) |
 | `<cache>/fundamental-ratings/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` (migrado; legado preservado até a Etapa 7) |
 | `<cache>/fundamental-ratings-simple/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` (migrado; legado preservado até a Etapa 7) |
-| `<cache>/mind-maps/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` |
-| `<cache>/fundamental-qualitative/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` |
+| `<cache>/mind-maps/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` (migrado para `mapa_mental`; legado preservado até a Etapa 7) |
+| `<cache>/fundamental-qualitative/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` (migrado para `avaliacao_qualitativa`; legado preservado até a Etapa 7) |
 | `<cache>/performance/...` (`latest.json`, caches) | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
 | `<cache>/calendar/holidays/<ANO>.json` | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
 | `<cache>/calendar/locks/calendar.lock` | TRANS | Excluído: lock de arquivo transitório |
@@ -977,7 +1097,16 @@ do domínio financeiro e não se confunde com este diagnóstico.
   por fingerprint, importadores JSONL com identidade I1 e fonte intacta,
   validação de equivalência, cutover/rollback do domínio `motores_analiticos`,
   gate antes/depois sem dual-write, read-model sem cálculo/fingerprint e CLI
-  `persistencia migrar-motores-analiticos`.
+  `persistencia migrar-motores-analiticos`; matriz decimal e codecs da Etapa 6,
+  migração `0013_mapa_mental_qualitativas` (vazio, upgrade idempotente, checksum
+  e rollback), repositórios do mapa e das qualitativas (round-trip sem recálculo,
+  projeções transacionais e reconstrução, vínculo de evidência, I1, corrupção,
+  `float` rejeitado, decimais exatos e ausência versus zero), importadores
+  legados idempotentes/retomáveis com fonte intacta e inconsistentes,
+  equivalência dos dois domínios bloqueando divergência, cutover/rollback
+  independentes com backup, gate antes/depois sem dual-write, tokens de estado
+  na assinatura do Chat (legado e SQLite), ausência de novo FTS5 e CLI
+  `persistencia migrar-mapa-mental` e `migrar-avaliacoes-qualitativas`.
 - Verificação por alteração: `make lint`, `make complexity` e os testes
   relacionados/impactados. A suíte completa (`make test`) e o quality gate
   completo (`make quality-gate`) permanecem em task manual do usuário quando

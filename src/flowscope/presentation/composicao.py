@@ -32,6 +32,7 @@ from flowscope.application.fundamental_ports import FundamentalHistoryStore
 from flowscope.application.load_portfolio_use_case import LoadIndexPortfolioUseCase
 from flowscope.application.mapa_mental.atualizar import AtualizarMapaMentalUseCase
 from flowscope.application.mapa_mental.fontes import ColetorFontesMapa
+from flowscope.application.mapa_mental.portas import MindMapStore
 from flowscope.application.noticias.catalogo import ConsultarCatalogoNoticiasUseCase
 from flowscope.application.operation_guard import OperationGuard
 from flowscope.application.performance import AnalyzePerformanceUseCase
@@ -190,6 +191,19 @@ from flowscope.infrastructure.persistence.fundamental_migration import (
 from flowscope.infrastructure.persistence.fundamental_repository import (
     FundamentalHistoryRepository,
 )
+from flowscope.infrastructure.persistence.mapa_mental_gate import (
+    GatedMindMapStore,
+    GatedQualitativeEvaluationStore,
+    SQLiteMindMapStore,
+    SQLiteQualitativeEvaluationStore,
+)
+from flowscope.infrastructure.persistence.mapa_mental_migration import (
+    AvaliacoesQualitativasMigrationService,
+    MapaMentalMigrationService,
+)
+from flowscope.infrastructure.persistence.mapa_mental_repository import (
+    MindMapRepository,
+)
 from flowscope.infrastructure.persistence.market_migration import (
     MarketMigrationService,
 )
@@ -198,6 +212,9 @@ from flowscope.infrastructure.persistence.market_repositories import (
 )
 from flowscope.infrastructure.persistence.migrations.runner import Migration
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.qualitativas_repository import (
+    QualitativeEvaluationRepository,
+)
 from flowscope.infrastructure.persistence.renda_fixa_gate import (
     GatedTitulosRepository,
 )
@@ -265,7 +282,7 @@ class AdaptadoresNoticias:
 class AdaptadoresMapaMental:
     """Store, coletor e caso de uso do mapa mental por ticker."""
 
-    store: JsonMindMapStore
+    store: MindMapStore
     coletor: ColetorFontesMapa
     atualizar: AtualizarMapaMentalUseCase
     llm_factory: Callable[[], LLMPort]
@@ -448,12 +465,25 @@ def montar_adaptadores_mapa_mental(
     documentos: AdaptadoresDocumentos | None = None,
     noticias: AdaptadoresNoticias | None = None,
     busca_textual: object | None = None,
+    repo: MindMapRepository | None = None,
+    gate: object | None = None,
 ) -> AdaptadoresMapaMental:
-    """Monta o grafo de dependências da fatia de Mapa Mental."""
+    """Monta o grafo de dependências da fatia de Mapa Mental.
+
+    Com ``repo`` e ``gate``, o store é gateado pela fonte ativa do domínio
+    ``mapa_mental``; sem eles, mantém o store JSON legado.
+    """
     base = Path(cache_dir) if cache_dir is not None else CacheManager().get_cache_dir()
     documentos = documentos or montar_adaptadores_documentos(base)
     noticias = noticias or montar_adaptadores_noticias(base)
-    store = JsonMindMapStore(cache_dir=base)
+    legacy = JsonMindMapStore(cache_dir=base)
+    store: MindMapStore = legacy
+    if repo is not None and gate is not None:
+        store = GatedMindMapStore(
+            gate=gate,
+            legacy=legacy,
+            sqlite=SQLiteMindMapStore(repo),
+        )
     coletor = ColetorFontesMapa(
         consultar_catalogo=documentos.catalogo_use_case,
         base_dir=documentos.catalogo.base_dir,
@@ -589,7 +619,7 @@ class Nucleo:
     history_store: FundamentalHistoryStore
     fundamental_rating_store: GatedFundamentalRatingStore
     fundamental_simplificado_rating_store: GatedFundamentalSimplificadoStore
-    fundamental_qualitative_provider: JsonQualitativeEvaluationStore
+    fundamental_qualitative_provider: GatedQualitativeEvaluationStore
     performance_cache: JsonPerformanceCache
     performance_snapshot_store: JsonPerformanceSnapshotStore
     performance_use_case: AnalyzePerformanceUseCase
@@ -610,6 +640,10 @@ class Nucleo:
     documentos_repository: DocumentsRepository
     documentos_noticias_migration: DocumentosNoticiasMigrationService
     busca_textual: BuscaTextualSQLite
+    mapa_mental_repository: MindMapRepository
+    mapa_mental_migration: MapaMentalMigrationService
+    qualitative_repository: QualitativeEvaluationRepository
+    avaliacoes_qualitativas_migration: AvaliacoesQualitativasMigrationService
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -704,11 +738,22 @@ def montar_nucleo(
     busca_textual = BuscaTextualSQLite(
         documentos_repository, gate=market_gate
     )
+    mapa_mental_repository = MindMapRepository(persistencia.manager)
+    qualitative_repository = QualitativeEvaluationRepository(
+        persistencia.manager
+    )
     mapa_mental = montar_adaptadores_mapa_mental(
         base,
         documentos=documentos,
         noticias=noticias,
         busca_textual=busca_textual,
+        repo=mapa_mental_repository,
+        gate=market_gate,
+    )
+    fundamental_qualitative_provider = GatedQualitativeEvaluationStore(
+        gate=market_gate,
+        legacy=JsonQualitativeEvaluationStore(base),
+        sqlite=SQLiteQualitativeEvaluationStore(qualitative_repository),
     )
     calendar = build_calendar_services(cache_dir=base)
     lookup = calendar.lookup
@@ -860,7 +905,7 @@ def montar_nucleo(
         fundamental_simplificado_rating_store=(
             fundamental_simplificado_rating_store
         ),
-        fundamental_qualitative_provider=JsonQualitativeEvaluationStore(base),
+        fundamental_qualitative_provider=fundamental_qualitative_provider,
         performance_cache=performance_cache,
         performance_snapshot_store=performance_snapshot_store,
         performance_use_case=AnalyzePerformanceUseCase(
@@ -918,6 +963,22 @@ def montar_nucleo(
             app_version=__version__,
         ),
         busca_textual=busca_textual,
+        mapa_mental_repository=mapa_mental_repository,
+        mapa_mental_migration=MapaMentalMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=mapa_mental_repository,
+            app_version=__version__,
+        ),
+        qualitative_repository=qualitative_repository,
+        avaliacoes_qualitativas_migration=AvaliacoesQualitativasMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=qualitative_repository,
+            app_version=__version__,
+        ),
     )
 
 

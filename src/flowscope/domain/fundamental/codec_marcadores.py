@@ -5,6 +5,25 @@ from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+from types import ModuleType
+
+from flowscope.domain.fundamental import (
+    causa,
+    models_base,
+    models_config,
+    models_resultado,
+    normalization,
+    qualitative,
+)
+
+_MODULOS_PERMITIDOS: dict[str, ModuleType] = {
+    "flowscope.domain.fundamental.causa": causa,
+    "flowscope.domain.fundamental.models_base": models_base,
+    "flowscope.domain.fundamental.models_config": models_config,
+    "flowscope.domain.fundamental.models_resultado": models_resultado,
+    "flowscope.domain.fundamental.normalization": normalization,
+    "flowscope.domain.fundamental.qualitative": qualitative,
+}
 
 
 def _encode_marcador_decimal(valor: object) -> object:
@@ -132,12 +151,14 @@ def _decode_any(valor: object) -> object:
     return {chave: _decode_any(item) for chave, item in valor.items()}
 
 def _enum_dinamico(caminho: str, valor: object) -> object:
-    """Importa uma classe Enum pelo caminho e instancia pelo valor."""
-    import importlib
-
+    """Resolve uma classe Enum permitida pelo caminho e instancia o valor."""
     modulo_nome, _, nome = caminho.rpartition(".")
-    modulo = importlib.import_module(modulo_nome)
-    classe = getattr(modulo, nome)
+    modulo = _MODULOS_PERMITIDOS.get(modulo_nome)
+    if modulo is None:
+        raise ValueError(f"Módulo não permitido no codec: {modulo_nome}")
+    classe = getattr(modulo, nome, None)
+    if not isinstance(classe, type) or not issubclass(classe, Enum):
+        raise TypeError(f"Classe Enum inválida no codec: {caminho}")
     return classe(valor)
 
 def _nomes_campos(classe: type) -> tuple[str, ...]:

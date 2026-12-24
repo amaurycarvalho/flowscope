@@ -43,6 +43,7 @@ class MontarArvore:
         self: MontarArvore,
         caminhos: Iterable = (),
         watchlist: Iterable[str] = (),
+        tokens_estado: Iterable[tuple[str, str]] = (),
     ) -> ArvoreConhecimento:
         """Monta a árvore agregando os ramos das fontes disponíveis."""
         raiz = no_interno("/", "/")
@@ -58,7 +59,9 @@ class MontarArvore:
                 raiz.filho(no)
         return ArvoreConhecimento(
             raiz,
-            assinatura=assinatura_estado(caminhos, watchlist),
+            assinatura=assinatura_estado(
+                caminhos, watchlist, tokens_estado=tokens_estado
+            ),
             backend_semantico=self._backend,
             backend_lexical=self._backend_lexical,
         )

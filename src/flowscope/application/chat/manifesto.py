@@ -214,18 +214,28 @@ _RAMOS_CHAVES = {
 
 
 def assinatura_estado(
-    caminhos: Iterable[Path], watchlist: Iterable[str]
+    caminhos: Iterable[Path],
+    watchlist: Iterable[str],
+    tokens_estado: Iterable[tuple[str, str]] = (),
 ) -> str:
-    """Deriva a assinatura do estado a partir de arquivos e watchlist.
+    """Deriva a assinatura do estado a partir de arquivos, tokens e watchlist.
 
-    Usa o caminho e o mtime de cada arquivo, além da watchlist, de forma
-    determinística e independente da ordem de entrada.
+    Usa o caminho e o mtime de cada arquivo, os tokens determinísticos da fonte
+    ativa e a watchlist, de forma determinística e independente da ordem.
     """
     digest = hashlib.sha256()
     for caminho in sorted({str(c) for c in caminhos}):
         digest.update(caminho.encode("utf-8"))
         digest.update(b"\x00")
         digest.update(str(_mtime(caminho)).encode("ascii"))
+        digest.update(b"\x00")
+    for ticker, token in sorted(
+        {(str(t), str(v)) for t, v in tokens_estado}
+    ):
+        digest.update(b"token:")
+        digest.update(ticker.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(token.encode("utf-8"))
         digest.update(b"\x00")
     for ticker in watchlist:
         digest.update(str(ticker).encode("utf-8"))

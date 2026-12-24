@@ -6,6 +6,9 @@ import argparse
 import json
 import sys
 
+from flowscope.application.migrar_avaliacoes_qualitativas import (
+    MigrarAvaliacoesQualitativasUseCase,
+)
 from flowscope.application.migrar_direitos_obrigacoes import (
     MigrarDireitosObrigacoesUseCase,
 )
@@ -13,6 +16,9 @@ from flowscope.application.migrar_documentos_noticias import (
     MigrarDocumentosNoticiasUseCase,
 )
 from flowscope.application.migrar_fundamentos import MigrarFundamentosUseCase
+from flowscope.application.migrar_mapa_mental import (
+    MigrarMapaMentalUseCase,
+)
 from flowscope.application.migrar_mercado import MigrarMercadoUseCase
 from flowscope.application.migrar_motores_analiticos import (
     MigrarMotoresAnaliticosUseCase,
@@ -24,6 +30,10 @@ _OPERACOES = {
     "migrar-direitos-obrigacoes": "migracao_direitos_obrigacoes",
     "migrar-motores-analiticos": "migracao_motores_analiticos",
     "migrar-documentos-noticias": "migracao_documentos_noticias",
+    "migrar-mapa-mental": "migracao_mapa_mental",
+    "migrar-avaliacoes-qualitativas": (
+        "migracao_avaliacoes_qualitativas"
+    ),
 }
 
 
@@ -65,6 +75,18 @@ def adicionar_subcomando_persistencia(
         "Importar documentos e notícias, validar equivalência, construir FTS, "
         "gerar backup e ativar SQLite",
     )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-mapa-mental",
+        "Importar os mapas mentais legados, validar equivalência, gerar "
+        "backup e ativar SQLite",
+    )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-avaliacoes-qualitativas",
+        "Importar as avaliações qualitativas legadas, validar equivalência, "
+        "gerar backup e ativar SQLite",
+    )
 
 
 def _adicionar_migracao(
@@ -78,6 +100,11 @@ def _adicionar_migracao(
         "--pretty",
         action="store_true",
         help="Formatar o relatório JSON para leitura humana",
+    )
+    parser.add_argument(
+        "--rollback",
+        action="store_true",
+        help="Restaurar o backup do cutover e voltar o domínio ao legado",
     )
 
 
@@ -94,6 +121,10 @@ def _montar_servico(operacao: str = "migrar-mercado") -> object:
         return nucleo.motores_analiticos_migration
     if operacao == "migrar-documentos-noticias":
         return nucleo.documentos_noticias_migration
+    if operacao == "migrar-mapa-mental":
+        return nucleo.mapa_mental_migration
+    if operacao == "migrar-avaliacoes-qualitativas":
+        return nucleo.avaliacoes_qualitativas_migration
     return nucleo.market_migration
 
 
@@ -107,17 +138,31 @@ def _resolver_servico(operacao: str) -> object:
         return _montar_servico()
 
 
-def _executar_caso(operacao: str, servico: object) -> object:
+def _executar_caso(
+    operacao: str, servico: object, *, rollback: bool = False
+) -> object:
     """Executa o caso de uso correspondente à operação informada."""
     if operacao == "migrar-fundamentos":
-        return MigrarFundamentosUseCase(servico).executar()
+        return MigrarFundamentosUseCase(servico).executar(rollback=rollback)
     if operacao == "migrar-direitos-obrigacoes":
-        return MigrarDireitosObrigacoesUseCase(servico).executar()
+        return MigrarDireitosObrigacoesUseCase(servico).executar(
+            rollback=rollback
+        )
     if operacao == "migrar-motores-analiticos":
-        return MigrarMotoresAnaliticosUseCase(servico).executar()
+        return MigrarMotoresAnaliticosUseCase(servico).executar(
+            rollback=rollback
+        )
     if operacao == "migrar-documentos-noticias":
-        return MigrarDocumentosNoticiasUseCase(servico).executar()
-    return MigrarMercadoUseCase(servico).executar()
+        return MigrarDocumentosNoticiasUseCase(servico).executar(
+            rollback=rollback
+        )
+    if operacao == "migrar-mapa-mental":
+        return MigrarMapaMentalUseCase(servico).executar(rollback=rollback)
+    if operacao == "migrar-avaliacoes-qualitativas":
+        return MigrarAvaliacoesQualitativasUseCase(servico).executar(
+            rollback=rollback
+        )
+    return MigrarMercadoUseCase(servico).executar(rollback=rollback)
 
 
 def _imprimir(dados: object, pretty: bool) -> None:
@@ -146,17 +191,19 @@ def executar_persistencia(args: argparse.Namespace) -> None:
                 "mensagem": (
                     "Informe 'migrar-mercado', 'migrar-fundamentos', "
                     "'migrar-direitos-obrigacoes', "
-                    "'migrar-motores-analiticos' ou "
-                    "'migrar-documentos-noticias'."
+                    "'migrar-motores-analiticos', "
+                    "'migrar-documentos-noticias', 'migrar-mapa-mental' ou "
+                    "'migrar-avaliacoes-qualitativas'."
                 ),
             },
             pretty,
         )
         sys.exit(1)
     prefixo = _OPERACOES[operacao]
+    rollback = bool(getattr(args, "rollback", False))
     try:
         servico = _resolver_servico(operacao)
-        relatorio = _executar_caso(operacao, servico)
+        relatorio = _executar_caso(operacao, servico, rollback=rollback)
     except Exception as exc:  # erro de infraestrutura vira relatório JSON
         _imprimir(
             {

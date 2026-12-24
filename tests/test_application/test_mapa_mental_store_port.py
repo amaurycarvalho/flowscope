@@ -25,6 +25,9 @@ class _FakeStore:
     def caminho(self, ticker: str) -> Path:
         return Path(f"{ticker}.json")
 
+    def tokens_estado(self) -> list[tuple[str, str]]:
+        return [(ticker, ticker) for ticker in self.tickers()]
+
 
 def test_fake_satisfaz_a_porta() -> None:
     store: MindMapStore = _FakeStore()

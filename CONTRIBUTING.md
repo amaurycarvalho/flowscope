@@ -121,6 +121,9 @@ Via comando instalado no ambiente virtual ou via módulo:
 .venv/bin/flowscope persistencia migrar-fundamentos  # importar/validar/cutover de fundamentos
 .venv/bin/flowscope persistencia migrar-direitos-obrigacoes  # importar/validar/cutover de direitos
 .venv/bin/flowscope persistencia migrar-motores-analiticos  # importar/validar/cutover dos motores analíticos
+.venv/bin/flowscope persistencia migrar-documentos-noticias  # importar/validar/cutover de documentos/notícias
+.venv/bin/flowscope persistencia migrar-mapa-mental  # importar/validar/cutover do mapa mental
+.venv/bin/flowscope persistencia migrar-avaliacoes-qualitativas  # importar/validar/cutover das avaliações qualitativas
 .venv/bin/flowscope --help                  # exibir ajuda com todos os parâmetros
 .venv/bin/flowscope --version               # exibir versão
 
