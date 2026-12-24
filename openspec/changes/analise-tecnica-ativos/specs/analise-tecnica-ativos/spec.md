@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define o motor independente e determinístico de análise técnica dos ativos, sua configuração versionada, o contrato de resultado e o cache persistente compartilhado pelas três apresentações da interface.
+Define o motor independente e determinístico de análise técnica dos ativos, sua configuração versionada, o contrato de resultado e a persistência pelo repositório de motores analíticos compartilhada pelas três apresentações da interface.
 
 ## ADDED Requirements
 
@@ -160,7 +160,7 @@ O sistema DEVE selecionar a análise técnica e o perfil de cálculo exclusivame
 
 ### Requirement: Versionamento de perfil, cálculo e schema
 
-O sistema DEVE separar a identidade do perfil de cálculo, a versão do cálculo controlada pelo código-fonte e a versão do schema de cache persistido, e NÃO DEVE reutilizar resultados de versões incompatíveis.
+O sistema DEVE separar a identidade do perfil de cálculo, a versão do cálculo controlada pelo código-fonte e a versão do schema do resultado persistido, e NÃO DEVE reutilizar resultados de versões incompatíveis.
 
 #### Scenario: Mudança de regra atualiza versão de cálculo
 - **WHEN** uma alteração modifica o resultado matemático, as regras de identificação de movimentos, os critérios de classificação ou a interpretação textual
@@ -168,19 +168,19 @@ O sistema DEVE separar a identidade do perfil de cálculo, a versão do cálculo
 
 #### Scenario: Mudança de estrutura atualiza schema
 - **WHEN** a estrutura persistida do resultado tem alteração incompatível
-- **THEN** a versão do schema de cache DEVE ser incrementada
+- **THEN** a versão do schema do resultado persistido DEVE ser incrementada
 
 #### Scenario: Identidade própria do perfil
 - **WHEN** parâmetros ou regras de um perfil mudam de forma a alterar seus resultados
 - **THEN** o perfil DEVE receber nova identidade ou versão
 
 #### Scenario: Versão incompatível não é reutilizada
-- **WHEN** um resultado em cache foi produzido por perfil, versão de cálculo ou schema incompatível
+- **WHEN** um resultado persistido foi produzido por perfil, versão de cálculo ou schema incompatível
 - **THEN** esse resultado NÃO DEVE ser reutilizado como válido
 
 ### Requirement: Identidade e fingerprint do resultado
 
-A identidade lógica de um resultado em cache DEVE considerar ticker, perfil de cálculo, versão do cálculo, versão do schema, data de referência dos dados e fingerprint canônico das entradas efetivamente usadas no cálculo.
+A identidade lógica de um resultado persistido no repositório de motores analíticos DEVE considerar ticker, tipo `tecnica`, perfil de cálculo, versão do cálculo, versão do schema, data de referência dos dados e fingerprint canônico das entradas efetivamente usadas no cálculo.
 
 #### Scenario: Fingerprint cobre os dados usados
 - **WHEN** um resultado é armazenado
@@ -192,21 +192,21 @@ A identidade lógica de um resultado em cache DEVE considerar ticker, perfil de 
 
 #### Scenario: Data de referência distinta
 - **WHEN** duas análises usam datas de referência diferentes
-- **THEN** elas NÃO DEVEM compartilhar indevidamente o mesmo resultado em cache
+- **THEN** elas NÃO DEVEM compartilhar indevidamente o mesmo resultado persistido
 
-### Requirement: Cache persistente com leitura sob demanda
+### Requirement: Persistência no repositório de motores analíticos com leitura sob demanda
 
-O sistema DEVE persistir o resultado da análise técnica na infraestrutura de cache já adotada pelo FlowScope, sobrevivendo ao encerramento e à reabertura da aplicação, reutilizando resultados compatíveis e calculando somente quando não houver resultado válido.
+O sistema DEVE persistir o resultado da análise técnica no repositório SQLite de motores analíticos (`analise_resultado`, `tipo_analise='tecnica'`, perfil, versão, data, fingerprint, status e payload versionado), sobrevivendo ao encerramento e à reabertura da aplicação, reutilizando resultados compatíveis e calculando somente quando não houver resultado válido.
 
 #### Scenario: Primeira solicitação calcula e persiste
-- **WHEN** não existe resultado válido em cache para a identidade solicitada
+- **WHEN** não existe resultado válido persistido para a identidade solicitada
 - **THEN** o sistema DEVE calcular, persistir o resultado com seus metadados e disponibilizá-lo para leitura
 
-#### Scenario: Solicitação seguinte reutiliza o cache
-- **WHEN** já existe resultado válido e compatível em cache
+#### Scenario: Solicitação seguinte reutiliza o resultado persistido
+- **WHEN** já existe resultado válido e compatível no repositório
 - **THEN** o sistema DEVE devolver o conteúdo persistido sem recalcular
 
-#### Scenario: Reinício preserva o cache
+#### Scenario: Reinício preserva o resultado persistido
 - **WHEN** a aplicação é encerrada e reaberta
 - **THEN** os resultados persistidos DEVEM continuar disponíveis para reutilização
 
@@ -214,9 +214,9 @@ O sistema DEVE persistir o resultado da análise técnica na infraestrutura de c
 - **WHEN** o grid, a evolução ou o mapa mental exibem a análise técnica
 - **THEN** eles DEVEM consumir o resultado persistido, sem calcular indicadores ou regras próprias
 
-### Requirement: Validade, invalidação e isolamento do cache
+### Requirement: Validade, invalidação e isolamento no repositório
 
-Um resultado somente DEVE ser reutilizado quando ticker, perfil, versão de cálculo, versão de schema, fingerprint e data de referência forem compatíveis; resultados obsoletos DEVEM ser identificados e substituídos sem comprometer resultados válidos de outros ativos.
+Um resultado somente DEVE ser reutilizado quando ticker, tipo `tecnica`, perfil, versão de cálculo, versão de schema, fingerprint e data de referência forem compatíveis; resultados obsoletos DEVEM ser identificados e novos resultados anexados sem comprometer resultados válidos de outros ativos.
 
 #### Scenario: Novo pregão invalida o resultado do ticker
 - **WHEN** uma nova cotação do ticker altera a série usada
@@ -280,7 +280,7 @@ O resultado persistido DEVE seguir um contrato estruturado contendo ticker, stat
 
 ### Requirement: Fonte única para as três apresentações
 
-O mesmo resultado técnico calculado uma única vez e persistido no cache DEVE alimentar integralmente o grid de Fundamentos, a sub-aba `Evolução > Fundamentos` e o nó `Análise técnica` do Mapa Mental.
+O mesmo resultado técnico calculado uma única vez e persistido no repositório de motores analíticos DEVE alimentar integralmente o grid de Fundamentos, a sub-aba `Evolução > Fundamentos` e o nó `Análise técnica` do Mapa Mental.
 
 #### Scenario: Consistência entre as três apresentações
 - **WHEN** o grid, a evolução e o mapa mental exibem a análise técnica do mesmo ticker
@@ -304,7 +304,7 @@ A análise técnica DEVE permanecer independente dos perfis Graham e Buffett, se
 
 #### Scenario: Módulos e histórico técnicos próprios
 - **WHEN** o resultado técnico é persistido
-- **THEN** ele DEVE usar configuração, módulos e diretório de cache próprios, sem reutilizar stores ou tipos de resultado fundamentalistas
+- **THEN** ele DEVE usar configuração e módulos próprios, persistindo pelo repositório comum de motores analíticos, sem reutilizar stores ou tipos de resultado fundamentalistas
 
 ### Requirement: Particularidades de FIIs
 

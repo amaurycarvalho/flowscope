@@ -353,7 +353,7 @@ class TestMigracoesEtapa3:
         )
         assert inicial.schema_version == 6
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 8
+        assert atual.schema_version == 10
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -362,13 +362,18 @@ class TestMigracoesEtapa3:
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        assert {"fundamento_observacao", "direitos_obrigacoes_snapshot"} <= tabelas
+        assert {
+            "fundamento_observacao",
+            "direitos_obrigacoes_snapshot",
+            "snapshot_analitico",
+            "analise_resultado",
+        } <= tabelas
 
     def test_migracao_invalida_faz_rollback(self, tmp_path: Path):
         paths = DataPaths.for_injected_cache(tmp_path)
         bad = Migration(
-            id="0009_bad",
-            version=9,
+            id="0011_bad",
+            version=11,
             description="inválida",
             sql="CREATE TABLE tmp_bad (id INTEGER); INSERT INTO nao_existe VALUES (1);",
         )
@@ -379,7 +384,7 @@ class TestMigracoesEtapa3:
                 migrations=(*default_migrations(), bad),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 8
+        assert runtime.schema_version == 10
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tmp_bad'"

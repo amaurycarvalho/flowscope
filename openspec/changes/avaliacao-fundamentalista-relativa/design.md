@@ -5,16 +5,16 @@
 Ver `proposal.md` para motivação e escopo. O estado atual que condiciona o desenho é:
 
 - O perfil é escolhido em `~/.flowscope/config.json` por `fundamental_profile`, com default `gb_simple_v1`; `normalizar_perfil` hoje conhece apenas simplificado e completo e faz fallback silencioso para valor inválido.
-- O perfil simplificado avalia somente os tickers da watchlist, persiste resultados append-only por ticker e tem store, codec e apresentação próprios.
+- O perfil simplificado avalia somente os tickers da watchlist, persiste resultados append-only e tem codec e apresentação próprios; seus resultados usam o repositório de motores analíticos reconciliado pela Etapa 4.
 - A B3 fornece a carteira corrente de IBOV, IDIV e IFIX com cache de 7 dias; não há composição histórica preservada nem série histórica de constituintes.
 - O provedor fundamentalista entrega dados correntes; o histórico local tem retenção de 365 dias. Não é possível reconstruir fundamentos e composição passados a partir dos dados atuais.
 - O segmento e a classificação de FII existem nas fontes, mas não são preservados em `AnaliseFundamental`/`DadosSimplificado`; a taxonomia estática cobre poucos tickers.
 - A tabela de Fundamentos, o filtro, a ordenação, o CSV e a seção do Mapa Mental assumem hoje os dois núcleos Graham/Buffett e colunas estáticas.
 - `B3MarketPricePort` usado pela análise atual é alimentado com dados diários da watchlist; o universo relativo precisa de dados de mercado no escopo de todos os constituintes.
 
-## Reavaliação obrigatória de persistência
+## Persistência reconciliada (Etapa 4)
 
-Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistência em SQLite (a ser proposta em change própria) antes de qualquer implementação. As decisões da seção 8 — snapshots em arquivos JSON endereçados por hash, avaliações em JSONL append-only por ticker, localização dos arquivos, schema/versionamento e política de retenção sem expurgo — são provisórias e devem ser reconciliadas com a fundação central de persistência, incluindo integridade referencial, migração dos históricos existentes e reprodução. A seção 8 permanece provisória até essa revisão aprovada.
+A persistência desta change foi reconciliada com `persistencia-motores-analiticos`: snapshots de universo usam `snapshot_analitico` (hash imutável, tipo, versão e payload versionado) e avaliações relativas usam o histórico append-only de `analise_resultado` (`tipo_analise='relativa'`, perfil `gb_relative_v1`, versão, data, fingerprint, status e `snapshot_hash` com FK). Não há store nem arquivo próprio de resultados. Critérios, percentis, fórmulas e apresentação permanecem inalterados.
 
 ## Goals / Non-Goals
 
@@ -23,7 +23,7 @@ Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistênc
 - Perfil relativo opcional, independente e reproduzível, ativado somente por configuração.
 - Snapshots imutáveis de universo com composição, proveniência, indicadores brutos dos pares e hash.
 - Motor puro de percentis, validade de indicadores, cobertura, amostra e confiança, com resultados determinísticos.
-- Stores e históricos próprios, sem alterar resultados ou históricos absolutos.
+- Persistência no repositório de motores analíticos com snapshots e histórico próprios por tipo/perfil, sem alterar resultados ou históricos absolutos.
 - Apresentação, filtro, ordenação, CSV e Mapa Mental cientes do perfil ativo.
 - Testabilidade por snapshot sintético, sem rede.
 
@@ -33,7 +33,7 @@ Esta change DEVE ser reavaliada e adaptada à arquitetura central de persistênc
 - Não criar universos para BDR, FII de papel, FIAGRO, FIINFRA, ETF ou setores sem dados compatíveis nesta entrega.
 - Não reconstruir composição histórica a partir da composição atual.
 - Não adicionar seletor de perfil na interface nem editor visual de parâmetros.
-- Não substituir ou alterar os motores e stores existentes; apenas generalizar o despacho de perfil.
+- Não substituir ou alterar motores, resultados ou históricos existentes; generalizar o despacho de perfil usando o repositório comum de motores analíticos.
 - Não introduzir dependência obrigatória de dados que o pipeline ainda não coleta; lacunas ficam explícitas.
 
 ## Decisions
@@ -51,7 +51,7 @@ Alternativa descartada: acrescentar mais um `if` no provedor atual. Isso exigiri
 
 ### 2. Módulos e modelo de domínio próprios
 
-Criar `domain/fundamental_relativo`, `application/fundamental_relativo` e `infrastructure/fundamental_relativo`, com resultado, dimensões, indicadores, codec, parâmetros e stores próprios. O resultado não usa `Recomendacao`, `Filosofia` nem bloqueios absolutos; usa posição relativa e status próprios.
+Criar `domain/fundamental_relativo`, `application/fundamental_relativo` e `infrastructure/fundamental_relativo`, com resultado, dimensões, indicadores, codec e parâmetros próprios, persistidos pelo repositório SQLite de motores analíticos. O resultado não usa `Recomendacao`, `Filosofia` nem bloqueios absolutos; usa posição relativa e status próprios.
 
 O adaptador lê `AnaliseFundamental` sem mutá-la. Para preservar o segmento dos FIIs, adicionar campos opcionais e retrocompatíveis à análise e ao seu codec, com `None` para registros antigos, extraindo também o rótulo existente como fallback quando disponível. Os campos novos não participam dos cálculos absolutos já existentes.
 
@@ -65,7 +65,7 @@ O universo efetivo é resolvido em duas etapas: primeiro a participação no uni
 - FIIs: a comparação preferencial é por segmento (tijolo, papel, híbrido). O perfil desta entrega só pontua tijolo; os demais ficam inconclusivos. Fallback para universo amplo só existe se configurado e se os indicadores forem declarados comparáveis, com limitação registrada; o padrão não mistura segmentos.
 - Ativo que não participa do universo selecionado recebe `Fora do universo`; ativo que participa, mas não pode ser comparado por classe/segmento/indicadores, recebe inconclusivo com motivo.
 
-O snapshot é um documento JSON canônico, imutável e endereçado por hash, contendo:
+O snapshot é um payload canônico versionado, imutável e endereçado por hash em `snapshot_analitico`, contendo:
 
 ```text
 snapshot_id/hash
@@ -77,7 +77,7 @@ constituintes[]:
 cobertura_por_indicador, contagens, limitacoes
 ```
 
-O store fica em namespace próprio (`fundamental-universes-relative`), com caminho organizado por universo/data/hash. Escritas são atômicas e nunca sobrescrevem snapshot existente com o mesmo hash; snapshots não têm expurgo automático, pois avaliações históricas dependem deles. A avaliação guarda a referência e o hash, não uma cópia de todos os pares.
+O snapshot é gravado no repositório de motores analíticos em `snapshot_analitico`, com tipo, `schema_version`, payload versionado e `hash` PK. O registro é idempotente para o mesmo hash e nunca é alterado ou apagado; conteúdo diferente gera novo hash. A avaliação guarda `snapshot_hash` (FK), não uma cópia de todos os pares, e os snapshots não têm expurgo automático, pois avaliações históricas dependem deles.
 
 Alternativa descartada: calcular percentis a partir dos dados disponíveis na watchlist. Isso mudaria o ranking conforme a lista do usuário e não representaria IBOV/IFIX. Alternativa descartada: capturar apenas a composição e reler os fundamentos atuais na consulta; isso quebraria reprodução e permitiria que dados posteriores alterassem avaliações antigas.
 
@@ -169,13 +169,11 @@ A pontuação composta É o percentil composto usado nas faixas. Alternativa des
 
 ### 8. Persistência e reprodução
 
-**Decisão provisória:** os formatos, a localização e a política de retenção descritos nesta seção devem ser reavaliados e adaptados à arquitetura central de persistência em SQLite antes da implementação (ver "Reavaliação obrigatória de persistência").
-
-- Store de snapshots: arquivos JSON imutáveis endereçados por hash, sem expurgo automático.
-- Store de avaliações: JSONL append-only próprio por ticker, com codec e versão próprios.
+- Snapshots de universo: `snapshot_analitico` no repositório SQLite de motores analíticos (`hash` PK único por conteúdo canônico, `tipo`, `schema_version`, `payload_json`, `criado_em` e triggers de imutabilidade), sem expurgo automático.
+- Avaliações relativas: `analise_resultado` append-only com `tipo_analise='relativa'`, perfil `gb_relative_v1`, versão de algoritmo, data de referência, fingerprint das entradas, status, `schema_version`, `payload_json` versionado pelo codec próprio e `snapshot_hash` opcional com FK para `snapshot_analitico`.
 - Cada avaliação registra perfil/versão, parâmetros efetivos e fingerprint, ticker, classe/subtipo/segmento, data de referência, status, universo e filtros, referência/hash do snapshot, indicadores de entrada, percentis individuais, pesos, amostra por indicador, cobertura, confiança, exclusões com motivos e limitações.
 - Reprodução usa o snapshot referenciado e os parâmetros registrados; não depende de relógio, ordem de entrada, locale, rede ou composição corrente.
-- Compactação explícita de avaliações não pode remover snapshots referenciados sem política específica e aviso; o padrão não remove.
+- O histórico e os snapshots são preservados sem remoção automática; o gate de `motores_analiticos` seleciona legado ou SQLite conforme a fonte ativa.
 
 ### 9. Integração com interface e Mapa Mental
 
@@ -209,18 +207,18 @@ Os defaults versionados ficam no código; o bloco é opcional, tem validação e
 - **Cobertura de segmento de FII** -> preservar o campo de origem e a classificação; subtipo/segmento desconhecido não entra em amostra de tijolo/papel; amostra insuficiente fica inconclusiva.
 - **Mudança de comportamento para perfil desconhecido** -> erro explícito apenas no módulo fundamentalista, com mensagem de configuração e documentação; chave ausente continua default, sem migração.
 - **Complexidade da confiança e risco de exclusão elevar confiança** -> fórmula monotônica documentada e testes específicos para exclusão, amostra e pior dimensão.
-- **Impacto transversal na tabela/filtro/ordenação/Mapa Mental** -> descritores de perfil e testes de regressão para o perfil simplificado/completo; nenhuma alteração nos stores existentes.
-- **Crescimento do store de snapshots** -> snapshots são imutáveis por requisito de reprodução; não há expurgo automático nesta entrega e o crescimento fica monitorável para política futura.
+- **Impacto transversal na tabela/filtro/ordenação/Mapa Mental** -> descritores de perfil e testes de regressão para o perfil simplificado/completo; nenhuma alteração nos históricos absolutos e o perfil relativo usa o repositório comum.
+- **Crescimento do histórico e dos snapshots** -> snapshots são imutáveis por requisito de reprodução no repositório; não há expurgo automático nesta entrega e o crescimento fica monitorável para política futura.
 - **Revisão antes de implementar** -> a change permanece em estado de proposta; nenhuma task de código deve ser iniciada antes da aprovação explícita do mantenedor.
 
 ## Migration Plan
 
-1. Aprovar proposta, design e specs, incluindo a reavaliação e adaptação à arquitetura central de persistência em SQLite; registrar a aprovação antes de iniciar qualquer implementação.
+1. Aprovar proposta, design e specs, confirmando a reconciliação com `persistencia-motores-analiticos` (repositório SQLite de resultados e `snapshot_analitico`); registrar a aprovação antes de iniciar qualquer implementação.
 2. Implementar fundação de perfis e motor relativo sem ativar o perfil por padrão; o comportamento de `gb_simple_v1` e `gb_complete_v1` permanece idêntico.
 3. Adicionar campos opcionais de segmento/classificação de FII com codec retrocompatível e testes de leitura de históricos antigos.
-4. Implementar captura e store de snapshots, depois ações, FIIs, apresentação e reprodução, conforme as fases das tasks.
+4. Implementar captura e persistência de snapshots em `snapshot_analitico`, depois ações, FIIs, apresentação e reprodução, conforme as fases das tasks.
 5. Rollout: o recurso só é ativado quando `fundamental_profile` for alterado para `gb_relative_v1`; não há migração de dados nem alteração automática de configuração.
-6. Rollback: remover o valor do perfil da configuração e restaurar a versão anterior preserva os stores novos em disco sem afetar os históricos absolutos; os snapshots existentes permanecem para consulta futura.
+6. Rollback: remover o valor do perfil da configuração e restaurar a versão anterior; as avaliações relativas e os snapshots já persistidos permanecem no repositório para consulta futura sem afetar os históricos absolutos.
 
 ## Open Questions
 

@@ -2,7 +2,7 @@
 
 ## 0. Reavaliação obrigatória antes da implementação
 
-- [ ] 0.1 Reavaliar e adaptar esta change à arquitetura central de persistência em SQLite (change/ADR própria), revisando proposta, design, specs e tasks antes de iniciar qualquer implementação; confirmar localização dos dados, schema/versionamento, migração, retenção, concorrência e relação com o cache de mercado; registrar a aprovação explícita da revisão
+- [ ] 0.1 Confirmar a revisão de persistência já reconciliada com `persistencia-motores-analiticos` (repositório SQLite `analise_resultado`, tipo `tecnica`, read-through por fingerprint), sem alterar critérios, fórmulas ou o cache de mercado
 
 ## 1. Configuração, perfis e contrato-base
 
@@ -30,11 +30,11 @@
 
 ## 4. Cache persistente, serviço e concorrência
 
-- [ ] 4.1 Implementar o store JSONL próprio em `~/.cache/flowscope/technical-analysis/<TICKER>.jsonl` com escrita atômica, lock por arquivo, leitura tolerante a linha inválida e rejeição de schema/versão incompatível; verificar com testes de round-trip, corrupção parcial, schema antigo e persistência entre instâncias (reinício)
-- [ ] 4.2 Implementar a chave lógica completa (ticker, perfil, versão de cálculo, schema, data de referência, fingerprint) e a seleção do resultado válido mais recente compatível, sem reutilizar resultados incompatíveis e sem substituir resultado recente por antigo; verificar com testes de cache hit, miss, invalidação por fingerprint/perfil/versão e isolamento entre tickers
-- [ ] 4.3 Implementar o serviço de cache/read-through com lock de cálculo por identidade (single-flight), persistência somente após sucesso e tratamento de falha sem registro parcial nem classificação inventada; verificar com testes de primeira solicitação, reutilização, falha de cálculo, falha de persistência, nova tentativa e solicitações concorrentes
-- [ ] 4.4 Integrar o cálculo ao job de background da carga (sem cálculo na thread da UI) e expor leitura do resultado persistido para as superfícies; verificar com testes de que a leitura não recalcula, que o resultado é reutilizado após reiniciar o store e que o disparo ocorre apenas com a análise habilitada
-- [ ] 4.5 Documentar a estrutura do store, a chave lógica, a política de invalidação, a concorrência e a limitação de resultado desatualizado; verificar que a documentação descreve o comportamento testado
+- [ ] 4.1 Implementar o adaptador/codec da análise técnica sobre o repositório SQLite de motores analíticos (`analise_resultado`, `tipo_analise='tecnica'`) e as portas de resultados/snapshots do domínio, com payload versionado, status e rejeição de versão incompatível; verificar com testes de round-trip, payload inválido como ausência, schema antigo e persistência entre instâncias
+- [ ] 4.2 Mapear a chave lógica completa (ticker, tipo `tecnica`, perfil, versão de cálculo, schema, data de referência, fingerprint) para a identidade do repositório e selecionar o resultado válido mais recente compatível, sem reutilizar resultados incompatíveis e sem substituir resultado recente por antigo; verificar com testes de cache hit, miss, invalidação por fingerprint/perfil/versão e isolamento entre tickers
+- [ ] 4.3 Integrar o serviço de read-through por fingerprint do repositório com lock de cálculo por identidade (single-flight), anexando resultado somente após sucesso e tratando falha sem registro parcial nem classificação inventada; verificar com testes de primeira solicitação, reutilização, divergência, falha de cálculo, falha de persistência, nova tentativa e solicitações concorrentes
+- [ ] 4.4 Integrar o cálculo ao job de background da carga (sem cálculo na thread da UI) e expor leitura do resultado persistido pelo read-model do repositório para as superfícies; verificar com testes de que a leitura não recalcula nem valida fingerprint na renderização, que o resultado é reutilizado após reiniciar a aplicação e que o disparo ocorre apenas com a análise habilitada
+- [ ] 4.5 Documentar o esquema no repositório (`analise_resultado`, tipo `tecnica`), a identidade lógica, a política de invalidação por fingerprint, a concorrência e a limitação de resultado desatualizado em `docs/misc/persistence.md`; verificar que a documentação descreve o comportamento testado
 
 ## 5. View-models e integração nas interfaces
 
@@ -48,7 +48,7 @@
 ## 6. Integração, regressão e verificação
 
 - [ ] 6.1 Coordenar com a change `avaliacao-fundamentalista-relativa`: garantir que a inserção de `Análise técnica` após `Buffett` coexista com a substituição de colunas do perfil relativo e que filtro, ordenação e Mapa Mental permaneçam coerentes nos perfis simplificado, completo e relativo; verificar com testes de regressão dos três perfis
-- [ ] 6.2 Adicionar testes arquiteturais de fronteira e de independência confirmando que os novos módulos respeitam `domain/application/infrastructure/presentation`, não importam fundamentos e não alteram resultados/históricos de Graham/Buffett; verificar execução dos testes de arquitetura e de regressão
+- [ ] 6.2 Adicionar testes arquiteturais de fronteira e de independência confirmando que os novos módulos respeitam `domain/application/infrastructure/presentation`, usam o repositório comum de motores analíticos, não importam fundamentos e não alteram resultados/históricos de Graham/Buffett; verificar execução dos testes de arquitetura e de regressão
 - [ ] 6.3 Executar os testes relacionados/impactados pela mudança, `make lint` e `make complexity`, corrigindo falhas sem ampliar o escopo; verificar saída limpa antes de encerrar a implementação
 - [ ] 6.4 (Manual, usuário) Executar a suíte completa (`make test`) ou o quality gate completo (`make quality-gate`) somente se desejar ou se considerar a mudança ampla; registrar o resultado sem torná-lo pré-requisito automático
 

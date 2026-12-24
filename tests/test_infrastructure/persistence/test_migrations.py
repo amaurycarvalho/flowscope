@@ -186,5 +186,7 @@ class TestMigrationRunner:
             "provento_evidencia",
             "fundamento_observacao",
             "direitos_obrigacoes_snapshot",
+            "snapshot_analitico",
+            "analise_resultado",
             "sqlite_sequence",
         }

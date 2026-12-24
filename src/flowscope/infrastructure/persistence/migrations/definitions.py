@@ -328,6 +328,82 @@ CREATE INDEX ix_direitos_obrigacoes_snapshot_assinatura
 )
 
 
+MIGRATION_ANALYTICS_SNAPSHOTS = Migration(
+    id="0009_analytics_snapshots",
+    version=9,
+    description="Cria snapshots analíticos imutáveis endereçados por hash",
+    sql="""
+CREATE TABLE snapshot_analitico (
+    hash TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    schema_version TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    criado_em TEXT NOT NULL
+);
+CREATE INDEX ix_snapshot_analitico_tipo
+    ON snapshot_analitico(tipo);
+CREATE TRIGGER trg_snapshot_analitico_sem_update
+BEFORE UPDATE ON snapshot_analitico
+BEGIN
+    SELECT RAISE(ABORT, 'snapshot_analitico é imutável');
+END;
+CREATE TRIGGER trg_snapshot_analitico_sem_delete
+BEFORE DELETE ON snapshot_analitico
+BEGIN
+    SELECT RAISE(ABORT, 'snapshot_analitico é imutável');
+END;
+""",
+)
+
+MIGRATION_ANALYTICS_RESULTS = Migration(
+    id="0010_analytics_results",
+    version=10,
+    description="Cria histórico append-only de resultados dos motores analíticos",
+    sql="""
+CREATE TABLE analise_resultado (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instrumento_id INTEGER NOT NULL REFERENCES instrumento(id),
+    ticker_observado TEXT NOT NULL,
+    tipo_analise TEXT NOT NULL CHECK (
+        tipo_analise IN ('graham_buffett', 'gb_simple', 'tecnica', 'relativa')
+    ),
+    perfil TEXT NOT NULL,
+    versao_algoritmo TEXT NOT NULL,
+    data_referencia TEXT,
+    fingerprint_entradas TEXT,
+    status TEXT NOT NULL,
+    schema_version TEXT NOT NULL,
+    origem TEXT NOT NULL CHECK (origem IN ('calculo', 'importado')),
+    preco_referencia INTEGER,
+    payload_json TEXT NOT NULL,
+    executado_em TEXT,
+    created_at TEXT NOT NULL,
+    snapshot_hash TEXT REFERENCES snapshot_analitico(hash)
+);
+CREATE INDEX ix_analise_resultado_identidade
+    ON analise_resultado(
+        instrumento_id, tipo_analise, perfil, versao_algoritmo, data_referencia
+    );
+CREATE INDEX ix_analise_resultado_ticker
+    ON analise_resultado(ticker_observado, tipo_analise, perfil);
+CREATE INDEX ix_analise_resultado_fingerprint
+    ON analise_resultado(fingerprint_entradas);
+CREATE INDEX ix_analise_resultado_snapshot
+    ON analise_resultado(snapshot_hash);
+CREATE TRIGGER trg_analise_resultado_sem_update
+BEFORE UPDATE ON analise_resultado
+BEGIN
+    SELECT RAISE(ABORT, 'analise_resultado é append-only');
+END;
+CREATE TRIGGER trg_analise_resultado_sem_delete
+BEFORE DELETE ON analise_resultado
+BEGIN
+    SELECT RAISE(ABORT, 'analise_resultado é append-only');
+END;
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -339,10 +415,14 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_MARKET_PROVENTOS,
         MIGRATION_FUNDAMENTAL_OBSERVATIONS,
         MIGRATION_RIGHTS_SNAPSHOTS,
+        MIGRATION_ANALYTICS_SNAPSHOTS,
+        MIGRATION_ANALYTICS_RESULTS,
     )
 
 
 __all__ = [
+    "MIGRATION_ANALYTICS_RESULTS",
+    "MIGRATION_ANALYTICS_SNAPSHOTS",
     "MIGRATION_CUTOVER_STATE",
     "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
     "MIGRATION_IMPORT_CONTROL",

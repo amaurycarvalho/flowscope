@@ -4,14 +4,14 @@
 
 - [ ] 0.1 Revisar `proposal.md`, `design.md` e as specs desta change com o mantenedor, confirmando snapshots imutáveis obrigatórios, histórico estrito, captura sob demanda, erro explícito para perfil desconhecido e pontuação composta como percentil composto; verificar que a aprovação está registrada antes de qualquer alteração de código
 - [ ] 0.2 Confirmar que `GB_SIMPLE_V1` continua sendo o padrão e que nenhum resultado ou histórico absoluto será alterado; verificar que a decisão de aprovação não inclui implementação automática nesta etapa
-- [ ] 0.3 Reavaliar e adaptar esta change à arquitetura central de persistência em SQLite (change/ADR própria), revisando proposta, design, specs e tasks antes de iniciar qualquer implementação; confirmar formato e localização dos snapshots e avaliações, schema/versionamento, migração dos históricos existentes, integridade referencial, retenção e reprodução; registrar a aprovação explícita da revisão
+- [ ] 0.3 Confirmar a revisão de persistência já reconciliada com `persistencia-motores-analiticos`: snapshots em `snapshot_analitico`, avaliações em `analise_resultado` (`tipo_analise='relativa'`, perfil `gb_relative_v1`) e reprodução por `snapshot_hash`
 
 ## 1. Fundação de perfis e configuração
 
 - [ ] 1.1 Generalizar o registro de perfis fundamentalistas para descritores de perfil, preservando `gb_simple_v1` e `gb_complete_v1`; verificar com testes de normalização, resolução de store e regressão dos perfis existentes
 - [ ] 1.2 Adicionar `gb_relative_v1` como perfil reconhecido, mantendo default `gb_simple_v1` e rejeitando valor presente desconhecido no módulo fundamentalista; verificar com testes de configuração ausente, vazia, válida e inválida e com atualização da documentação de configuração
 - [ ] 1.3 Adicionar leitura validada do bloco opcional `fundamental_relative` com defaults versionados, rejeição de chaves/identificadores desconhecidos e registro dos parâmetros efetivos; verificar com testes de configuração válida e inválida e com documentação do bloco
-- [ ] 1.4 Criar os módulos, modelos, versionamento, codec e store append-only próprios do perfil relativo, sem reutilizar tipos de recomendação absoluta; verificar com testes de round-trip, histórico separado e tolerância a linha inválida
+- [ ] 1.4 Criar os módulos, modelos, versionamento e codec próprios do perfil relativo, persistidos pelo repositório de motores analíticos, sem reutilizar tipos de recomendação absoluta; verificar com testes de round-trip, histórico separado e payload inválido como ausência
 
 ## 2. Motor de percentis e metodologia
 
@@ -24,7 +24,7 @@
 
 ## 3. Universos e snapshots
 
-- [ ] 3.1 Implementar o modelo e o store imutável de snapshots de universo, com identificador/hash de conteúdo, escrita atômica, caminho por universo/data e leitura para auditoria; verificar com testes de hash, imutabilidade, leitura e ausência de expurgo automático
+- [ ] 3.1 Implementar o modelo e a persistência imutável de snapshots de universo em `snapshot_analitico` pelo repositório de motores analíticos, com identificador/hash de conteúdo, tipo, versão e leitura para auditoria; verificar com testes de hash, imutabilidade, idempotência, novo hash em conteúdo diferente e ausência de expurgo automático
 - [ ] 3.2 Preservar de forma retrocompatível o segmento e a classificação de FII na análise fundamentalista e no codec, usando fallback pelo rótulo existente quando necessário; verificar com testes de leitura de histórico antigo sem os novos campos e de novos registros com segmento
 - [ ] 3.3 Implementar o catálogo de universos configuráveis, resolução de participação e filtros de classe, segmento e natureza econômica, incluindo `Fora do universo`, universos financeiro/não financeiro e ausência de mistura papel/tijolo/híbrido; verificar com testes de IBOV, IFIX, fora do universo, segmento insuficiente e classes sem comparação
 - [ ] 3.4 Implementar a captura do universo com portas para composição, classificação, fundamentos e dados de mercado no escopo de todos os constituintes, reutilizando caches e registrando cobertura, fontes e limitações; verificar com testes de snapshot completo, falha parcial, indicador ausente e dados de mercado de pares
@@ -45,7 +45,7 @@
 
 ## 6. Apresentação e integração na interface
 
-- [ ] 6.1 Generalizar o provedor de perfis e o despacho de resultado para os três perfis, sem fallback entre stores e sem misturar históricos; verificar com testes de seleção de store, leitura de resultado e compatibilidade com perfis existentes
+- [ ] 6.1 Generalizar o provedor de perfis e o despacho de resultado para os três perfis, sem fallback entre perfis e sem misturar históricos; verificar com testes de seleção de perfil/tipo, leitura de resultado e compatibilidade com perfis existentes
 - [ ] 6.2 Adaptar a tabela de Fundamentos para exibir, no perfil relativo, `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` no lugar de `Graham`/`Buffett`, com classificação, percentil, universo, estados sem ranking e `N/A`; verificar com testes de células, cabeçalhos, CSV e regressão do perfil simplificado
 - [ ] 6.3 Adaptar filtro, seleção de colunas e ordenação ao conjunto de colunas do perfil ativo, incluindo filtro por texto/confiança relativa e ordenação semântica com estados sem ranking ao final; verificar com testes de regras, seleção, empates, CSV e regressão do perfil absoluto
 - [ ] 6.4 Adaptar o Mapa Mental e o detalhamento à seção relativa com Qualidade/Preço Relativos, universo, data, amostra, indicadores, percentis, pesos, cobertura, confiança, exclusões e limitações, sem Graham/Buffett nem recomendação absoluta; verificar com testes de árvore, conteúdo Markdown, cópia e histórico separado
@@ -53,8 +53,8 @@
 
 ## 7. Persistência, reprodução e integração
 
-- [ ] 7.1 Persistir a avaliação relativa com referência/hash do snapshot, parâmetros efetivos, entradas, percentis, pesos, cobertura, amostra, confiança, exclusões e limitações; verificar auditoria, histórico append-only e recuperação por ticker/data
-- [ ] 7.2 Implementar testes de reprodução histórica contra snapshot imutável e verificar que nova captura ou mudança da composição corrente não altera avaliações anteriores
+- [ ] 7.1 Persistir a avaliação relativa no repositório de motores analíticos (`analise_resultado`, `tipo_analise='relativa'`) com `snapshot_hash`, parâmetros efetivos, entradas, percentis, pesos, cobertura, amostra, confiança, exclusões e limitações; verificar auditoria, histórico append-only e recuperação por ticker/data
+- [ ] 7.2 Implementar testes de reprodução histórica contra `snapshot_analitico` imutável e verificar que nova captura ou mudança da composição corrente não altera avaliações anteriores
 - [ ] 7.3 Implementar testes de integração de ponta a ponta com snapshots sintéticos para ações e FIIs, cobrindo empates, negativos, nulos, outliers, amostra insuficiente, cobertura parcial, fora do universo, segmentos e ordem de entrada
 - [ ] 7.4 Verificar em testes de regressão que nenhuma avaliação relativa altera resultados, históricos ou exibição padrão de Graham/Buffett e que o perfil simplificado continua padrão sem configuração
 - [ ] 7.5 Executar os testes relacionados/impactados, `make lint` e `make complexity`, corrigindo falhas sem alterar escopo; verificar saída limpa antes de encerrar a implementação

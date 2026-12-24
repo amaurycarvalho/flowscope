@@ -163,6 +163,14 @@ Redutor;;;0,99999999;
 
 **Saída normalizada:** `list[str]` com os tickers válidos da carteira.
 
+**Persistência dos resultados analíticos:** os históricos JSONL
+`<cache>/fundamental-ratings/<TICKER>.jsonl` e
+`<cache>/fundamental-ratings-simple/<TICKER>.jsonl` são importados pelo domínio
+`motores_analiticos` para o repositório SQLite versionado (`analise_resultado`)
+e snapshots analíticos imutáveis (`snapshot_analitico`), com cutover explícito
+e gate por `cutover_state`; após o cutover os JSONL não são a fonte de verdade.
+Ver [`persistence.md`](persistence.md).
+
 **Cache/snapshot:** antes do cutover, chave `portfolio_<ÍNDICE>` em JSON com
 TTL de 7 dias (resultados vazios são invalidados). Após o cutover, a carteira
 corrente é o snapshot persistido mais recente em SQLite e o cache mantém apenas

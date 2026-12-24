@@ -11,11 +11,15 @@ from flowscope.application.migrar_direitos_obrigacoes import (
 )
 from flowscope.application.migrar_fundamentos import MigrarFundamentosUseCase
 from flowscope.application.migrar_mercado import MigrarMercadoUseCase
+from flowscope.application.migrar_motores_analiticos import (
+    MigrarMotoresAnaliticosUseCase,
+)
 
 _OPERACOES = {
     "migrar-mercado": "migracao_mercado",
     "migrar-fundamentos": "migracao_fundamentos",
     "migrar-direitos-obrigacoes": "migracao_direitos_obrigacoes",
+    "migrar-motores-analiticos": "migracao_motores_analiticos",
 }
 
 
@@ -45,6 +49,12 @@ def adicionar_subcomando_persistencia(
         "Importar o legado de direitos/obrigações, validar equivalência, "
         "gerar backup e ativar SQLite",
     )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-motores-analiticos",
+        "Importar os históricos dos motores analíticos, validar equivalência, "
+        "gerar backup e ativar SQLite",
+    )
 
 
 def _adicionar_migracao(
@@ -70,6 +80,8 @@ def _montar_servico(operacao: str = "migrar-mercado") -> object:
         return nucleo.fundamental_migration
     if operacao == "migrar-direitos-obrigacoes":
         return nucleo.direitos_obrigacoes_migration
+    if operacao == "migrar-motores-analiticos":
+        return nucleo.motores_analiticos_migration
     return nucleo.market_migration
 
 
@@ -89,6 +101,8 @@ def _executar_caso(operacao: str, servico: object) -> object:
         return MigrarFundamentosUseCase(servico).executar()
     if operacao == "migrar-direitos-obrigacoes":
         return MigrarDireitosObrigacoesUseCase(servico).executar()
+    if operacao == "migrar-motores-analiticos":
+        return MigrarMotoresAnaliticosUseCase(servico).executar()
     return MigrarMercadoUseCase(servico).executar()
 
 
@@ -116,8 +130,9 @@ def executar_persistencia(args: argparse.Namespace) -> None:
                 "sucesso": False,
                 "erro": "operacao_ausente",
                 "mensagem": (
-                    "Informe 'migrar-mercado', 'migrar-fundamentos' ou "
-                    "'migrar-direitos-obrigacoes'."
+                    "Informe 'migrar-mercado', 'migrar-fundamentos', "
+                    "'migrar-direitos-obrigacoes' ou "
+                    "'migrar-motores-analiticos'."
                 ),
             },
             pretty,

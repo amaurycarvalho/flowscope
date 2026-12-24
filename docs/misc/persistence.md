@@ -15,12 +15,18 @@ fechamentos de índice, short interest e proventos/evidências, com importação
 legada, validação de equivalência e cutover explícito. A Etapa 3 adiciona o
 domínio fundamentalista (`fundamento_observacao`) e o snapshot corrente de
 direitos/obrigações (`direitos_obrigacoes_snapshot`), cada um com gate,
-importador, validação de equivalência e cutover próprios. Antes do cutover
-(`active_source='legacy'`) os consumidores preservam o comportamento legado;
-após o cutover (`active_source='sqlite'`) leem somente os novos repositórios.
-Documentos, notícias, `informe-mensal`, catálogo/HTML, brutos/metadados CVM,
-inferências, ratings, guidance, qualitative, mind-maps e `llm-chat-rag` ficam
-fora da Etapa 3.
+importador, validação de equivalência e cutover próprios. A Etapa 4 adiciona o
+domínio `motores_analiticos`: resultados versionados e append-only dos motores
+determinísticos (Graham/Buffett completo e `GB_SIMPLE_V1`), snapshots analíticos
+imutáveis endereçados por hash, leitura/read-through por fingerprint,
+importação dos históricos JSONL legados, validação de equivalência e cutover
+explícitos. Antes do cutover (`active_source='legacy'`) os consumidores
+preservam o comportamento legado; após o cutover (`active_source='sqlite'`) leem
+somente os novos repositórios. Documentos, notícias, `informe-mensal`,
+catálogo/HTML, brutos/metadados CVM, `guidance`, inferências de
+direitos/obrigações, qualitative, mind-maps e `llm-chat-rag` ficam fora da
+Etapa 4 (`guidance` e inferências passam à Etapa 5, condicionados à identidade
+canônica de documento).
 
 ### Classificação fechada da Etapa 3
 
@@ -70,6 +76,13 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `fundamental_importers.py`, `renda_fixa_importers.py` | Importadores legados pelo framework (lotes, hash/chave, checkpoint, I1) |
 | `fundamental_equivalence.py`, `renda_fixa_equivalence.py` | Validação de equivalência entre legado e banco por domínio |
 | `fundamental_migration.py`, `renda_fixa_migration.py` | Gateways explícitos de importação, validação, cutover e rollback |
+| `analytics_decimals.py` | Matriz/inventário decimal dos motores analíticos e codec central |
+| `analytics_codecs.py` | Adaptadores/codecs de `analise_resultado` e `snapshot_analitico` |
+| `analytics_repository.py` | Repositório SQLite append-only de resultados e snapshots |
+| `analytics_importers.py` | Importadores JSONL legados pelo framework (lotes, checkpoint, I1) |
+| `analytics_equivalence.py` | Validação de equivalência do domínio `motores_analiticos` |
+| `analytics_gate.py` | Adaptadores SQLite e gate de fonte ativa dos ratings completos/simplificados |
+| `analytics_migration.py` | Gateway explícito de importação, validação, cutover e rollback analíticos |
 | `import_report.py` | Relatório do framework com contagens de identidade I1 |
 
 A inicialização acontece em `presentation/composicao.py` (`montar_nucleo`),
@@ -92,6 +105,12 @@ backups dentro do diretório temporário, sem tocar o banco real do usuário.
   `ler`/`gravar`). Os casos de uso explícitos estão em
   `application/migrar_fundamentos.py` e `application/migrar_direitos_obrigacoes.py`
   sobre o contrato comum de `application/migrar_dominio.py`.
+- Motores analíticos usam `AnaliseResultadoStorePort` (anexar, obter corrente e
+  histórico, validar leitura por fingerprint e listar registros) e
+  `SnapshotAnaliticoPort` em `application/analytics_ports.py`, com o serviço de
+  read-through em `application/analytics_read_through.py` e o read-model de
+  grade/evolução/mapa mental em `application/analytics_read_model.py`. O caso de
+  uso explícito está em `application/migrar_motores_analiticos.py`.
 - **Não existe repositório CRUD genérico.** Cada domínio futuro declara portas
   orientadas ao domínio (por exemplo `listar_sessoes`, `salvar_sessao`).
 - A aplicação controla o escopo transacional pela unidade de trabalho; o
@@ -259,7 +278,8 @@ principal nunca abre arquivo externo.
   confundida com migração de schema.
 
 A fundação define duas migrações de infraestrutura, a Etapa 2 adiciona quatro
-migrações de mercado e a Etapa 3 adiciona duas migrações de domínio:
+migrações de mercado, a Etapa 3 adiciona duas migrações de domínio e a Etapa 4
+adiciona duas migrações analíticas com triggers de imutabilidade/append-only:
 
 1. `0001_import_control` — `import_runs` e `import_items`;
 2. `0002_cutover_state` — `cutover_state`;
@@ -276,7 +296,16 @@ migrações de mercado e a Etapa 3 adiciona duas migrações de domínio:
 8. `0008_direitos_obrigacoes_snapshots` — `direitos_obrigacoes_snapshot`
    (`instrumento_id` único/PK, FK para `instrumento`, cabeçalho tipado
    `parser_version`/`data_referencia`/`adquirido_em`/`assinatura`/`cnpj`/
-   `tipo_ativo`, `payload_json` e índice por assinatura).
+   `tipo_ativo`, `payload_json` e índice por assinatura);
+9. `0009_analytics_snapshots` — `snapshot_analitico` (`hash` PK, `tipo`,
+   `schema_version`, `payload_json`, `criado_em`, índice por tipo e triggers que
+   impedem `UPDATE`/`DELETE`);
+10. `0010_analytics_results` — `analise_resultado` (identidade `instrumento_id`,
+    `ticker_observado`, `tipo_analise`, `perfil`, `versao_algoritmo`, `data_referencia`,
+    `fingerprint_entradas`, `status`, `schema_version`, `origem`,
+    `preco_referencia` escalado, `payload_json`, `executado_em`, `created_at`,
+    `snapshot_hash` com FK opcional, índices de consulta e triggers append-only
+    que impedem `UPDATE`/`DELETE`).
 
 ## 6. Backup, restauração e integridade
 
@@ -451,6 +480,49 @@ campos têm política de arredondamento `none` e `float` é rejeitado.
 exatamente essas matrizes; os codecs de fundamentos e de direitos usam o codec
 central para payload e projeção. Os decimais da carteira de direitos ficam no
 payload em texto canônico, sem `float`, preservando ausência (`None`) e zero.
+
+### Matriz decimal dos motores analíticos (Etapa 4)
+
+A Etapa 4 classifica cada campo decimal dos resultados legados (Graham/Buffett
+completo e `GB_SIMPLE_V1`) e das propostas técnica e relativa pelo uso a
+jusante. `preco_referencia`, usado na detecção de causa e comparação, é
+promovido para `INTEGER` escalado com escala 2 (BRL) e limites medidos de
+0,01 a 208.639,00 (escala de preço da B3). Campos de entrada usados em hash e
+comparação, indicadores técnicos e pontuações/percentis relativos de precisão
+variável sem escala segura ficam como texto decimal canônico exato no payload
+versionado (com `rounding_policy=none` e rejeição de `float`), sem arredondamento
+silencioso. Campos apenas de apresentação/metadado (`peso`, `escore`,
+`pontuacao`, `cobertura`, `valor_normalizado`) permanecem no payload. A matriz
+é registrada por `ANALYTICS_DECIMAL_FIELDS` (`analytics_decimals.py`) e
+verificada contra este documento; nenhum campo analítico proposto pode ficar
+sem classificação e estratégia.
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `analise_resultado.preco_referencia` | FUNDAMENTOS/MOTORES_ANALITICOS | BRL | `integer_scaled` | 2 | 2 casas | 0.01 / 208639.00 | comparação, detecção de causa | não | não | `none` |
+| `analise_resultado_payload.entradas` | MOTORES_ANALITICOS | múltiplas | `text_canonical` | — | variável | ver payload | hash, comparação | sim | não | `none` |
+| `analise_resultado_payload.peso` | GB/GRAHAM-BUFFETT/SIMPLIFICADO | peso admitido | `text_canonical` | — | variável | 0 / 100 | apresentação | não | não | `none` |
+| `analise_resultado_payload.escore` | GB/GRAHAM-BUFFETT/SIMPLIFICADO | pontos | `text_canonical` | — | variável | 0 / 100 | apresentação | não | não | `none` |
+| `analise_resultado_payload.pontuacao` | GB/GRAHAM-BUFFETT/SIMPLIFICADO | pontos | `text_canonical` | — | variável | 0 / 100 | apresentação | não | não | `none` |
+| `analise_resultado_payload.cobertura` | GB/GRAHAM-BUFFETT/SIMPLIFICADO | fração | `text_canonical` | — | variável | 0 / 1 | apresentação | não | não | `none` |
+| `analise_resultado_payload.valor_normalizado` | GB/GRAHAM-BUFFETT/SIMPLIFICADO | múltiplas | `text_canonical` | — | variável | ver payload | apresentação | sim | não | `none` |
+| `analise_resultado_payload.indicadores_sma_20` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | 0.01 / 208639.00 | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.indicadores_sma_50` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | 0.01 / 208639.00 | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.indicadores_sma_200` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | 0.01 / 208639.00 | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.indicadores_rsi_14` | ANALISE_TECNICA | pontos (0-100) | `text_canonical` | — | variável | 0 / 100 | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.indicadores_macd` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | ver payload | cálculo, comparação, apresentação | sim | não | `none` |
+| `analise_resultado_payload.indicadores_macd_sinal` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | ver payload | cálculo, comparação, apresentação | sim | não | `none` |
+| `analise_resultado_payload.indicadores_macd_histograma` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | ver payload | cálculo, comparação, apresentação | sim | não | `none` |
+| `analise_resultado_payload.indicadores_atr_14` | ANALISE_TECNICA | BRL | `text_canonical` | — | variável | 0 / ver payload | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.indicadores_volume_medio_20` | ANALISE_TECNICA | quantidade | `text_canonical` | — | variável | 0 / ver payload | cálculo, comparação, apresentação | não | não | `none` |
+| `analise_resultado_payload.qualidade_pontuacao` | AVALIACAO_RELATIVA | percentil (0-100) | `text_canonical` | — | variável | 0 / 100 | comparação, ordenação, apresentação | não | não | `none` |
+| `analise_resultado_payload.qualidade_cobertura` | AVALIACAO_RELATIVA | fração | `text_canonical` | — | variável | 0 / 1 | comparação, ordenação, apresentação | não | não | `none` |
+| `analise_resultado_payload.preco_pontuacao` | AVALIACAO_RELATIVA | percentil (0-100) | `text_canonical` | — | variável | 0 / 100 | comparação, ordenação, apresentação | não | não | `none` |
+| `analise_resultado_payload.preco_cobertura` | AVALIACAO_RELATIVA | fração | `text_canonical` | — | variável | 0 / 1 | comparação, ordenação, apresentação | não | não | `none` |
+| `analise_resultado_payload.percentil_indicador` | AVALIACAO_RELATIVA | percentil (0-100) | `text_canonical` | — | variável | 0 / 100 | comparação, ordenação, apresentação | não | não | `none` |
+| `analise_resultado_payload.peso_indicador` | AVALIACAO_RELATIVA | peso relativo | `text_canonical` | — | variável | 0 / 100 | cálculo, apresentação | não | não | `none` |
+| `analise_resultado_payload.valor_indicador` | AVALIACAO_RELATIVA | múltiplas | `text_canonical` | — | variável | ver payload | cálculo, comparação, apresentação | sim | não | `none` |
+| `snapshot_analitico.indicadores_brutos` | AVALIACAO_RELATIVA | múltiplas | `text_canonical` | — | variável | ver payload do snapshot | cálculo, comparação | sim | não | `none` |
 
 ## 8. Importação legada e cutover
 
@@ -645,6 +717,51 @@ em modo somente leitura e com checkpoint no último arquivo confirmado:
   preserva observações expiradas sem expurgo automático. A árvore/Chat de
   direitos e obrigações continua cache-only, sem downloads na navegação.
 
+### Motores analíticos: importação, equivalência, cutover e leitura
+
+- **Modelo:** `analise_resultado` é append-only por execução, com identidade
+  `(instrumento, tipo_analise, perfil, versao_algoritmo, data_referencia)`,
+  `fingerprint_entradas`, `status`, `schema_version`, `origem` (`calculo`/
+  `importado`), projeção `preco_referencia` escalada, `payload_json` versionado,
+  execução, datas e `snapshot_hash` opcional com FK. `snapshot_analitico` é
+  imutável e endereçado pelo hash SHA-256 canônico do envelope
+  `(tipo, schema_version, payload)`; o mesmo snapshot é idempotente e conteúdo
+  diferente gera novo hash. `payload` inválido é tratado como ausência na
+  leitura. Versões antigas de payload continuam decodificáveis pelo codec do
+  motor.
+- **Leitura e invalidação:** o acerto de cache exige tipo, perfil, versão do
+  algoritmo e `fingerprint_entradas` correntes iguais. Divergência de dado,
+  algoritmo ou perfil não apaga o histórico e leva ao cálculo em background.
+  Resultado importado sem fingerprint é servido como último conhecido para
+  exibição/evolução, mas nunca satisfaz cache hit; um novo cálculo com
+  fingerprint corrente passa a ser a leitura corrente, preservando o importado.
+  A grade, a evolução e o mapa mental apenas leem resultados persistidos, sem
+  validar fingerprint nem calcular na renderização.
+- **Importação legada:** `fundamental-ratings/*.jsonl` (tipo `graham_buffett`,
+  perfil `gb_complete_v1`) e `fundamental-ratings-simple/*.jsonl` (tipo
+  `gb_simple`, perfil `gb_simple_v1`) são lidos somente para leitura pelo
+  framework de importação, com lotes transacionais, chave natural
+  `TICKER|linha`, hash de conteúdo, checkpoint, retomada e resolução de
+  identidade I1 (`alias_ativo`/`alias_historico`/`instrumento_minimo_criado` com
+  fonte `MOTORES_ANALITICOS`, sem inventar aliases). Versões de schema, perfil,
+  versões de algoritmo/critérios/parâmetros, `execution_id`, `created_at`,
+  fingerprint existente, data e payload são preservados sem recalcular;
+  linhas corrompidas viram inconsistentes e o relatório informa
+  `linhas_sem_fingerprint`. Os arquivos legados permanecem intactos no local.
+- **Equivalência e cutover:** o domínio `motores_analiticos` em `cutover_state`
+  tem validação, backup, cutover e rollback próprios. A validação compara
+  contagens, instrumentos/tickers, históricos, perfis/versões, fingerprints
+  existentes, payload decodificado e distinção entre ausência e zero; divergência
+  reprova e bloqueia o cutover. `GatedFundamentalRatingStore` e
+  `GatedFundamentalSimplificadoStore` selecionam legado ou SQLite pela fonte
+  ativa, sem dual-write; depois do cutover não há leitura do JSONL como fonte de
+  verdade. O rollback restaura o backup verificado e volta para `legacy`,
+  exigindo nova validação. Nada é importado nem alterado no arranque.
+- **Operação explícita:** `flowscope persistencia migrar-motores-analiticos`
+  executa importar → validar → backup obrigatório → cutover, imprime relatório
+  JSON estruturado e retorna erro sem ativar SQLite em falha. Reexecução após o
+  cutover informa `reexecucao=true` sem duplicar resultados.
+
 ## 9. Inventário legado classificado por etapa
 
 Classificações: **DSP** = dado estruturado persistente (migrar via framework);
@@ -669,7 +786,7 @@ banco com justificativa).
 | `<cache>/bdr/...` (PDFs de avisos) | ORIG | Etapa 2 — referência relativa em evidência de provento; catálogo/metadados na Etapa 5; PDFs permanecem no lugar |
 | `<cache>/fundamentos/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` (migrado; legado preservado até a Etapa 7) |
 | `<cache>/direitos-obrigacoes/<TICKER>.json` | DSP | Etapa 3 — `persistencia-fundamentos` (DSP migrado para `direitos_obrigacoes_snapshot`) |
-| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | DSP | Fora da Etapa 3; Etapa 4 — `persistencia-motores-analiticos` |
+| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | DSP | Fora da Etapa 4; Etapa 5 — `persistencia-documentos-noticias` (identidade canônica de documento) |
 | `<cache>/cvm/<DATASET>/<ANO>/` (ZIP/CSV/metadados brutos) | REV/ORIG | Fora da Etapa 3; brutos/metadados permanecem no cache (metadados/derivados nas Etapas 5/7) |
 | `<cache>/documentos-relevantes/...` (PDFs) | ORIG | Etapa 5 — `persistencia-documentos-noticias` (metadados); PDFs no lugar |
 | `<cache>/noticias/...` (HTML, `index.json`, `NOTICIAS-*.json`, shards, `hashes.json`, `url-downloads.json`) | ORIG/DSP | Etapa 5 — `persistencia-documentos-noticias` (metadados/textos vão ao banco; HTML no lugar) |
@@ -677,9 +794,9 @@ banco com justificativa).
 | `<cache>/document-texts/...` | DSP | Etapa 5 — `persistencia-documentos-noticias` |
 | `<cache>/document-hashes/...` | DSP/REV | Etapa 5 — `persistencia-documentos-noticias` |
 | `<cache>/url-downloads/...` | DSP/REV | Etapa 5 — `persistencia-documentos-noticias` |
-| `<cache>/guidance/<TICKER>.json` | DSP | Etapa 4 — `persistencia-motores-analiticos` |
-| `<cache>/fundamental-ratings/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` |
-| `<cache>/fundamental-ratings-simple/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` |
+| `<cache>/guidance/<TICKER>.json` | DSP | Fora da Etapa 4; Etapa 5 — `persistencia-documentos-noticias` (identidade canônica de documento) |
+| `<cache>/fundamental-ratings/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` (migrado; legado preservado até a Etapa 7) |
+| `<cache>/fundamental-ratings-simple/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` (migrado; legado preservado até a Etapa 7) |
 | `<cache>/mind-maps/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` |
 | `<cache>/fundamental-qualitative/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` |
 | `<cache>/performance/...` (`latest.json`, caches) | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
@@ -748,7 +865,14 @@ do domínio financeiro e não se confunde com este diagnóstico.
   retomada, idempotência e fonte intacta, validação de equivalência e
   cutover/rollback dos dois domínios, adaptadores gateados e preservação dos
   consumidores, e CLI `persistencia migrar-fundamentos` e
-  `migrar-direitos-obrigacoes`.
+  `migrar-direitos-obrigacoes`; matriz decimal analítica e round-trip de
+  codecs, migrações imutáveis/append-only de `snapshot_analitico` e
+  `analise_resultado`, repositório (append-only, isolamento de perfis/versões,
+  snapshot idempotente/novo hash, payload inválido como ausência), read-through
+  por fingerprint, importadores JSONL com identidade I1 e fonte intacta,
+  validação de equivalência, cutover/rollback do domínio `motores_analiticos`,
+  gate antes/depois sem dual-write, read-model sem cálculo/fingerprint e CLI
+  `persistencia migrar-motores-analiticos`.
 - Verificação por alteração: `make lint`, `make complexity` e os testes
   relacionados/impactados. A suíte completa (`make test`) e o quality gate
   completo (`make quality-gate`) permanecem em task manual do usuário quando

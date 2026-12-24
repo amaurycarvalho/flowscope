@@ -133,6 +133,19 @@ from flowscope.infrastructure.performance import (
     JsonPerformanceCache,
     JsonPerformanceSnapshotStore,
 )
+from flowscope.infrastructure.persistence.analytics_codecs import AnalyticsCodec
+from flowscope.infrastructure.persistence.analytics_gate import (
+    GatedFundamentalRatingStore,
+    GatedFundamentalSimplificadoStore,
+    ResultadoCompletoSQLiteStore,
+    ResultadoSimplificadoSQLiteStore,
+)
+from flowscope.infrastructure.persistence.analytics_migration import (
+    MotoresAnaliticosMigrationService,
+)
+from flowscope.infrastructure.persistence.analytics_repository import (
+    AnalyticsRepository,
+)
 from flowscope.infrastructure.persistence.bootstrap import (
     PersistenceRuntime,
     initialize_persistence,
@@ -475,8 +488,8 @@ class Nucleo:
     fundamental_bdr_provider: BdrDividendProvider
     fundamental_short_interest_provider: B3ShortInterestSource
     history_store: FundamentalHistoryStore
-    fundamental_rating_store: JsonFundamentalRatingStore
-    fundamental_simplificado_rating_store: JsonFundamentalSimplificadoStore
+    fundamental_rating_store: GatedFundamentalRatingStore
+    fundamental_simplificado_rating_store: GatedFundamentalSimplificadoStore
     fundamental_qualitative_provider: JsonQualitativeEvaluationStore
     performance_cache: JsonPerformanceCache
     performance_snapshot_store: JsonPerformanceSnapshotStore
@@ -490,8 +503,11 @@ class Nucleo:
     market_migration: MarketMigrationService
     fundamental_repository: FundamentalHistoryRepository
     titulos_repository: TitulosSQLiteRepository
+    analytics_repository: AnalyticsRepository
+    analytics_codec: AnalyticsCodec
     fundamental_migration: FundamentalMigrationService
     direitos_obrigacoes_migration: DireitosObrigacoesMigrationService
+    motores_analiticos_migration: MotoresAnaliticosMigrationService
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -555,6 +571,26 @@ def montar_nucleo(
         gate=market_gate,
         legacy=RepositorioTitulosJson(base),
         sqlite=titulos_repository,
+    )
+    analytics_codec = AnalyticsCodec()
+    analytics_repository = AnalyticsRepository(
+        persistencia.manager, codec=analytics_codec
+    )
+    fundamental_rating_store = GatedFundamentalRatingStore(
+        gate=market_gate,
+        legacy=JsonFundamentalRatingStore(cache_dir=base),
+        sqlite=ResultadoCompletoSQLiteStore(
+            analytics_repository, codec=analytics_codec
+        ),
+    )
+    fundamental_simplificado_rating_store = (
+        GatedFundamentalSimplificadoStore(
+            gate=market_gate,
+            legacy=JsonFundamentalSimplificadoStore(cache_dir=base),
+            sqlite=ResultadoSimplificadoSQLiteStore(
+                analytics_repository, codec=analytics_codec
+            ),
+        )
     )
     documentos = montar_adaptadores_documentos(base)
     noticias = montar_adaptadores_noticias(base)
@@ -696,9 +732,9 @@ def montar_nucleo(
             legacy=JsonFundamentalHistoryStore(cache_dir=base),
             sqlite=fundamental_repository,
         ),
-        fundamental_rating_store=JsonFundamentalRatingStore(cache_dir=base),
-        fundamental_simplificado_rating_store=JsonFundamentalSimplificadoStore(
-            cache_dir=base
+        fundamental_rating_store=fundamental_rating_store,
+        fundamental_simplificado_rating_store=(
+            fundamental_simplificado_rating_store
         ),
         fundamental_qualitative_provider=JsonQualitativeEvaluationStore(base),
         performance_cache=performance_cache,
@@ -721,6 +757,8 @@ def montar_nucleo(
         ),
         fundamental_repository=fundamental_repository,
         titulos_repository=titulos_repository,
+        analytics_repository=analytics_repository,
+        analytics_codec=analytics_codec,
         fundamental_migration=FundamentalMigrationService(
             persistencia.manager,
             persistencia.paths,
@@ -733,6 +771,14 @@ def montar_nucleo(
             persistencia.paths,
             persistencia.backup,
             repo=titulos_repository,
+            app_version=__version__,
+        ),
+        motores_analiticos_migration=MotoresAnaliticosMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=analytics_repository,
+            codec=analytics_codec,
             app_version=__version__,
         ),
     )

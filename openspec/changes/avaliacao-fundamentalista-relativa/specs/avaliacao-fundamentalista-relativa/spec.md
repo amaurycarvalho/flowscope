@@ -38,7 +38,7 @@ O perfil relativo NÃO DEVE reutilizar `Recomendacao`, `Filosofia` ou pontuaçõ
 
 #### Scenario: Históricos separados
 - **WHEN** uma avaliação relativa é persistida
-- **THEN** ela DEVE ocupar namespace e histórico próprios, sem misturar linhas com outros perfis
+- **THEN** ela DEVE ser persistida no histórico do perfil `gb_relative_v1` no repositório de motores analíticos, sem misturar linhas com outros perfis
 
 ### Requirement: Composição de ações
 Para ações, Qualidade Relativa DEVE usar Rentabilidade ROE/ROIC 35%, Margens operacional/líquida 25%, Solidez dívida líquida/EBITDA e dívida/PL 25%, Condição operacional corrente EBIT/lucro positivos 10% e Liquidez de negociação volume médio 5%; Preço Relativo DEVE usar P/L 35%, P/VP 25%, margem de segurança Graham 30% e DY 10%.

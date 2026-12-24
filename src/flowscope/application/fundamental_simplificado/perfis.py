@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
+from flowscope.application.analytics_read_model import (
+    ler_historico_persistido,
+    ler_resultado_persistido,
+)
 from flowscope.application.fundamental_simplificado.apresentacao import (
     detalhar_avaliacao_completa,
     detalhar_avaliacao_simplificada,
@@ -78,7 +82,7 @@ class ProvedorPerfisFundamental:
         if store is None:
             return None
         try:
-            return store.obter(ticker, data_referencia)  # type: ignore[attr-defined]
+            return ler_resultado_persistido(store, ticker, data_referencia)
         except Exception:
             return None
 
@@ -92,10 +96,9 @@ class ProvedorPerfisFundamental:
         if store is None:
             return []
         try:
-            itens = store.historico(ticker)  # type: ignore[attr-defined]
+            return ler_historico_persistido(store, ticker)
         except Exception:
             return []
-        return list(itens or [])
 
     def _store_do_perfil(
         self: ProvedorPerfisFundamental, perfil: str
