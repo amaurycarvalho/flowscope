@@ -105,6 +105,16 @@ class TestGetOrFetch:
         fetch_fn.assert_not_called()
         meta_path.read_text.assert_called_once_with(encoding="utf-8")
 
+    def test_cache_expirado_serve_valor_armazenado_em_falha(self, cache: CacheManager):
+        def falha():
+            raise RuntimeError("fonte indisponível")
+
+        old = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        payload = {"cached_at": old, "data": "stale"}
+        _write_meta(cache._cache_dir, "mykey", payload)
+        result = cache.get_or_fetch("mykey", ttl_days=7, fetch_fn=falha)
+        assert result == payload
+
     def test_cache_expirado_executa_fetch(self, cache: CacheManager):
         fetch_fn = MagicMock(return_value={"data": "fresh"})
         old = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()

@@ -1,12 +1,15 @@
 """Gerencia o cache em disco de dados baixados e metadados do FlowScope."""
 
 import json
+import logging
 import platform
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
+
+logger = logging.getLogger("flowscope")
 
 
 def _gravar_texto_atomico(path: Path, texto: str) -> None:
@@ -92,6 +95,7 @@ class CacheManager:
                      fetch_fn: Callable[[], dict[str, object]]) -> dict[str, object]:
         """Retorna o cache da chave se ainda válido; caso contrário, busca e armazena novo valor."""
         meta_path = self._meta_path_for(key)
+        stale: dict[str, object] | None = None
         if meta_path.exists():
             try:
                 data = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -101,9 +105,20 @@ class CacheManager:
                 delta = datetime.now(UTC) - cached_at
                 if delta.days < ttl_days:
                     return data
+                stale = data
             except (KeyError, ValueError, json.JSONDecodeError):
-                pass
-        result = fetch_fn()
+                stale = None
+        try:
+            result = fetch_fn()
+        except Exception:
+            if stale is not None:
+                logger.warning(
+                    "Falha ao atualizar cache de %s; servindo valor armazenado",
+                    key,
+                    exc_info=True,
+                )
+                return stale
+            raise
         payload = {"cached_at": datetime.now(UTC).isoformat(), **result}
         _gravar_texto_atomico(
             meta_path, json.dumps(payload, indent=2, default=str)

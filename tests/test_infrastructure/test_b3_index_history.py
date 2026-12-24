@@ -133,6 +133,50 @@ class TestIndexHistoryRepository:
         repo.get_index_history("IBOV", date(ano, 1, 1), date(ano, 1, 2))
         assert len(client.calls) == 2
 
+    def test_falha_de_atualizacao_preserva_serie_obsoleta_e_retenta(
+        self, tmp_path
+    ):
+        ano = date.today().year
+        serie = [IndexClose(date(ano, 1, 2), Decimal("100.00"))]
+        repo, client = _repo(tmp_path, {("IBOV", ano): serie})
+        assert repo.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 3)
+        ) == serie
+        meta_path = tmp_path / f"index_history_IBOV_{ano}.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        antigo = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        meta["cached_at"] = antigo
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        client._series[("IBOV", ano)] = []
+        assert repo.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 3)
+        ) == serie
+        preservado = json.loads(meta_path.read_text(encoding="utf-8"))
+        assert preservado["cached_at"] == antigo
+        nova = [IndexClose(date(ano, 1, 3), Decimal("101.00"))]
+        client._series[("IBOV", ano)] = nova
+        assert repo.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 4)
+        ) == nova
+        assert len(client.calls) == 3
+
+    def test_cache_vazio_do_ano_corrente_e_revalidado(self, tmp_path):
+        ano = date.today().year
+        meta = tmp_path / f"index_history_IBOV_{ano}.json"
+        meta.write_text(json.dumps({
+            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "schema_version": INDEX_HISTORY_SCHEMA_VERSION,
+            "index": "IBOV",
+            "year": ano,
+            "values": [],
+        }), encoding="utf-8")
+        serie = [IndexClose(date(ano, 1, 2), Decimal("100.00"))]
+        repo, client = _repo(tmp_path, {("IBOV", ano): serie})
+        assert repo.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 3)
+        ) == serie
+        assert len(client.calls) == 1
+
     def test_ano_anterior_imutavel(self, tmp_path):
         repo, client = _repo(tmp_path, {("IBOV", 2024): []})
         repo.get_index_history("IBOV", date(2024, 1, 1), date(2024, 1, 2))

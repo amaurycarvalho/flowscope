@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from flowscope.application.market_ports import MarketIndexPort
 from flowscope.domain.index_history import IndexClose
 from flowscope.infrastructure.b3.parser import INDEX_HISTORY_SCHEMA_VERSION
+
+logger = logging.getLogger("flowscope")
 
 
 class B3RepositorySqliteIndexMixin:
@@ -26,16 +29,41 @@ class B3RepositorySqliteIndexMixin:
         chave = f"index_history_{index}_{year}"
         cache = getattr(self._client, "_cache", None)
         meta = cache.read_meta(chave) if hasattr(cache, "read_meta") else None
-        if meta is not None and _serie_sqlite_fresca(meta, year):
+        fresco = meta is not None and _serie_sqlite_fresca(meta, year)
+        if _usar_serie_persistida(fresco, persistidos, meta, year):
             return persistidos
-        if persistidos and meta is None:
+        fechamentos = self._buscar_fechamentos_ano(index, year)
+        if not fechamentos and persistidos:
+            logger.warning(
+                "Performance: usando fechamentos persistidos de %s/%s após "
+                "falha na atualização",
+                index,
+                year,
+            )
             return persistidos
-        fechamentos = self._client.fetch_index_daily_history(index, year)
-        self._indexes.salvar_fechamentos(
-            index, fechamentos, ano_atual=date.today().year
-        )
+        if fechamentos:
+            self._indexes.salvar_fechamentos(
+                index, fechamentos, ano_atual=date.today().year
+            )
         self._gravar_frescor_indice(cache, chave, index, year)
         return self._indexes.obter_fechamentos(index, inicio, fim)
+
+    def _buscar_fechamentos_ano(
+        self: B3RepositorySqliteIndexMixin, index: str, year: int
+    ) -> list[IndexClose]:
+        """Busca a série do ano isolando falhas de rede do cliente."""
+        try:
+            return list(
+                self._client.fetch_index_daily_history(index, year)
+            )
+        except Exception:
+            logger.warning(
+                "Falha ao buscar série do índice %s/%s",
+                index,
+                year,
+                exc_info=True,
+            )
+            return []
 
     def _gravar_frescor_indice(
         self: B3RepositorySqliteIndexMixin, cache: object, chave: str, index: str, year: int
@@ -89,6 +117,18 @@ class B3RepositorySqliteIndexMixin:
                 },
             )
         return tickers
+
+
+def _usar_serie_persistida(
+    fresco: bool,
+    persistidos: list[IndexClose],
+    meta: object,
+    year: int,
+) -> bool:
+    """Indica se os fechamentos persistidos já satisfazem a leitura."""
+    if persistidos and meta is None:
+        return True
+    return fresco and (bool(persistidos) or year < date.today().year)
 
 
 def _serie_sqlite_fresca(

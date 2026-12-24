@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable, Iterable
 from datetime import date
-from decimal import Decimal, InvalidOperation
 
 from flowscope.application.calendar.ports import (
     BusinessDayLookup,
@@ -22,8 +21,10 @@ from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.domain.sampling import SamplingConfig
 from flowscope.infrastructure.b3.calendar import fibonacci_dates, resolve_dates
 from flowscope.infrastructure.b3.client import B3Client
-from flowscope.infrastructure.b3.parser import (
-    INDEX_HISTORY_SCHEMA_VERSION,
+from flowscope.infrastructure.b3.index_history_cache import (
+    consultar_serie_cache,
+    gravar_serie_cache,
+    serie_obsoleta_do_cache,
 )
 from flowscope.infrastructure.b3.repository_sqlite import B3RepositorySqliteMixin
 
@@ -121,32 +122,27 @@ class B3DataRepository(B3RepositorySqliteMixin, DataRepository, IndexHistoryRepo
     def _get_index_year(
         self: "B3DataRepository", index: str, year: int
     ) -> list[IndexClose]:
-        """Obtém a série de um ano, usando o cache por ``(índice, ano)``."""
+        """Obtém a série de um ano, reutilizando cache válido ou obsoleto."""
         key = f"index_history_{index}_{year}"
         ttl = 1 if year >= date.today().year else _IMMUTABLE_TTL_DAYS
-
-        def _fetch() -> dict[str, object]:
-            fechamentos = self._client.fetch_index_daily_history(index, year)
-            return {
-                "schema_version": INDEX_HISTORY_SCHEMA_VERSION,
-                "index": index,
-                "year": year,
-                "values": [
-                    [c.date.isoformat(), str(c.close)] for c in fechamentos
-                ],
-            }
-
         cache = self._client._cache
-        data = cache.get_or_fetch(key, ttl_days=ttl, fetch_fn=_fetch)
-        if data.get("schema_version") != INDEX_HISTORY_SCHEMA_VERSION:
-            logger.info(
-                "Invalidando cache da série %s/%s por mudança de schema",
-                index,
-                year,
-            )
-            cache.invalidate(key)
-            data = cache.get_or_fetch(key, ttl_days=ttl, fetch_fn=_fetch)
-        fechamentos = _closes_from_values(data.get("values"))
+        estado = consultar_serie_cache(cache, key, index, year, ttl)
+        if estado.fechamentos is not None:
+            return estado.fechamentos
+        fechamentos = self._buscar_serie_indice(index, year)
+        if not fechamentos and estado.valido:
+            fechamentos = serie_obsoleta_do_cache(cache, key, index, year)
+            if fechamentos:
+                logger.warning(
+                    "Performance: usando série em cache de %s/%s após falha "
+                    "na atualização",
+                    index,
+                    year,
+                )
+                return fechamentos
+        gravar_serie_cache(
+            cache, key, index, year, fechamentos, estado.valido
+        )
         if not fechamentos:
             logger.warning(
                 "Performance: série vazia para o índice %s no ano %s",
@@ -154,6 +150,21 @@ class B3DataRepository(B3RepositorySqliteMixin, DataRepository, IndexHistoryRepo
                 year,
             )
         return fechamentos
+
+    def _buscar_serie_indice(
+        self: "B3DataRepository", index: str, year: int
+    ) -> list[IndexClose]:
+        """Busca a série do índice no cliente, isolando falhas de rede."""
+        try:
+            return list(self._client.fetch_index_daily_history(index, year))
+        except Exception:
+            logger.warning(
+                "Falha ao buscar série do índice %s/%s",
+                index,
+                year,
+                exc_info=True,
+            )
+            return []
 
     def get_index_tickers(self: "B3DataRepository", index: str,
                           progress_callback: Callable[[str, bool], None] | None = None,
@@ -182,20 +193,3 @@ class B3DataRepository(B3RepositorySqliteMixin, DataRepository, IndexHistoryRepo
         return self._fetch_trades_legado(
             date_range, tickers, progress_callback, cache_only, cancel_token
         )
-
-
-def _closes_from_values(values: object) -> list[IndexClose]:
-    """Reconstrói a série a partir do payload em cache, tolerando entradas inválidas."""
-    if not isinstance(values, list):
-        return []
-    fechamentos: list[IndexClose] = []
-    for item in values:
-        if not isinstance(item, (list, tuple)) or len(item) != 2:
-            continue
-        try:
-            momento = date.fromisoformat(str(item[0]))
-            fechamento = IndexClose(date=momento, close=Decimal(str(item[1])))
-        except (TypeError, ValueError, InvalidOperation):
-            continue
-        fechamentos.append(fechamento)
-    return fechamentos

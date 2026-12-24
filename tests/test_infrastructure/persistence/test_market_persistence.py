@@ -990,6 +990,59 @@ class TestAquisicaoPosCutover:
         consumidor.get_index_history("IBOV", date(ano, 1, 1), date(ano, 12, 31))
         assert chamadas["n"] == 2
 
+    def test_serie_indice_sqlite_preserva_persistido_quando_busca_falha(
+        self, runtime
+    ):
+        repo = MarketRepository(runtime.manager)
+        ano = date.today().year
+        cache = CacheManager(cache_dir=runtime.paths.cache_dir)
+        repo.salvar_fechamentos(
+            "IBOV",
+            [IndexClose(date(ano, 1, 2), Decimal("100.00"))],
+            ano_atual=ano,
+        )
+        cache.write_meta(
+            f"index_history_IBOV_{ano}",
+            {
+                "cached_at": (
+                    datetime.now(UTC) - timedelta(days=2)
+                ).isoformat(),
+                "schema_version": 1,
+                "index": "IBOV",
+                "year": ano,
+            },
+        )
+        chamadas = {"n": 0}
+
+        class Cliente:
+            def __init__(self) -> None:
+                self._cache = cache
+                self.serie = []
+
+            def fetch_index_daily_history(self, _index, year):
+                chamadas["n"] += 1
+                return list(self.serie)
+
+        cliente = Cliente()
+        consumidor = B3DataRepository(
+            client=cliente,
+            quotes_port=repo,
+            index_port=repo,
+            gate=_Gate(),
+        )
+        assert consumidor.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 3)
+        )[0].close == Decimal("100.00")
+        assert chamadas["n"] == 1
+        cliente.serie = [IndexClose(date(ano, 1, 3), Decimal("101.00"))]
+        resultado = consumidor.get_index_history(
+            "IBOV", date(ano, 1, 1), date(ano, 1, 4)
+        )
+        assert [c.close for c in resultado] == [
+            Decimal("100.00"), Decimal("101.00")
+        ]
+        assert chamadas["n"] == 2
+
     def test_fundos_client_listagem_sqlite_persiste_snapshot(self, runtime):
         from tests.test_infrastructure.test_b3_fund_resilience import (
             _SessaoFake,

@@ -171,6 +171,12 @@ def ler_cache(
                 "Performance: cache inválido para %s; recalculando", benchmark
             )
             continue
+        if not resultado.index_available:
+            logger.info(
+                "Performance: cache de %s marcado indisponível; recalculando",
+                benchmark,
+            )
+            continue
         resultados[benchmark] = resultado
     return resultados
 
@@ -183,8 +189,15 @@ def gravar_cache(
     period_days: int,
     sampling_method: str,
 ) -> None:
-    """Armazena no cache os benchmarks recém-calculados."""
+    """Armazena no cache apenas benchmarks calculados com índice disponível."""
     for benchmark, resultado in calculados.items():
+        if not resultado.index_available:
+            logger.info(
+                "Performance: resultado indisponível de %s não será "
+                "armazenado no cache",
+                benchmark,
+            )
+            continue
         chave = chave_cache(
             benchmark, classificacao, ref_date, period_days, sampling_method
         )

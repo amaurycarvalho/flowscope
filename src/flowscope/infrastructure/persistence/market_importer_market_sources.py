@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+from flowscope.infrastructure.b3.index_history_cache import (
+    closes_from_values as _closes_from_values,
+)
 from flowscope.infrastructure.b3.parser import ParseError, parse_csv
-from flowscope.infrastructure.b3.repository import _closes_from_values
 from flowscope.infrastructure.persistence.import_framework import ImportRecord
 from flowscope.infrastructure.persistence.market_importer_common import (
     _DATA_NO_NOME,

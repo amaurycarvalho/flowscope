@@ -76,7 +76,9 @@ def checks_indices(repo: MarketRepository, root: Path) -> list[EquivalenceCheck]
 
 def _falhas_indice(repo: MarketRepository, path: Path) -> list[str]:
     """Valida um arquivo de série histórica de índice."""
-    from flowscope.infrastructure.b3.repository import _closes_from_values
+    from flowscope.infrastructure.b3.index_history_cache import (
+        closes_from_values as _closes_from_values,
+    )
     from flowscope.infrastructure.persistence.market_equivalence_quote_helpers import (
         _indice_do_historico,
         _series_iguais,
