@@ -80,7 +80,7 @@ O sistema DEVE compor um manifesto único enviado como prefixo de sistema, conte
 
 ### Requirement: Protocolo de navegação JSON determinístico
 
-O sistema DEVE interpretar a resposta da LLM de forma tolerante (bloco cercado, texto cru ou trecho entre a primeira `{` e a última `}`), aceitando apenas dicionário com a chave `resposta`; sem JSON reconhecido, o texto inteiro DEVE ser tratado como resposta final e o loop DEVE encerrar. O protocolo DEVE aceitar as operações `listar`, `obter`, `contar`, `existe`, `buscar`, `buscar_semantico` e `resetar_navegacao`. Operação desconhecida, caminho inválido, campo obrigatório ausente, campo com tipo inválido, curinga fora de `contar` ou em formato não suportado, campo de busca inexistente, regex inválida ou bloqueada, uso incorreto de `listar`/`obter` e falha inesperada DEVEM ser devolvidos à LLM como erro estruturado, sem encerrar o loop, incluindo uma dica de recuperação sempre que houver uma alternativa. Resultados de busca sem casamento DEVEM trazer dica para ampliar a consulta. Quando `buscar_semantico` responder `indice_indisponivel`, o protocolo DEVE orientar a LLM a usar `buscar(caminho, regex, em=[...])` como busca determinística por campos, e DEVE orientá-la a preferir o nó `indice` ou `buscar` a listar um ramo grande por inteiro. O bloco agregado de todo turno DEVE devolver um `foco` com o último caminho cujo conteúdo foi obtido com sucesso (`obter`), para resolver referências do turno seguinte. O manifesto/protocolo DEVEM orientar a LLM a **não prometer navegação futura** ("vou abrir"/"preciso ler"): quando faltarem dados, ela DEVE emitir `solicitacoes` com `resposta` nulo e só finalizar quando o conteúdo necessário já estiver no contexto, reusando o `foco` para o alvo já obtido em vez de reabri-lo. Todo erro estruturado devolvido à LLM DEVE ser registrado em log. As operações de um mesmo turno DEVEM ser executadas na ordem da lista e agregadas em um único bloco determinístico, sem timestamps.
+O sistema DEVE interpretar a resposta da LLM de forma tolerante (bloco cercado, texto cru ou trecho entre a primeira `{` e a última `}`), aceitando apenas dicionário com a chave `resposta`; sem JSON reconhecido, o texto inteiro DEVE ser tratado como resposta final e o loop DEVE encerrar. O protocolo DEVE aceitar as operações `listar`, `obter`, `contar`, `existe`, `buscar`, `buscar_semantico`, `buscar_textual` e `resetar_navegacao`. Operação desconhecida, caminho inválido, campo obrigatório ausente, campo com tipo inválido, curinga fora de `contar` ou em formato não suportado, campo de busca inexistente, regex inválida ou bloqueada, uso incorreto de `listar`/`obter` e falha inesperada DEVEM ser devolvidos à LLM como erro estruturado, sem encerrar o loop, incluindo uma dica de recuperação sempre que houver uma alternativa. Resultados de busca sem casamento DEVEM trazer dica para ampliar a consulta. Quando `buscar_semantico` responder `indice_indisponivel`, o protocolo DEVE orientar a LLM a usar `buscar(caminho, regex, em=[...])` como busca determinística por campos; quando `buscar_textual` responder `indice_indisponivel`, DEVE orientar a usar `buscar` ou `obter`; o protocolo DEVE orientar a preferir o nó `indice` ou `buscar` a listar um ramo grande por inteiro. O bloco agregado de todo turno DEVE devolver um `foco` com o último caminho cujo conteúdo foi obtido com sucesso (`obter`), para resolver referências do turno seguinte. O manifesto/protocolo DEVEM orientar a LLM a **não prometer navegação futura** ("vou abrir"/"preciso ler"): quando faltarem dados, ela DEVE emitir `solicitacoes` com `resposta` nulo e só finalizar quando o conteúdo necessário já estiver no contexto, reusando o `foco` para o alvo já obtido em vez de reabri-lo. Todo erro estruturado devolvido à LLM DEVE ser registrado em log. As operações de um mesmo turno DEVEM ser executadas na ordem da lista e agregadas em um único bloco determinístico, sem timestamps.
 
 #### Scenario: Resposta estruturada reconhecida
 - **WHEN** a LLM devolve `{"resposta": null, "solicitacoes": [{"op": "contar", "caminho": "/documentos/PETR4/*"}]}`
@@ -111,7 +111,7 @@ O sistema DEVE interpretar a resposta da LLM de forma tolerante (bloco cercado, 
 - **THEN** o sistema DEVE devolver erro estruturado `tipo_invalido` com a dica do tipo esperado, sem derrubar o loop
 
 #### Scenario: Curinga usado fora de contar
-- **WHEN** a LLM usa `*` no caminho de `listar`, `obter`, `existe` ou `buscar`
+- **WHEN** a LLM usa `*` no caminho de `listar`, `obter`, `existe`, `buscar` ou `buscar_textual`
 - **THEN** o erro estruturado DEVE ter motivo `caminho_com_curinga` e dica de que o curinga só é aceito em `contar`
 
 #### Scenario: Curinga em formato não suportado
@@ -125,6 +125,14 @@ O sistema DEVE interpretar a resposta da LLM de forma tolerante (bloco cercado, 
 #### Scenario: Busca sem casamento orienta ampliar
 - **WHEN** `buscar` é válido mas nenhum nó casa
 - **THEN** o resultado DEVE conter uma dica para verificar a grafia, ampliar os termos ou `listar(caminho)`
+
+#### Scenario: Busca textual é aceita no protocolo
+- **WHEN** a LLM emite `buscar_textual` com caminho e consulta válidos
+- **THEN** o sistema DEVE executar a busca lexical e agregar os resultados ao bloco do turno
+
+#### Scenario: Busca textual sem índice orienta alternativa
+- **WHEN** a LLM emite `buscar_textual` e recebe `indice_indisponivel`
+- **THEN** o manifesto e o erro DEVEM orientar a usar `buscar(caminho, regex, em=[...])` ou `obter(caminho)` em vez de desistir ou listar o ramo inteiro
 
 #### Scenario: Caminho inexistente sugere o ancestral existente
 - **WHEN** um caminho não existe, mesmo que o pai imediato também não exista (ex.: uma chave de notícia errada)
@@ -152,7 +160,7 @@ O sistema DEVE interpretar a resposta da LLM de forma tolerante (bloco cercado, 
 
 #### Scenario: Ramo grande é pesquisado, não listado
 - **WHEN** a LLM precisa de um item em um ramo grande (ex.: `/noticias/Geral`)
-- **THEN** o manifesto DEVE orientá-la a usar o nó `indice` ou `buscar`, evitando `listar` de todo o ramo
+- **THEN** o manifesto DEVE orientá-la a usar o nó `indice`, `buscar` ou `buscar_textual`, evitando `listar` de todo o ramo
 
 #### Scenario: Erro de navegação é registrado em log
 - **WHEN** qualquer erro estruturado é devolvido à LLM
@@ -488,7 +496,7 @@ O protocolo DEVE aceitar um campo opcional `fontes` no objeto JSON de resposta, 
 
 ### Requirement: Derivação determinística das fontes consultadas
 
-O sistema DEVE derivar as fontes consultadas dos resultados de navegação bem-sucedidos de cada ciclo: os itens de `listar`, o caminho obtido por `obter` e os itens de `buscar`/`buscar_semantico`. Os caminhos DEVEM ser deduplicados preservando a primeira ocorrência e mantidos em ordem determinística. Resultados com erro NÃO DEVEM gerar fonte.
+O sistema DEVE derivar as fontes consultadas dos resultados de navegação bem-sucedidos de cada ciclo: os itens de `listar`, o caminho obtido por `obter` e os itens de `buscar`/`buscar_semantico`/`buscar_textual`. Os caminhos DEVEM ser deduplicados preservando a primeira ocorrência e mantidos em ordem determinística. Resultados com erro NÃO DEVEM gerar fonte.
 
 #### Scenario: `obter` gera fonte
 - **WHEN** a LLM obtém com sucesso `/documentos/PETR4/<chave>/texto`
@@ -499,7 +507,7 @@ O sistema DEVE derivar as fontes consultadas dos resultados de navegação bem-s
 - **THEN** o caminho de cada filho retornado DEVE integrar as fontes consultadas
 
 #### Scenario: Busca gera fonte dos resultados
-- **WHEN** `buscar` ou `buscar_semantico` retorna itens
+- **WHEN** `buscar`, `buscar_semantico` ou `buscar_textual` retorna itens
 - **THEN** o caminho de cada item retornado DEVE integrar as fontes consultadas
 
 #### Scenario: Duplicatas são deduplicadas

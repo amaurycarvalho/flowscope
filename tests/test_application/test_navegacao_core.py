@@ -63,6 +63,7 @@ class TestCatalogo:
                 "existe",
                 "buscar",
                 "buscar_semantico",
+                "buscar_textual",
                 "data_referencia",
                 "manifesto",
             }

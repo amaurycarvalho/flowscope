@@ -71,7 +71,7 @@ class TestBootstrap:
     def test_banco_vazio_inicializado_com_schema_reconhecido(self, paths):
         runtime = initialize_persistence(paths, app_version="1.0")
         assert paths.db_path.exists()
-        assert runtime.schema_version == 10
+        assert runtime.schema_version == 12
         with runtime.manager.connection() as conn:
             migracoes = conn.execute(
                 "SELECT id FROM schema_migrations ORDER BY version"
@@ -93,6 +93,8 @@ class TestBootstrap:
             "0008_direitos_obrigacoes_snapshots",
             "0009_analytics_snapshots",
             "0010_analytics_results",
+            "0011_documentos_noticias",
+            "0012_documentos_noticias_fts",
         ]
         assert "cutover_state" in tabelas
         assert "import_runs" in tabelas
@@ -102,7 +104,7 @@ class TestBootstrap:
         backups_antes = list(paths.backups_dir.glob("flowscope-*.db"))
         segundo = initialize_persistence(paths)
         backups_depois = list(paths.backups_dir.glob("flowscope-*.db"))
-        assert primeiro.schema_version == segundo.schema_version == 10
+        assert primeiro.schema_version == segundo.schema_version == 12
         assert backups_depois == backups_antes
 
     def test_migracao_invalida_interrompe_com_diagnostico(self, tmp_path, caplog):
@@ -142,12 +144,12 @@ class TestBootstrap:
         runtime = nucleo.persistence
         assert runtime.paths.data_dir.is_relative_to(tmp_path)
         assert runtime.paths.db_path.exists()
-        assert runtime.schema_version == 10
+        assert runtime.schema_version == 12
         assert runtime.paths.legacy_root == tmp_path
         with runtime.manager.connection() as conn:
             assert conn.execute(
                 "SELECT COUNT(*) FROM schema_migrations"
-            ).fetchone()[0] == 10
+            ).fetchone()[0] == 12
 
     def test_montar_nucleo_interrompe_com_migracao_invalida(self, tmp_path):
         invalida = Migration(

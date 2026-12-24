@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from decimal import Decimal
 
@@ -84,6 +85,29 @@ class DecimalInventory:
             )
 
 
+def _encode_real(value: object) -> float:
+    """Codifica um escore aproximado explicitamente classificado como REAL."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise PersistenceDecimalError(
+            f"Valor inválido para campo REAL aproximado: {value!r}"
+        )
+    numero = float(value)
+    if not math.isfinite(numero):
+        raise PersistenceDecimalError(
+            f"Valor não finito para campo REAL aproximado: {value!r}"
+        )
+    return numero
+
+
+def _decode_real(stored: object) -> float:
+    """Decodifica um campo REAL, rejeitando tipos inválidos."""
+    if isinstance(stored, bool) or not isinstance(stored, (int, float)):
+        raise PersistenceDecimalError(
+            f"Valor REAL persistido inválido: {stored!r}"
+        )
+    return float(stored)
+
+
 class DecimalCodec:
     """Conversor central usado por repositórios e importadores."""
 
@@ -103,6 +127,8 @@ class DecimalCodec:
             return encode_integer(value, int(spec.scale or 0))
         if estrategia is DecimalStrategy.TEXT_CANONICAL:
             return canonical_text(value)
+        if estrategia is DecimalStrategy.REAL:
+            return _encode_real(value)
         return encode_hybrid(value, int(spec.scale or 0))
 
     def decode_spec(
@@ -115,6 +141,8 @@ class DecimalCodec:
             return decode_integer(stored, int(spec.scale or 0))
         if estrategia is DecimalStrategy.TEXT_CANONICAL:
             return parse_text(stored)
+        if estrategia is DecimalStrategy.REAL:
+            return Decimal(str(_decode_real(stored)))
         return decode_hybrid(stored, int(spec.scale or 0))
 
     def encode(

@@ -91,9 +91,19 @@ class CacheManager:
         if meta_path.exists():
             meta_path.unlink()
 
-    def get_or_fetch(self: "CacheManager", key: str, ttl_days: int,
-                     fetch_fn: Callable[[], dict[str, object]]) -> dict[str, object]:
-        """Retorna o cache da chave se ainda válido; caso contrário, busca e armazena novo valor."""
+    def get_or_fetch(
+        self: "CacheManager",
+        key: str,
+        ttl_days: int,
+        fetch_fn: Callable[[], dict[str, object]],
+        *,
+        propagate: tuple[type[BaseException], ...] = (),
+    ) -> dict[str, object]:
+        """Retorna o cache da chave se ainda válido; caso contrário, busca e armazena novo valor.
+
+        Exceções listadas em ``propagate`` não caem no fallback de cache
+        armazenado, permitindo que o chamador trate o seu estado parcial.
+        """
         meta_path = self._meta_path_for(key)
         stale: dict[str, object] | None = None
         if meta_path.exists():
@@ -110,6 +120,8 @@ class CacheManager:
                 stale = None
         try:
             result = fetch_fn()
+        except propagate:
+            raise
         except Exception:
             if stale is not None:
                 logger.warning(

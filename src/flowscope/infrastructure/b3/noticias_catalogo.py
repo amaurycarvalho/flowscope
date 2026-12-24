@@ -54,16 +54,20 @@ class NoticiasCatalog:
         self: "NoticiasCatalog",
         cache_dir: Path | None = None,
         index_store: NoticiasIndexStore | None = None,
+        summary_store: "NoticiasSummaryStore | None" = None,
+        text_store: "NoticiasTextStore | None" = None,
     ) -> None:
-        """Inicializa o catálogo com a raiz de cache e o índice de metadados."""
+        """Inicializa o catálogo com a raiz de cache e os stores ativos."""
         self._cache = NoticiasCache(cache_dir)
         self._index = index_store or NoticiasIndexStore(
             cache_dir=self._cache.base_dir
         )
-        self._summary_store = NoticiasSummaryStore(
+        self._summary_store = summary_store or NoticiasSummaryStore(
             cache_dir=self._cache.base_dir
         )
-        self._text_store = NoticiasTextStore(cache_dir=self._cache.base_dir)
+        self._text_store = text_store or NoticiasTextStore(
+            cache_dir=self._cache.base_dir
+        )
 
     @property
     def base_dir(self: "NoticiasCatalog") -> Path:

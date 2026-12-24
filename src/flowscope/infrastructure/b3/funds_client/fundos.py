@@ -73,7 +73,10 @@ class FundosListagemMixin(FundosSqliteMixin):
 
         try:
             payload = self._cache.get_or_fetch(
-                key, ttl_days=TTL_FUNDOS_DIAS, fetch_fn=_fetch
+                key,
+                ttl_days=TTL_FUNDOS_DIAS,
+                fetch_fn=_fetch,
+                propagate=(_ListagemIncompleta,),
             )
         except _ListagemIncompleta as incompleta:
             listagem = incompleta.listagem

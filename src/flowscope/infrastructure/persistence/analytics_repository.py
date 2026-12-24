@@ -41,6 +41,7 @@ from flowscope.infrastructure.persistence.errors import (
 from flowscope.infrastructure.persistence.fundamental_identity import (
     resolver_ou_criar_instrumento,
 )
+from flowscope.infrastructure.persistence.sql import fetch_all
 
 
 class AnalyticsRepository(AnalyticsQueryMixin):
@@ -134,9 +135,7 @@ class AnalyticsRepository(AnalyticsQueryMixin):
     def listar_linhas(self: AnalyticsRepository) -> list[LinhaAnalitica]:
         """Lista todas as linhas brutas para validação de equivalência."""
         with self._manager.connection() as conn:
-            linhas = conn.execute(
-                f"{SELECT_RESULTADO} ORDER BY id ASC"
-            ).fetchall()
+            linhas = fetch_all(conn, f"{SELECT_RESULTADO} ORDER BY id ASC")
         return [linha_bruta(linha) for linha in linhas]
 
     def contar_resultados(self: AnalyticsRepository) -> int:

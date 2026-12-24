@@ -404,6 +404,180 @@ END;
 )
 
 
+MIGRATION_DOCUMENTS_NEWS = Migration(
+    id="0011_documentos_noticias",
+    version=11,
+    description="Cria tabelas canônicas de documentos, notícias, textos, resumos, hashes, URLs, guidance e inferências",
+    sql="""
+CREATE TABLE documento (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escopo TEXT NOT NULL,
+    chave_estavel TEXT NOT NULL,
+    tipo TEXT NOT NULL CHECK (tipo IN ('documento', 'noticia')),
+    ticker TEXT,
+    secao TEXT,
+    fonte TEXT,
+    categoria TEXT,
+    ano INTEGER,
+    mes INTEGER,
+    tipo_arquivo TEXT,
+    url TEXT,
+    titulo TEXT,
+    data_publicacao TEXT,
+    instrumento_id INTEGER REFERENCES instrumento(id),
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    UNIQUE (escopo, chave_estavel)
+);
+CREATE INDEX ix_documento_ticker ON documento(ticker, ano, mes, categoria);
+CREATE INDEX ix_documento_escopo ON documento(escopo);
+CREATE INDEX ix_documento_secao ON documento(secao);
+CREATE INDEX ix_documento_instrumento ON documento(instrumento_id);
+CREATE TABLE documento_conteudo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    documento_id INTEGER NOT NULL REFERENCES documento(id) ON DELETE CASCADE,
+    hash_sha256 TEXT NOT NULL,
+    tamanho INTEGER,
+    origem TEXT,
+    registrado_em TEXT NOT NULL,
+    UNIQUE (documento_id, hash_sha256)
+);
+CREATE INDEX ix_documento_conteudo_hash
+    ON documento_conteudo(hash_sha256);
+CREATE TABLE documento_texto (
+    documento_id INTEGER PRIMARY KEY REFERENCES documento(id) ON DELETE CASCADE,
+    texto TEXT,
+    hash_origem TEXT,
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE documento_resumo (
+    documento_id INTEGER PRIMARY KEY REFERENCES documento(id) ON DELETE CASCADE,
+    short_summary TEXT NOT NULL DEFAULT '',
+    long_summary TEXT NOT NULL DEFAULT '',
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE documento_hash_registro (
+    escopo TEXT NOT NULL,
+    hash_sha256 TEXT NOT NULL,
+    caminho_relativo TEXT NOT NULL,
+    documento_id INTEGER REFERENCES documento(id) ON DELETE SET NULL,
+    criado_em TEXT NOT NULL,
+    PRIMARY KEY (escopo, hash_sha256)
+);
+CREATE INDEX ix_documento_hash_registro_caminho
+    ON documento_hash_registro(escopo, caminho_relativo);
+CREATE TABLE documento_url_registro (
+    escopo TEXT NOT NULL,
+    url TEXT NOT NULL,
+    caminho_relativo TEXT NOT NULL,
+    documento_id INTEGER REFERENCES documento(id) ON DELETE SET NULL,
+    criado_em TEXT NOT NULL,
+    PRIMARY KEY (escopo, url)
+);
+CREATE INDEX ix_documento_url_registro_caminho
+    ON documento_url_registro(escopo, caminho_relativo);
+CREATE TABLE noticias_indice_marcador (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE guidance_avaliacao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticker TEXT NOT NULL,
+    chave_rg TEXT NOT NULL,
+    documento_id INTEGER REFERENCES documento(id) ON DELETE SET NULL,
+    metodo TEXT NOT NULL,
+    data_relatorio TEXT NOT NULL,
+    caminho_pdf TEXT,
+    valor_min TEXT,
+    valor_max TEXT,
+    periodo TEXT,
+    guidance_presente INTEGER NOT NULL DEFAULT 0,
+    avaliado_em TEXT,
+    prompt_version TEXT,
+    modelo TEXT,
+    origem TEXT NOT NULL DEFAULT 'legado',
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    UNIQUE (ticker, chave_rg)
+);
+CREATE INDEX ix_guidance_avaliacao_documento
+    ON guidance_avaliacao(documento_id);
+CREATE TABLE direitos_obrigacoes_inferencia (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticker TEXT NOT NULL,
+    documento_id INTEGER REFERENCES documento(id) ON DELETE SET NULL,
+    documento_origem TEXT NOT NULL DEFAULT '',
+    chave_documento TEXT NOT NULL,
+    hash_resumo TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    adquirido_em TEXT NOT NULL DEFAULT '',
+    tipo TEXT NOT NULL,
+    papel TEXT NOT NULL,
+    descricao TEXT NOT NULL,
+    trecho TEXT NOT NULL,
+    confianca REAL NOT NULL DEFAULT 0,
+    data_referencia TEXT,
+    fonte TEXT NOT NULL DEFAULT 'LLM',
+    identificacao TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    UNIQUE (ticker, chave_documento, hash_resumo, parser_version, tipo, papel, descricao, trecho)
+);
+CREATE INDEX ix_inferencia_ticker ON direitos_obrigacoes_inferencia(ticker);
+CREATE INDEX ix_inferencia_documento
+    ON direitos_obrigacoes_inferencia(documento_id);
+CREATE TABLE direitos_obrigacoes_inferencia_cabecalho (
+    ticker TEXT PRIMARY KEY,
+    parser_version TEXT NOT NULL,
+    adquirido_em TEXT NOT NULL DEFAULT '',
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE documento_vinculo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    documento_id INTEGER NOT NULL REFERENCES documento(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    referencia TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    criado_em TEXT NOT NULL,
+    UNIQUE (documento_id, tipo, referencia, origem)
+);
+CREATE INDEX ix_documento_vinculo_referencia
+    ON documento_vinculo(tipo, referencia);
+""",
+)
+
+MIGRATION_DOCUMENTS_NEWS_FTS = Migration(
+    id="0012_documentos_noticias_fts",
+    version=12,
+    description="Cria projeção pesquisável e índice FTS5 de documentos e notícias",
+    sql="""
+CREATE TABLE documento_busca (
+    documento_id INTEGER PRIMARY KEY REFERENCES documento(id) ON DELETE CASCADE,
+    escopo TEXT NOT NULL,
+    ticker TEXT,
+    secao TEXT,
+    caminho_estavel TEXT NOT NULL,
+    titulo TEXT NOT NULL DEFAULT '',
+    resumo TEXT NOT NULL DEFAULT '',
+    texto TEXT NOT NULL DEFAULT '',
+    atualizado_em TEXT NOT NULL
+);
+CREATE INDEX ix_documento_busca_escopo ON documento_busca(escopo);
+CREATE INDEX ix_documento_busca_ticker ON documento_busca(ticker);
+CREATE INDEX ix_documento_busca_secao ON documento_busca(secao);
+CREATE VIRTUAL TABLE documento_busca_fts USING fts5(
+    titulo,
+    resumo,
+    texto,
+    content='documento_busca',
+    content_rowid='documento_id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -417,6 +591,8 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_RIGHTS_SNAPSHOTS,
         MIGRATION_ANALYTICS_SNAPSHOTS,
         MIGRATION_ANALYTICS_RESULTS,
+        MIGRATION_DOCUMENTS_NEWS,
+        MIGRATION_DOCUMENTS_NEWS_FTS,
     )
 
 
@@ -424,6 +600,8 @@ __all__ = [
     "MIGRATION_ANALYTICS_RESULTS",
     "MIGRATION_ANALYTICS_SNAPSHOTS",
     "MIGRATION_CUTOVER_STATE",
+    "MIGRATION_DOCUMENTS_NEWS",
+    "MIGRATION_DOCUMENTS_NEWS_FTS",
     "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
     "MIGRATION_IMPORT_CONTROL",
     "MIGRATION_MARKET_INSTRUMENTS",

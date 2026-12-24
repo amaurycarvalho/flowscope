@@ -54,6 +54,11 @@ from flowscope.infrastructure.b3.fund_repository import B3FundRepository
 from flowscope.infrastructure.b3.funds_client import B3FundosClient
 from flowscope.infrastructure.b3.noticias_carga import AquisicaoNoticias
 from flowscope.infrastructure.b3.noticias_catalogo import NoticiasCatalog
+from flowscope.infrastructure.b3.noticias_index import NoticiasIndexStore
+from flowscope.infrastructure.b3.noticias_shards import (
+    NoticiasSummaryStore,
+    NoticiasTextStore,
+)
 from flowscope.infrastructure.b3.noticias_vinculo import baixar_conteudo_vinculado
 from flowscope.infrastructure.b3.renda_fixa_documentos import (
     criar_listador_documentos,
@@ -66,7 +71,9 @@ from flowscope.infrastructure.calendar import (
     build_calendar_services,
 )
 from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
-from flowscope.infrastructure.content_hashes import hash_de_caminho
+from flowscope.infrastructure.content_hashes import (
+    hash_de_caminho,
+)
 from flowscope.infrastructure.cvm.acionistas import CvmAcionistasSource
 from flowscope.infrastructure.cvm.companhias_estrangeiras import (
     CvmCompanhiaEstrangeiraSource,
@@ -79,11 +86,9 @@ from flowscope.infrastructure.cvm.renda_fixa_inferencias_cache import (
     RepositorioInferenciasJson,
 )
 from flowscope.infrastructure.cvm.renda_fixa_source import CvmTitulosSource
-from flowscope.infrastructure.deduplicacao import (
-    executar_housekeeping_documentos,
-    executar_housekeeping_noticias,
-)
 from flowscope.infrastructure.document_catalog import DocumentCatalog
+from flowscope.infrastructure.document_summaries import JsonDocumentSummaryStore
+from flowscope.infrastructure.document_texts import JsonDocumentTextStore
 from flowscope.infrastructure.feature_flags import feature_flag
 from flowscope.infrastructure.fii.b3_fundamental_provider import (
     B3FundamentalDataProvider,
@@ -151,6 +156,31 @@ from flowscope.infrastructure.persistence.bootstrap import (
     initialize_persistence,
 )
 from flowscope.infrastructure.persistence.cutover import CutoverService
+from flowscope.infrastructure.persistence.documents_busca import (
+    BuscaTextualSQLite,
+)
+from flowscope.infrastructure.persistence.documents_composition import (
+    montar_aquisicoes_documentos_noticias,
+    resolvedor_chave_gateado,
+)
+from flowscope.infrastructure.persistence.documents_gate import (
+    GatedDocumentSummaryStore,
+    GatedDocumentTextStore,
+    GatedGuidanceStore,
+    GatedInferenciasRepository,
+    GatedNoticiasIndexStore,
+    SQLiteDocumentSummaryStore,
+    SQLiteDocumentTextStore,
+    SQLiteGuidanceStore,
+    SQLiteInferenciasRepository,
+    SQLiteNoticiasIndexStore,
+)
+from flowscope.infrastructure.persistence.documents_migration import (
+    DocumentosNoticiasMigrationService,
+)
+from flowscope.infrastructure.persistence.documents_repository import (
+    DocumentsRepository,
+)
 from flowscope.infrastructure.persistence.fundamental_gate import (
     GatedFundamentalHistoryStore,
 )
@@ -249,7 +279,7 @@ class AdaptadoresRendaFixa:
 
     aquisicao: AquisicaoTitulos
     consulta: ConsultarTitulosUseCase
-    inferencias: RepositorioInferenciasJson
+    inferencias: object
     inferencia: InferirDireitosObrigacoesUseCase
     paths: Callable[[list[str]], list[Path]]
 
@@ -270,15 +300,49 @@ def resolvedor_chave_documento(base: Path) -> Callable[[DocumentoArquivo], str]:
 
 def montar_adaptadores_documentos(
     cache_dir: Path | None = None,
+    *,
+    repo: DocumentsRepository | None = None,
+    gate: object | None = None,
 ) -> AdaptadoresDocumentos:
     """Monta o grafo de dependências da fatia de Documentos.
 
     Ponto de composição: é o único lugar que combina adaptadores de
-    infraestrutura com portas de aplicação para os documentos.
+    infraestrutura com portas de aplicação para os documentos. Com ``repo`` e
+    ``gate``, os stores são gateados pela fonte ativa do domínio.
     """
     base = Path(cache_dir) if cache_dir is not None else CacheManager().get_cache_dir()
-    catalogo = DocumentCatalog(cache_dir=base)
-    guidance_store = JsonGuidanceStore(cache_dir=base)
+    legacy_summary = JsonDocumentSummaryStore(cache_dir=base)
+    legacy_text = JsonDocumentTextStore(cache_dir=base)
+    legacy_guidance = JsonGuidanceStore(cache_dir=base)
+    if repo is not None and gate is not None:
+        summary_store = GatedDocumentSummaryStore(
+            gate=gate,
+            legacy=legacy_summary,
+            sqlite=SQLiteDocumentSummaryStore(repo),
+        )
+        text_store = GatedDocumentTextStore(
+            gate=gate,
+            legacy=legacy_text,
+            sqlite=SQLiteDocumentTextStore(repo),
+        )
+        guidance_store = GatedGuidanceStore(
+            gate=gate,
+            legacy=legacy_guidance,
+            sqlite=SQLiteGuidanceStore(repo),
+        )
+        chave_rg = resolvedor_chave_gateado(base, gate, repo)
+    else:
+        summary_store = legacy_summary
+        text_store = legacy_text
+        guidance_store = legacy_guidance
+        chave_rg = resolvedor_chave_documento(base)
+    catalogo = DocumentCatalog(
+        cache_dir=base,
+        summary_store=summary_store,
+        text_store=text_store,
+        repo=repo,
+        gate=gate,
+    )
     porta_llm = InfrastructureLLMConfig()
     llm_factory: Callable[[], LLMPort] = lambda: create_llm_provider(
         load_llm_config()
@@ -287,18 +351,18 @@ def montar_adaptadores_documentos(
         catalogo=catalogo,
         catalogo_use_case=ConsultarCatalogoUseCase(catalogo),
         summary_service=DocumentSummaryService(
-            catalogo.summary_store,
+            summary_store,
             base,
             llm_factory=llm_factory,
             llm_available=llm_configurada,
         ),
-        text_store=catalogo.text_store,
+        text_store=text_store,
         guidance_service=GuidanceService(
             guidance_store,
             llm_factory=llm_factory,
             llm_available=llm_configurada,
             extrator=extrair_guidance,
-            chave_rg=resolvedor_chave_documento(base),
+            chave_rg=chave_rg,
         ),
         guidance_paths=lambda tickers: [
             guidance_store.caminho(ticker) for ticker in tickers
@@ -319,14 +383,46 @@ def montar_adaptadores_documentos(
 
 def montar_adaptadores_noticias(
     cache_dir: Path | None = None,
+    *,
+    repo: DocumentsRepository | None = None,
+    gate: object | None = None,
 ) -> AdaptadoresNoticias:
     """Monta o grafo de dependências da fatia de Notícias.
 
     Ponto de composição: é o único lugar que combina adaptadores de
-    infraestrutura com portas de aplicação para as notícias.
+    infraestrutura com portas de aplicação para as notícias. Com ``repo`` e
+    ``gate``, os stores são gateados pela fonte ativa do domínio.
     """
     base = Path(cache_dir) if cache_dir is not None else CacheManager().get_cache_dir()
-    catalogo = NoticiasCatalog(cache_dir=base)
+    legacy_index = NoticiasIndexStore(cache_dir=base)
+    legacy_summary = NoticiasSummaryStore(cache_dir=base)
+    legacy_text = NoticiasTextStore(cache_dir=base)
+    if repo is not None and gate is not None:
+        index_store = GatedNoticiasIndexStore(
+            gate=gate,
+            legacy=legacy_index,
+            sqlite=SQLiteNoticiasIndexStore(repo, base),
+        )
+        summary_store = GatedDocumentSummaryStore(
+            gate=gate,
+            legacy=legacy_summary,
+            sqlite=SQLiteDocumentSummaryStore(repo),
+        )
+        text_store = GatedDocumentTextStore(
+            gate=gate,
+            legacy=legacy_text,
+            sqlite=SQLiteDocumentTextStore(repo),
+        )
+    else:
+        index_store = legacy_index
+        summary_store = legacy_summary
+        text_store = legacy_text
+    catalogo = NoticiasCatalog(
+        cache_dir=base,
+        index_store=index_store,
+        summary_store=summary_store,
+        text_store=text_store,
+    )
     llm_factory: Callable[[], LLMPort] = lambda: create_llm_provider(
         load_llm_config()
     )
@@ -334,12 +430,12 @@ def montar_adaptadores_noticias(
         catalogo=catalogo,
         catalogo_use_case=ConsultarCatalogoNoticiasUseCase(catalogo),
         summary_service=DocumentSummaryService(
-            catalogo.summary_store,
+            summary_store,
             base,
             llm_factory=llm_factory,
             llm_available=llm_configurada,
         ),
-        text_store=catalogo.text_store,
+        text_store=text_store,
         baixar_vinculo=baixar_conteudo_vinculado,
         llm_factory=llm_factory,
         llm_available=llm_configurada,
@@ -351,6 +447,7 @@ def montar_adaptadores_mapa_mental(
     *,
     documentos: AdaptadoresDocumentos | None = None,
     noticias: AdaptadoresNoticias | None = None,
+    busca_textual: object | None = None,
 ) -> AdaptadoresMapaMental:
     """Monta o grafo de dependências da fatia de Mapa Mental."""
     base = Path(cache_dir) if cache_dir is not None else CacheManager().get_cache_dir()
@@ -363,6 +460,7 @@ def montar_adaptadores_mapa_mental(
         text_store=documentos.text_store,
         noticias_catalogo=noticias.catalogo,
         noticias_text_store=noticias.text_store,
+        busca_textual=busca_textual,
     )
     atualizar = AtualizarMapaMentalUseCase(
         store,
@@ -389,12 +487,13 @@ def montar_adaptadores_renda_fixa(
     acionistas: CvmAcionistasSource | None = None,
     catalogo: DocumentCatalog | None = None,
     titulos_repositorio: object | None = None,
+    inferencias_repositorio: object | None = None,
 ) -> AdaptadoresRendaFixa:
     """Monta o grafo de aquisição, consulta e inferência dos títulos."""
     gerenciador = cache or CacheManager(cache_dir=cache_dir)
     base = Path(cache_dir) if cache_dir is not None else gerenciador.get_cache_dir()
     repositorio = titulos_repositorio or RepositorioTitulosJson(base)
-    inferencias = RepositorioInferenciasJson(base)
+    inferencias = inferencias_repositorio or RepositorioInferenciasJson(base)
     consulta = ConsultarTitulosUseCase(repositorio)
     catalogo = catalogo or DocumentCatalog(cache_dir=base)
     fonte = CvmTitulosSource(
@@ -508,6 +607,9 @@ class Nucleo:
     fundamental_migration: FundamentalMigrationService
     direitos_obrigacoes_migration: DireitosObrigacoesMigrationService
     motores_analiticos_migration: MotoresAnaliticosMigrationService
+    documentos_repository: DocumentsRepository
+    documentos_noticias_migration: DocumentosNoticiasMigrationService
+    busca_textual: BuscaTextualSQLite
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -592,10 +694,21 @@ def montar_nucleo(
             ),
         )
     )
-    documentos = montar_adaptadores_documentos(base)
-    noticias = montar_adaptadores_noticias(base)
+    documentos_repository = DocumentsRepository(persistencia.manager)
+    documentos = montar_adaptadores_documentos(
+        base, repo=documentos_repository, gate=market_gate
+    )
+    noticias = montar_adaptadores_noticias(
+        base, repo=documentos_repository, gate=market_gate
+    )
+    busca_textual = BuscaTextualSQLite(
+        documentos_repository, gate=market_gate
+    )
     mapa_mental = montar_adaptadores_mapa_mental(
-        base, documentos=documentos, noticias=noticias
+        base,
+        documentos=documentos,
+        noticias=noticias,
+        busca_textual=busca_textual,
     )
     calendar = build_calendar_services(cache_dir=base)
     lookup = calendar.lookup
@@ -658,6 +771,11 @@ def montar_nucleo(
     )
     performance_cache = JsonPerformanceCache(cache_dir=base)
     performance_snapshot_store = JsonPerformanceSnapshotStore(cache_dir=base)
+    inferencias_gateadas = GatedInferenciasRepository(
+        gate=market_gate,
+        legacy=RepositorioInferenciasJson(base),
+        sqlite=SQLiteInferenciasRepository(documentos_repository),
+    )
     renda_fixa = montar_adaptadores_renda_fixa(
         base,
         cache=cache,
@@ -665,7 +783,15 @@ def montar_nucleo(
         acionistas=fundamental_acionistas_provider,
         catalogo=documentos.catalogo,
         titulos_repositorio=titulos_gateado,
+        inferencias_repositorio=inferencias_gateadas,
     )
+    aquisicoes = montar_aquisicoes_documentos_noticias(
+        base, cache, documentos_repository, market_gate
+    )
+    aquisicao_documentos = aquisicoes.aquisicao_documentos
+    aquisicao_noticias = aquisicoes.aquisicao_noticias
+    _dedup_docs = aquisicoes.deduplicar_documentos
+    _dedup_noticias = aquisicoes.deduplicar_noticias
     fundamental_provider = CompositeFundamentalProvider(
         [
             FundamentusFundamentalDataProvider(FundamentusProvider(cache=cache)),
@@ -689,12 +815,10 @@ def montar_nucleo(
         noticias=noticias,
         mapa_mental=mapa_mental,
         renda_fixa=renda_fixa,
-        aquisicao_documentos=AquisicaoDocumentos(cache=cache),
-        aquisicao_noticias=AquisicaoNoticias(cache=cache),
-        deduplicar_documentos=lambda ticker, token: executar_housekeeping_documentos(
-            base, ticker, token
-        ),
-        deduplicar_noticias=lambda token: executar_housekeeping_noticias(base, token),
+        aquisicao_documentos=aquisicao_documentos,
+        aquisicao_noticias=aquisicao_noticias,
+        deduplicar_documentos=_dedup_docs,
+        deduplicar_noticias=_dedup_noticias,
         repo=repo,
         calendar=calendar,
         guard=OperationGuard(),
@@ -742,7 +866,11 @@ def montar_nucleo(
         performance_use_case=AnalyzePerformanceUseCase(
             repo, dividends=fundamental_dividend_provider, business_day=lookup
         ),
-        guidance_store=JsonGuidanceStore(cache_dir=base),
+        guidance_store=GatedGuidanceStore(
+            gate=market_gate,
+            legacy=JsonGuidanceStore(cache_dir=base),
+            sqlite=SQLiteGuidanceStore(documentos_repository),
+        ),
         llm_factory=documentos.llm_factory,
         logger=PythonLogAdapter(logging.getLogger("flowscope")),
         persistence=persistencia,
@@ -781,6 +909,15 @@ def montar_nucleo(
             codec=analytics_codec,
             app_version=__version__,
         ),
+        documentos_repository=documentos_repository,
+        documentos_noticias_migration=DocumentosNoticiasMigrationService(
+            persistencia.manager,
+            persistencia.paths,
+            persistencia.backup,
+            repo=documentos_repository,
+            app_version=__version__,
+        ),
+        busca_textual=busca_textual,
     )
 
 

@@ -24,7 +24,7 @@ DBCONFIG_ESPERADO: dict[str, bool] = {
 #: Limites de execução adotados por conexão.
 LIMITES_PADRAO: dict[str, int] = {
     "SQL_LENGTH": 1 * 1024 * 1024,
-    "LENGTH": 10 * 1024 * 1024,
+    "LENGTH": 64 * 1024 * 1024,
     "COLUMN": 200,
     "EXPR_DEPTH": 100,
     "COMPOUND_SELECT": 50,
@@ -90,12 +90,25 @@ def _apply_dbconfig(
     return registro
 
 
+_PRAGMAS_ESCRITA: dict[tuple[str, bool], str] = {
+    ("trusted_schema", True): "PRAGMA trusted_schema = 1",
+    ("trusted_schema", False): "PRAGMA trusted_schema = 0",
+    ("foreign_keys", True): "PRAGMA foreign_keys = 1",
+    ("foreign_keys", False): "PRAGMA foreign_keys = 0",
+}
+
+_PRAGMAS_LEITURA: dict[str, str] = {
+    "trusted_schema": "PRAGMA trusted_schema",
+    "foreign_keys": "PRAGMA foreign_keys",
+}
+
+
 def _apply_pragma(
     connection: sqlite3.Connection, pragma: str, desired: int
 ) -> object:
-    """Aplica um PRAGMA booleano e devolve o valor efetivo lido."""
-    connection.execute(f"PRAGMA {pragma} = {desired}")
-    linha = connection.execute(f"PRAGMA {pragma}").fetchone()
+    """Aplica um PRAGMA booleano allowlisted e devolve o valor efetivo lido."""
+    connection.execute(_PRAGMAS_ESCRITA[(pragma, bool(desired))])
+    linha = connection.execute(_PRAGMAS_LEITURA[pragma]).fetchone()
     return linha[0] if linha is not None else None
 
 

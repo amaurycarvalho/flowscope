@@ -16,6 +16,7 @@ from flowscope.infrastructure.persistence.errors import (
     PersistenceMigrationError,
 )
 from flowscope.infrastructure.persistence.schema_meta import TABELA_MIGRATIONS
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 _LOGGER = logging.getLogger("flowscope")
 
@@ -103,7 +104,7 @@ class MigrationRunner:
         """Cria a tabela de controle de migrações, se ainda não existir."""
         try:
             with self._manager.write_transaction() as connection:
-                connection.execute(_DDL_CONTROLE)
+                execute_sql(connection, _DDL_CONTROLE)
         except PersistenceError as exc:
             raise PersistenceMigrationError(
                 f"Falha ao criar controle de migrações: {exc}"

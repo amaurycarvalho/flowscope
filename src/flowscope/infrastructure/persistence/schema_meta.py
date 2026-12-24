@@ -25,7 +25,7 @@ def read_schema_version(connection: sqlite3.Connection) -> int:
     if not table_exists(connection, TABELA_MIGRATIONS):
         return 0
     linha = connection.execute(
-        f"SELECT COALESCE(MAX(version), 0) FROM {TABELA_MIGRATIONS}"
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
     ).fetchone()
     return int(linha[0]) if linha is not None else 0
 

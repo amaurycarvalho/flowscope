@@ -44,6 +44,7 @@ from flowscope.infrastructure.persistence.fundamental_identity import (
     resolver_instrumento_existente,
     resolver_ou_criar_instrumento,
 )
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 _COLUNAS_OBSERVACAO: tuple[str, ...] = (
     "data_referencia",
@@ -236,7 +237,7 @@ class FundamentalHistoryRepository:
             *[colunas[coluna] for coluna in _COLUNAS_OBSERVACAO],
             payload_json_de_registro(registro),
         ]
-        connection.execute(_SQL_UPSERT, parametros)
+        execute_sql(connection, _SQL_UPSERT, parametros)
         return "updated" if existente is not None else "inserted"
 
     def resolver_instrumento(

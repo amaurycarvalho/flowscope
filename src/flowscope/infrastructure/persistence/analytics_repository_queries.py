@@ -21,6 +21,7 @@ from flowscope.infrastructure.persistence.analytics_repository_rows import (
 from flowscope.infrastructure.persistence.fundamental_identity import (
     resolver_instrumento_existente,
 )
+from flowscope.infrastructure.persistence.sql import fetch_all
 
 
 class AnalyticsQueryMixin:
@@ -86,7 +87,7 @@ class AnalyticsQueryMixin:
             parametros.append(perfil)
         consulta += " ORDER BY id ASC"
         with self._manager.connection() as conn:  # type: ignore[attr-defined]
-            linhas = conn.execute(consulta, parametros).fetchall()
+            linhas = fetch_all(conn, consulta, parametros)
         return [
             registro
             for linha in linhas
@@ -150,7 +151,7 @@ class AnalyticsQueryMixin:
             consulta += " WHERE " + " AND ".join(clausulas)
         consulta += " ORDER BY ticker_observado"
         with self._manager.connection() as conn:  # type: ignore[attr-defined]
-            linhas = conn.execute(consulta, parametros).fetchall()
+            linhas = fetch_all(conn, consulta, parametros)
         return [str(linha[0]) for linha in linhas]
 
     def listar_registros(
@@ -160,9 +161,7 @@ class AnalyticsQueryMixin:
     ) -> list[RegistroResultado]:
         """Lista registros válidos para consultas de consumidores/testes."""
         with self._manager.connection() as conn:  # type: ignore[attr-defined]
-            linhas = conn.execute(
-                f"{SELECT_RESULTADO} ORDER BY id ASC"
-            ).fetchall()
+            linhas = fetch_all(conn, f"{SELECT_RESULTADO} ORDER BY id ASC")
         registros = [
             registro
             for linha in linhas

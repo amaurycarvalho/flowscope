@@ -38,7 +38,7 @@ def extrair(resultados: list[dict]) -> list[str]:
                 caminhos.append(caminho)
         elif op == "listar":
             caminhos.extend(_caminhos_dos_itens(dados))
-        elif op in ("buscar", "buscar_semantico") and isinstance(dados, dict):
+        elif op in ("buscar", "buscar_semantico", "buscar_textual") and isinstance(dados, dict):
             caminhos.extend(_caminhos_dos_itens(dados.get("resultados")))
     return list(dict.fromkeys(caminhos))
 

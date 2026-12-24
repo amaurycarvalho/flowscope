@@ -84,6 +84,14 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `analytics_gate.py` | Adaptadores SQLite e gate de fonte ativa dos ratings completos/simplificados |
 | `analytics_migration.py` | Gateway explícito de importação, validação, cutover e rollback analíticos |
 | `import_report.py` | Relatório do framework com contagens de identidade I1 |
+| `documents_decimals.py` | Matriz decimal de guidance e confiança das inferências e codec central |
+| `documents_codecs.py` | Codecs de guidance (v1/v2) e inferências por documento |
+| `documents_repository.py` | Repositório SQLite de documentos/notícias, textos, resumos, hashes, URLs, índice, guidance, inferências, vínculos e busca FTS |
+| `documents_gate.py` | Adaptadores SQLite e stores gateados pela fonte ativa do domínio `documentos_noticias` |
+| `documents_busca.py` | Adaptador FTS5 da porta lexical, escopos de caminho e resolução de hits na árvore |
+| `documents_importers.py` | Importadores legados pelo framework (lotes, checkpoint, idempotência e fonte intacta) |
+| `documents_equivalence.py` | Equivalência do domínio, incluindo candidatos de notícias por ticker |
+| `documents_migration.py` | Gateway explícito de importação, validação, rebuild FTS, cutover e rollback |
 
 A inicialização acontece em `presentation/composicao.py` (`montar_nucleo`),
 ponto de composição compartilhado por GUI, CLI e MCP. Quando um `CacheManager`
@@ -204,7 +212,7 @@ internamente e expostos no diagnóstico):
 | Limite | Valor adotado |
 | --- | --- |
 | `SQL_LENGTH` | 1 MiB |
-| `LENGTH` | 10 MiB |
+| `LENGTH` | 64 MiB |
 | `COLUMN` | 200 |
 | `EXPR_DEPTH` | 100 |
 | `COMPOUND_SELECT` | 50 |
@@ -215,7 +223,12 @@ internamente e expostos no diagnóstico):
 
 Os limites comportam migrações, transações, backup e os maiores textos legados
 conhecidos; `LENGTH`/`SQL_LENGTH` deverão ser revistos se o inventário de uma
-etapa futura identificar documento legítimo maior, nunca truncando dados.
+etapa futura identificar documento legítimo maior, nunca truncando dados. A
+medição da Etapa 5 encontrou um maior texto de 29.507.272 bytes
+(`NOTICIAS-2026-02`, 29.334.880 caracteres) e volume total de 159.719.701 bytes
+em `document-texts` (245.4 MB somando shards de notícias e documentos), por isso
+`LENGTH` foi elevado para 64 MiB, sem truncamento; `SQL_LENGTH` permanece
+em 1 MiB por se referir ao texto do comando SQL, não ao parâmetro vinculado.
 
 ### Capacidades compiladas observadas e limitações
 
@@ -226,8 +239,8 @@ por conexão; STAT4 não está presente no build observado. Extensões estaticam
 compiladas **não são removidas sem recompilação**; a mitigação é não expor SQL
 arbitrário, manter tokenizer FTS3/DQS desligados e não usar módulos sem
 necessidade funcional documentada. O diagnóstico reporta presença/ausência
-dessas capacidades. FTS5 permanece reservado à Etapa 5 (documentos/notícias),
-onde será usado com `MATCH ?` e sanitização de sintaxe.
+dessas capacidades. FTS5 é usado na Etapa 5 (documentos/notícias) com `MATCH ?`
+parametrizado e sanitização de sintaxe.
 
 ### SQL parametrizado e allowlist
 
@@ -278,8 +291,9 @@ principal nunca abre arquivo externo.
   confundida com migração de schema.
 
 A fundação define duas migrações de infraestrutura, a Etapa 2 adiciona quatro
-migrações de mercado, a Etapa 3 adiciona duas migrações de domínio e a Etapa 4
-adiciona duas migrações analíticas com triggers de imutabilidade/append-only:
+migrações de mercado, a Etapa 3 adiciona duas migrações de domínio, a Etapa 4
+adiciona duas migrações analíticas com triggers de imutabilidade/append-only e a
+Etapa 5 adiciona duas migrações para documentos/notícias e FTS5:
 
 1. `0001_import_control` — `import_runs` e `import_items`;
 2. `0002_cutover_state` — `cutover_state`;
@@ -306,6 +320,15 @@ adiciona duas migrações analíticas com triggers de imutabilidade/append-only:
     `preco_referencia` escalado, `payload_json`, `executado_em`, `created_at`,
     `snapshot_hash` com FK opcional, índices de consulta e triggers append-only
     que impedem `UPDATE`/`DELETE`).
+11. `0011_documentos_noticias` — `documento`, `documento_conteudo`,
+    `documento_texto`, `documento_resumo`, `documento_hash_registro`,
+    `documento_url_registro`, `noticias_indice_marcador`,
+    `guidance_avaliacao`, `direitos_obrigacoes_inferencia`,
+    `direitos_obrigacoes_inferencia_cabecalho`, `documento_vinculo` e índices de
+    consulta, com FKs e unicidades por identidade/escopo;
+12. `0012_documentos_noticias_fts` — projeção `documento_busca` e tabela virtual
+    FTS5 `documento_busca_fts` (`content='documento_busca'`,
+    `content_rowid='documento_id'`, tokenizer `unicode61 remove_diacritics 2`).
 
 ## 6. Backup, restauração e integridade
 
@@ -761,6 +784,88 @@ em modo somente leitura e com checkpoint no último arquivo confirmado:
   executa importar → validar → backup obrigatório → cutover, imprime relatório
   JSON estruturado e retorna erro sem ativar SQLite em falha. Reexecução após o
   cutover informa `reexecucao=true` sem duplicar resultados.
+
+### Documentos e notícias: importação, equivalência, FTS5 e cutover (Etapa 5)
+
+- **Domínio e identidade:** `documento` tem identidade lógica
+  `(escopo, chave_estavel)`, onde o escopo é `documentos:<TICKER>` ou
+  `noticias` e a chave é o caminho relativo confinado à raiz lógica.
+  `documento_conteudo` versiona hashes SHA-256 observados no slot; substituir o
+  arquivo no mesmo caminho registra nova versão sem invalidar `documento_texto`
+  ou `documento_resumo`. Caminhos absolutos, com `..` ou fora da raiz são
+  rejeitados sem acessar arquivos. Metadados de notícia (seção, título, data,
+  categoria, URL) e do documento (ticker, fonte, categoria, ano, mês, tipo)
+  ficam no slot lógico; `instrumento_id` é resolvido por identidade existente,
+  sem inventar ativo.
+- **Registros derivados:** `guidance_avaliacao` guarda método, data do
+  relatório, caminho do PDF, resultado ou ausência, proveniência e
+  `documento_id` reconciliado por hash/caminho quando existir;
+  `direitos_obrigacoes_inferencia` guarda itens por documento de origem com
+  `parser_version`, proveniência, trecho, confiança, data e identidade
+  canônica, e um cabeçalho por ticker distingue ausência de carteira vazia.
+  `documento_vinculo` liga documentos a eventos/ativos/evidências de proventos
+  reconciliadas por caminho relativo. `documento_hash_registro` e
+  `documento_url_registro` são independentes por escopo; duplicatas por hash
+  preservam o primeiro canônico e a poda remove derivados e URLs do caminho.
+- **Matriz decimal da Etapa 5:** a medição do legado real encontrou maior texto
+  de 29.507.272 bytes (29.334.880 caracteres) e 159.719.701 bytes em 4.768
+  registros de `document-texts`; `LENGTH` foi elevado a 64 MiB sem truncamento.
+  Os valores de guidance (`valor_min`/`valor_max`) somam 416 leituras, entre
+  `0.004` e `1.75`, com até 4 casas observadas, e usam texto decimal canônico
+  exato (sem arredondamento e rejeitando `float`). A confiança das inferências
+  (`0..1`) é escore aproximado da LLM e usa `REAL` com justificativa explícita;
+  não é valor financeiro. Todos os campos decimais propostos estão
+  classificados em `documents_decimals.py` e verificados por
+  `verificar_campos_obrigatorios`.
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max observados | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `guidance_avaliacao.valor_min` | guidance/RG | BRL/cota | `text_canonical` | — | variável (até 4 casas observadas) | 0.004 / 1.75 | comparação, apresentação | não | não | `none` |
+| `guidance_avaliacao.valor_max` | guidance/RG | BRL/cota | `text_canonical` | — | variável (até 4 casas observadas) | 0.004 / 1.75 | comparação, apresentação | não | não | `none` |
+| `direitos_obrigacoes_inferencia.confianca` | LLM/inferência | fração (0..1) | `real` (aproximado justificado) | — | aproximada | 0 / 1 | apresentação | não | não | `none` |
+
+- **FTS5 lexical:** `documento_busca` é a projeção derivada dos campos
+  pesquisáveis (`titulo`, `resumo`, `texto`) e `documento_busca_fts` é uma
+  tabela virtual FTS5 de conteúdo externo (`content='documento_busca'`,
+  `content_rowid='documento_id'`) com tokenizer
+  `unicode61 remove_diacritics 2`. Escritas de metadados, resumo ou texto
+  sincronizam projeção e FTS na mesma transação; remoções atualizam o índice;
+  `reconstruir_fts()` apaga e reconstrói a projeção e o índice a partir do
+  conteúdo persistido. A consulta trata a entrada como dado: os termos são
+  extraídos e citados/escapados, operadores FTS (`OR`, `NEAR`, `*`, aspas) são
+  termos comuns e `MATCH ?` é sempre parametrizado. O ranking usa `bm25` com
+  pesos `titulo` > `resumo` > `texto` e desempate determinístico por caminho e
+  campo; o trecho não marcado é limitado a 200 caracteres; a página é limitada
+  a 20 resultados com cursor estável e sinalização de truncamento. Consulta
+  vazia, sem termo válido ou acima de 500 caracteres resulta em
+  `consulta_invalida`. A busca lexical é separada de `buscar` (substring/regex,
+  teto 50) e `buscar_semantico` (vetorial opcional), exposta por
+  `buscar_textual`, `nav_buscar_textual`, `nav buscar-textual` e pelo chat; sem
+  fonte `sqlite` ativa ou em falha devolve `indice_indisponivel` com dica de
+  `buscar`/`obter`. O mapa mental usa o índice apenas como pré-filtro de
+  notícias por ticker, com validação exata de menção, ordem/tetos do catálogo e
+  fallback legado; `IndiceLexical` de evidências continua em memória sobre as
+  fontes coletadas.
+- **Importação e equivalência:** o framework existente importa
+  `document-summaries`, `document-texts` (shards e `NOTICIAS.json`),
+  `noticias/index.json` (itens e marcadores), `document-hashes`,
+  `url-downloads`, `guidance` (v1/v2) e
+  `direitos-obrigacoes/inferencias`, em lotes transacionais com chave
+  natural/hash, checkpoint, retomada e idempotência; arquivos legados ficam
+  intactos e entradas corrompidas/órfãs são contabilizadas. A validação compara
+  contagens/chaves/metadados, resumos, textos, hashes, URLs, guidance,
+  inferências (ausência versus vazio) e candidatos de notícias por ticker via
+  FTS × varredura legada; divergência bloqueia o cutover. A operação
+  `flowscope persistencia migrar-documentos-noticias` executa importar →
+  reconstruir/validar FTS → validar → backup obrigatório verificado → cutover,
+  com relatório JSON, reexecução idempotente e rollback explícito para
+  `legacy`; nada é migrado no arranque.
+- **Gate e consumidores:** stores de texto/resumo/índice/hash/URL, catálogos,
+  aquisição, housekeeping, ledger de guidance, inferências e painéis usam
+  adaptadores gateados por `cutover_state` do domínio `documentos_noticias`:
+  antes do cutover mantêm o comportamento legado e depois leem/gravam somente
+  SQLite, sem dual-write. O filtro substring/regex das árvores permanece
+  inalterado e apenas passa a ler textos/resumos do repositório persistido.
 
 ## 9. Inventário legado classificado por etapa
 

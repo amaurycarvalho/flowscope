@@ -64,6 +64,7 @@ class ColetorFontesMapa:
         text_store: DocumentTextStore | None = None,
         noticias_catalogo: NoticiasCatalogo | None = None,
         noticias_text_store: DocumentTextStore | None = None,
+        busca_textual: object | None = None,
         max_fontes: int = MAX_FONTES_PADRAO,
         max_candidatas_noticia: int = MAX_CANDIDATAS_NOTICIA_PADRAO,
         max_caracteres: int = MAX_CARACTERES_FONTE_PADRAO,
@@ -77,6 +78,7 @@ class ColetorFontesMapa:
         self._noticias = ColetorNoticiasMapa(
             noticias_catalogo=noticias_catalogo,
             noticias_text_store=noticias_text_store,
+            busca_textual=busca_textual,
             max_candidatas_noticia=max_candidatas_noticia,
             max_caracteres=max_caracteres,
         )

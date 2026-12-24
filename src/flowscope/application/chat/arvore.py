@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import PurePosixPath
 
+from flowscope.application.chat.arvore_textual import (
+    buscar_textual_arvore as _buscar_textual_arvore,
+)
 from flowscope.application.chat.seguranca_regex import TimeoutRegex
 
 #: Motivo devolvido quando não há backend de busca semântica disponível.
@@ -146,12 +149,14 @@ class ArvoreConhecimento:
         assinatura: str = "",
         backend_semantico: object | None = None,
         max_resultados: int = MAX_RESULTADOS,
+        backend_lexical: object | None = None,
     ) -> None:
-        """Indexa a árvore e guarda a assinatura e o backend semântico."""
+        """Indexa a árvore e guarda a assinatura e os backends opcionais."""
         self._raiz = raiz
         self._assinatura = assinatura
         self._backend = backend_semantico
         self._max_resultados = max_resultados
+        self._backend_lexical = backend_lexical
         self._indice: dict[str, No] = {}
         self._indexar(raiz)
 
@@ -365,6 +370,18 @@ class ArvoreConhecimento:
                 )
         return saida
 
+    def buscar_textual(
+        self: ArvoreConhecimento,
+        caminho: str,
+        consulta: str,
+        limite: int | None = None,
+        deslocamento: int = 0,
+    ) -> dict:
+        """Delega a busca lexical ao backend FTS injetado, se disponível."""
+        return _buscar_textual_arvore(
+            self, caminho, consulta, limite=limite, deslocamento=deslocamento
+        )
+
     def buscar_semantico(
         self: ArvoreConhecimento,
         caminho: str,
@@ -443,6 +460,16 @@ class ArvoreConhecimento:
                 str(exc),
                 "regex lenta; use um padrão mais simples ou listar()",
             ) from exc
+
+
+def _escopo_textual_suportado(caminho: str) -> bool:
+    """Indica se o caminho é um dos escopos aceitos da busca textual."""
+    if caminho == "/":
+        return True
+    partes = [parte for parte in caminho.strip("/").split("/") if parte]
+    if not partes or len(partes) > 2:
+        return False
+    return partes[0] in ("documentos", "noticias")
 
 
 def ramo_flowscope(

@@ -101,6 +101,10 @@ def _adicionar_subcomandos_nav(subcomandos: argparse._SubParsersAction) -> None:
     semantico.add_argument("--consulta", type=str, required=True, help="Texto da consulta")
     semantico.add_argument("--max", type=int, metavar="N", help="Máximo de resultados")
     semantico.add_argument("--cursor", type=str, metavar="TOKEN", help="Continuar a paginação")
+    textual = _subparser_nav(operacoes, "buscar-textual")
+    textual.add_argument("--consulta", type=str, required=True, help="Texto da consulta")
+    textual.add_argument("--max", type=int, metavar="N", help="Máximo de resultados")
+    textual.add_argument("--cursor", type=str, metavar="TOKEN", help="Continuar a paginação")
     data_referencia = operacoes.add_parser(
         "data-referencia", help="Ler a data de referência resolvida"
     )
@@ -178,6 +182,8 @@ def _operacao_nav(operacao: str | None) -> str:
     """Traduz o nome do subcomando para a operação canônica do núcleo."""
     if operacao == "buscar-semantico":
         return "buscar_semantico"
+    if operacao == "buscar-textual":
+        return "buscar_textual"
     if operacao == "data-referencia":
         return "data_referencia"
     return operacao or ""
@@ -293,7 +299,9 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         *_titulos_paths(renda_fixa, watchlist),
         *mapa_mental.paths(),
     ]
-    arvore = MontarArvore(fontes).montar(caminhos=caminhos, watchlist=watchlist)
+    arvore = MontarArvore(
+        fontes, backend_lexical=getattr(nucleo, "busca_textual", None)
+    ).montar(caminhos=caminhos, watchlist=watchlist)
     return NavegacaoCore(arvore)
 
 

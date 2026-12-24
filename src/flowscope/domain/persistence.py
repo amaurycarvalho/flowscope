@@ -20,12 +20,20 @@ DOMINIO_MOTORES_ANALITICOS = "motores_analiticos"
 #: Fonte de alias de identidade criada pelos importadores de resultados.
 FONTE_ALIAS_MOTORES_ANALITICOS = "MOTORES_ANALITICOS"
 
+#: Domínio de cutover de documentos, notícias, textos, resumos e avaliações.
+DOMINIO_DOCUMENTOS_NOTICIAS = "documentos_noticias"
+
+#: Fonte de alias de identidade criada pelos importadores de documentos/notícias.
+FONTE_ALIAS_DOCUMENTOS_NOTICIAS = "DOCUMENTOS_NOTICIAS"
+
 
 __all__ = [
     "DOMINIO_DIREITOS_OBRIGACOES",
+    "DOMINIO_DOCUMENTOS_NOTICIAS",
     "DOMINIO_FUNDAMENTOS",
     "DOMINIO_MOTORES_ANALITICOS",
     "FONTE_ALIAS_DIREITOS_OBRIGACOES",
+    "FONTE_ALIAS_DOCUMENTOS_NOTICIAS",
     "FONTE_ALIAS_FUNDAMENTOS",
     "FONTE_ALIAS_MOTORES_ANALITICOS",
 ]

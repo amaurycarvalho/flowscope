@@ -65,23 +65,46 @@ class PodadorDerivados(Protocol):
         ...
 
 
-def podar_documento(cache_root: Path, ticker: str, relativo: str) -> None:
+def podar_documento(
+    cache_root: Path,
+    ticker: str,
+    relativo: str,
+    *,
+    summary_store: object | None = None,
+    text_store: object | None = None,
+    url_store: object | None = None,
+) -> None:
     """Remove um documento, os seus derivados e a URL do registro do ticker."""
     root = Path(cache_root)
     (root / relativo).unlink(missing_ok=True)
-    JsonDocumentSummaryStore(root).remover(ticker, relativo)
-    JsonDocumentTextStore(root).remover(ticker, relativo)
-    url_store_documentos(root, ticker).remover_relativo(relativo)
+    resumos = summary_store or JsonDocumentSummaryStore(root)
+    textos = text_store or JsonDocumentTextStore(root)
+    urls = url_store or url_store_documentos(root, ticker)
+    resumos.remover(ticker, relativo)  # type: ignore[attr-defined]
+    textos.remover(ticker, relativo)  # type: ignore[attr-defined]
+    urls.remover_relativo(relativo)  # type: ignore[attr-defined]
 
 
-def podar_noticia(cache_root: Path, relativo: str) -> None:
+def podar_noticia(
+    cache_root: Path,
+    relativo: str,
+    *,
+    index_store: object | None = None,
+    summary_store: object | None = None,
+    text_store: object | None = None,
+    url_store: object | None = None,
+) -> None:
     """Remove uma notícia, os seus derivados, o índice e a URL do registro."""
     root = Path(cache_root)
     (root / relativo).unlink(missing_ok=True)
-    NoticiasIndexStore(root).remover(relativo)
-    NoticiasSummaryStore(root).remover(ESCOPO_NOTICIAS, relativo)
-    NoticiasTextStore(root).remover(ESCOPO_NOTICIAS, relativo)
-    url_store_noticias(root).remover_relativo(relativo)
+    indice = index_store or NoticiasIndexStore(root)
+    resumos = summary_store or NoticiasSummaryStore(root)
+    textos = text_store or NoticiasTextStore(root)
+    urls = url_store or url_store_noticias(root)
+    indice.remover(relativo)  # type: ignore[attr-defined]
+    resumos.remover(ESCOPO_NOTICIAS, relativo)  # type: ignore[attr-defined]
+    textos.remover(ESCOPO_NOTICIAS, relativo)  # type: ignore[attr-defined]
+    urls.remover_relativo(relativo)  # type: ignore[attr-defined]
 
 
 def candidatos_documentos(cache_root: Path, ticker: str) -> list[CandidatoHash]:
@@ -204,12 +227,28 @@ def executar_housekeeping_documentos(
     cache_root: Path,
     ticker: str,
     cancel_token: CancellationToken | None = None,
+    *,
+    hash_store: object | None = None,
+    summary_store: object | None = None,
+    text_store: object | None = None,
+    url_store: object | None = None,
 ) -> None:
     """Executa o housekeeping dos documentos de um ticker."""
     root = Path(cache_root)
-    registry = JsonHashStore(caminho_hashes_documentos(root, ticker))
+    registry = hash_store or JsonHashStore(
+        caminho_hashes_documentos(root, ticker)
+    )
     housekeeping = HousekeepingDeduplicacao(
-        root, registry, lambda relativo: podar_documento(root, ticker, relativo)
+        root,
+        registry,  # type: ignore[arg-type]
+        lambda relativo: podar_documento(
+            root,
+            ticker,
+            relativo,
+            summary_store=summary_store,
+            text_store=text_store,
+            url_store=url_store,
+        ),
     )
     housekeeping.executar(candidatos_documentos(root, ticker), cancel_token)
 
@@ -217,12 +256,27 @@ def executar_housekeeping_documentos(
 def executar_housekeeping_noticias(
     cache_root: Path,
     cancel_token: CancellationToken | None = None,
+    *,
+    hash_store: object | None = None,
+    index_store: object | None = None,
+    summary_store: object | None = None,
+    text_store: object | None = None,
+    url_store: object | None = None,
 ) -> None:
     """Executa o housekeeping global das notícias."""
     root = Path(cache_root)
-    registry = JsonHashStore(caminho_hashes_noticias(root))
+    registry = hash_store or JsonHashStore(caminho_hashes_noticias(root))
     housekeeping = HousekeepingDeduplicacao(
-        root, registry, lambda relativo: podar_noticia(root, relativo)
+        root,
+        registry,  # type: ignore[arg-type]
+        lambda relativo: podar_noticia(
+            root,
+            relativo,
+            index_store=index_store,
+            summary_store=summary_store,
+            text_store=text_store,
+            url_store=url_store,
+        ),
     )
     housekeeping.executar(candidatos_noticias(root), cancel_token)
 

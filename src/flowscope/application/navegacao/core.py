@@ -42,6 +42,12 @@ TAMANHO_PAGINA_LISTAR = 100
 #: Limite canônico de resultados da busca semântica.
 LIMITE_SEMANTICO = 20
 
+#: Limite canônico de resultados da busca textual lexical.
+LIMITE_TEXTO = 20
+
+#: Tamanho máximo da consulta textual lexical.
+LIMITE_CONSULTA_TEXTO = 500
+
 #: Limite padrão e teto de caracteres por página de conteúdo pesado de ``obter``.
 LIMITE_PAGINA_PADRAO = 12000
 
@@ -60,6 +66,7 @@ OPERACOES = frozenset(
         "existe",
         "buscar",
         "buscar_semantico",
+        "buscar_textual",
         "data_referencia",
         "manifesto",
     }
@@ -73,12 +80,15 @@ CAMPOS_OBRIGATORIOS = {
     "existe": ("caminho",),
     "buscar": ("caminho", "regex"),
     "buscar_semantico": ("caminho", "consulta"),
+    "buscar_textual": ("caminho", "consulta"),
     "data_referencia": (),
     "manifesto": (),
 }
 
 #: Operações de listagem que aceitam o campo opcional ``cursor``.
-OPERACOES_COM_CURSOR = frozenset({"listar", "buscar", "buscar_semantico"})
+OPERACOES_COM_CURSOR = frozenset(
+    {"listar", "buscar", "buscar_semantico", "buscar_textual"}
+)
 
 
 @dataclass(frozen=True)
@@ -131,7 +141,12 @@ class NavegacaoCore:
                 "use uma das operações: " + ", ".join(sorted(OPERACOES)),
             )
         for campo in CAMPOS_OBRIGATORIOS[op]:
-            if not campos.get(campo):
+            valor = campos.get(campo)
+            if not valor and not (
+                op == "buscar_textual"
+                and campo == "consulta"
+                and valor is not None
+            ):
                 raise ErroNavegacao(
                     "campo_ausente",
                     f"{op}:{campo}",
@@ -154,6 +169,8 @@ class NavegacaoCore:
                 raise ErroNavegacao(
                     "tipo_invalido", campo, f"o campo '{campo}' deve ser texto"
                 )
+        if op == "buscar_textual":
+            self._validar_consulta_textual(campos)
         self._validar_em(campos)
         self._validar_max(campos)
         self._validar_paginacao(op, campos)
@@ -193,7 +210,8 @@ class NavegacaoCore:
             raise ErroNavegacao(
                 "tipo_invalido",
                 "cursor",
-                "o campo 'cursor' só é aceito em listar, buscar e buscar_semantico",
+                "o campo 'cursor' só é aceito em listar, buscar, "
+                "buscar_semantico e buscar_textual",
             )
         if not isinstance(cursor, str):
             raise ErroNavegacao(
@@ -227,6 +245,23 @@ class NavegacaoCore:
                 "tipo_invalido",
                 "em",
                 "o campo 'em' deve ser uma lista de nomes de campos",
+            )
+
+    @staticmethod
+    def _validar_consulta_textual(campos: dict) -> None:
+        """Valida a consulta textual antes de consultar o índice."""
+        consulta = campos.get("consulta")
+        if not isinstance(consulta, str) or not consulta.strip():
+            raise ErroNavegacao(
+                "consulta_invalida",
+                "consulta vazia",
+                "informe ao menos um termo para a busca textual",
+            )
+        if len(consulta.strip()) > LIMITE_CONSULTA_TEXTO:
+            raise ErroNavegacao(
+                "consulta_invalida",
+                f"consulta excede {LIMITE_CONSULTA_TEXTO} caracteres",
+                "reduza a consulta a no máximo 500 caracteres",
             )
 
     @staticmethod
@@ -328,6 +363,13 @@ class NavegacaoCore:
                 maximo=campos.get("max"),
                 cursor=campos.get("cursor"),
             )
+        if op == "buscar_textual":
+            return self.buscar_textual(
+                campos["caminho"],
+                campos["consulta"],
+                maximo=campos.get("max"),
+                cursor=campos.get("cursor"),
+            )
         if op == "data_referencia":
             return self.data_referencia()
         return self.manifesto()
@@ -408,6 +450,42 @@ class NavegacaoCore:
             len(resultados),
         )
         return dados
+
+    def buscar_textual(
+        self: NavegacaoCore,
+        caminho: str,
+        consulta: str,
+        maximo: int | None = None,
+        cursor: str | None = None,
+    ) -> dict:
+        """Busca textual lexical, com relevância determinística e paginação."""
+        normalizado = normalizar_caminho(caminho)
+        inicio = (
+            decodificar(cursor, "buscar_textual", normalizado)
+            if cursor
+            else 0
+        )
+        limite = min(maximo or LIMITE_TEXTO, LIMITE_TEXTO)
+        dados = self._arvore.buscar_textual(
+            normalizado,
+            consulta,
+            limite=limite,
+            deslocamento=inicio,
+        )
+        resultados = list(dados.get("resultados", []))
+        total = int(dados.get("total", inicio + len(resultados)))
+        saida = {
+            "resultados": resultados,
+            "truncado": inicio + len(resultados) < total,
+        }
+        _anexar_cursor(
+            saida,
+            "buscar_textual",
+            normalizado,
+            inicio + len(resultados),
+            total,
+        )
+        return saida
 
     def manifesto(self: NavegacaoCore) -> str:
         """Devolve o manifesto de navegação determinístico da árvore."""

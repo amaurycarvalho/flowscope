@@ -22,6 +22,7 @@ from flowscope.infrastructure.persistence.security import (
     SecurityConfigResult,
     apply_security_config,
 )
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 #: Timeout padrão de bloqueio do SQLite, em milissegundos.
 BUSY_TIMEOUT_PADRAO_MS = 5000
@@ -117,7 +118,7 @@ class DatabaseManager:
             sqlite_module=self._sqlite_module,
             limits=self._limits,
         )
-        connection.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
+        execute_sql(connection, f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
         self._ensure_wal_mode(connection)
         connection.execute("PRAGMA synchronous = NORMAL")
         return result
@@ -178,7 +179,7 @@ class DatabaseManager:
                 sqlite_module=self._sqlite_module,
                 limits=self._limits,
             )
-            connection.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
+            execute_sql(connection, f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
         except sqlite3.Error as exc:
             raise _translate_sqlite_error(exc) from exc
         try:

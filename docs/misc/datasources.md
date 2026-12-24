@@ -1353,13 +1353,13 @@ Além dos caches por data, a aplicação mantém:
 | `<cache>/documentos-relevantes/...` | PDFs de documentos relevantes |
 | `<cache>/noticias/...` | HTML e índice de notícias |
 | `<cache>/bdr/...` | PDFs de avisos de BDR |
-| `<cache>/document-summaries/...` | Resumos de documentos/notícias |
-| `<cache>/document-texts/...` | Textos extraídos de documentos/notícias |
-| `<cache>/guidance/...` | Guidance de distribuição por FII |
+| `<cache>/document-summaries/...` | Resumos de documentos/notícias (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
+| `<cache>/document-texts/...` | Textos extraídos de documentos/notícias (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
+| `<cache>/guidance/...` | Guidance de distribuição por FII (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
 | `<cache>/cvm/<DATASET>/<ANO>/` | ZIPs/CSVs brutos, hash e metadados da CVM (inclui `registro_fundo_classe` e `cad_cia_estrang`) |
 | `<cache>/fundamentos/<TICKER>.json` | Observações fundamentalistas legadas (origem somente leitura; após o cutover a fonte é o SQLite) |
 | `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência (origem somente leitura; após o cutover a fonte é o snapshot SQLite) |
-| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt |
+| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt (legado somente leitura após o cutover) |
 | `<cache>/calendar/holidays/<ANO>.json` | Feriados anuais normalizados, TTL e metadados de origem |
 | `<cache>/calendar/locks/calendar.lock` | Lock dedicado da gravação do calendário |
 
@@ -1379,8 +1379,11 @@ matriz decimal, o framework de importação legada (incluindo fundamentos e
 direitos/obrigações), os gates por domínio e o inventário classificado de todos
 os stores estão documentados em [Persistência local em SQLite](persistence.md).
 Na Etapa 3, `fundamentos/<TICKER>.json` e `direitos-obrigacoes/<TICKER>.json`
-são os DSP migrados; `informe-mensal`, catálogo/HTML, brutos/metadados CVM,
-inferências, ratings, guidance, qualitative e mind-maps permanecem fora dela.
+são os DSP migrados; na Etapa 5, resumos, textos, índice de notícias, hashes,
+URLs, `guidance` e inferências de direitos/obrigações passam ao banco central
+sob o domínio `documentos_noticias`, com FTS5 e gate de fonte ativa. PDFs e HTML
+originais, `informe-mensal`, brutos/metadados CVM, ratings, qualitative e
+mind-maps permanecem no cache/filesystem.
 
 O catálogo de notícias e a árvore de conhecimento do Chat AI/MCP leem apenas
 esse cache local; a atualização de novos itens acontece por ação explícita de

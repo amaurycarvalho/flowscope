@@ -14,6 +14,7 @@ class DecimalStrategy(str, Enum):
     INTEGER_SCALED = "integer_scaled"
     TEXT_CANONICAL = "text_canonical"
     HYBRID = "hybrid"
+    REAL = "real"
 
 
 def _validate_scale(scale: object) -> int:

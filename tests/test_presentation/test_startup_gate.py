@@ -372,26 +372,73 @@ class TestEscudoUI:
         finally:
             host.destroy()
 
-    def test_escudo_cobre_barra_superior_de_data(self):
+    @staticmethod
+    def _montar_barra_data(host):
+        host.geometry("400x300+0+0")
+        host._presenter = MagicMock()
+        barra = tk.Frame(host)
+        barra.pack(side=tk.TOP, fill=tk.X)
+        rotulo = tk.Label(barra, text="Data de referência:")
+        rotulo.pack(side=tk.LEFT)
+        entrada = DateEntry(barra)
+        entrada.pack(side=tk.LEFT)
+        host.update_idletasks()
+        host.update()
+        return rotulo, entrada
+
+    @staticmethod
+    def _escapar_para_hit_test(host, widget):
+        limite = 50
+        for _ in range(limite):
+            host.update_idletasks()
+            host.update()
+            x = widget.winfo_rootx() + widget.winfo_width() // 2
+            y = widget.winfo_rooty() + widget.winfo_height() // 2
+            if host.winfo_containing(x, y) is host._escudo:
+                return
+            time.sleep(0.01)
+        x = widget.winfo_rootx() + widget.winfo_width() // 2
+        y = widget.winfo_rooty() + widget.winfo_height() // 2
+        assert host.winfo_containing(x, y) is host._escudo
+
+    def test_escudo_cobre_geometricamente_barra_superior_de_data(self):
         host = _GateUIHost()
         try:
-            host.geometry("400x300")
-            host._presenter = MagicMock()
-            barra = tk.Frame(host)
-            barra.pack(side=tk.TOP, fill=tk.X)
-            rotulo = tk.Label(barra, text="Data de referência:")
-            rotulo.pack(side=tk.LEFT)
-            entrada = DateEntry(barra)
-            entrada.pack(side=tk.LEFT)
+            rotulo, entrada = self._montar_barra_data(host)
+            host.colocar_escudo()
+            host.lift()
+            host.update_idletasks()
             host.update()
 
+            escudo = host._escudo
+            assert escudo is not None
+            assert escudo.winfo_ismapped() == 1
+            assert escudo.winfo_width() == host.winfo_width()
+            assert escudo.winfo_height() == host.winfo_height()
+            for widget in (rotulo, entrada):
+                assert escudo.winfo_rootx() <= widget.winfo_rootx()
+                assert escudo.winfo_rooty() <= widget.winfo_rooty()
+                assert (
+                    escudo.winfo_rootx() + escudo.winfo_width()
+                    >= widget.winfo_rootx() + widget.winfo_width()
+                )
+                assert (
+                    escudo.winfo_rooty() + escudo.winfo_height()
+                    >= widget.winfo_rooty() + widget.winfo_height()
+                )
+        finally:
+            host.destroy()
+
+    def test_escudo_intercepta_hit_test_sobre_barra_superior_de_data(self):
+        host = _GateUIHost()
+        try:
+            rotulo, entrada = self._montar_barra_data(host)
             host.colocar_escudo()
+            host.lift()
             host.update()
 
             for widget in (rotulo, entrada):
-                x = widget.winfo_rootx() + widget.winfo_width() // 2
-                y = widget.winfo_rooty() + widget.winfo_height() // 2
-                assert host.winfo_containing(x, y) is host._escudo
+                self._escapar_para_hit_test(host, widget)
         finally:
             host.destroy()
 

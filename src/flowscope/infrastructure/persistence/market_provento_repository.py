@@ -30,6 +30,7 @@ from flowscope.infrastructure.persistence.market_repository_common import (
     _instrumento_por_alias_ativo,
     _iso,
 )
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 
 class MarketProventoRepository:
@@ -167,7 +168,8 @@ class MarketProventoRepository:
         """Insere um provento novo e sua evidência inicial."""
         campos = _campos_provento(preparado)
         marcas = ", ".join("?" for _ in campos)
-        cursor = connection.execute(  # type: ignore[attr-defined]
+        cursor = execute_sql(  # type: ignore[arg-type]
+            connection,
             f"INSERT INTO provento ({', '.join(campos)}) VALUES ({marcas})",
             tuple(preparado[campo] for campo in campos),
         )
