@@ -59,6 +59,15 @@ class WiringMixin:
         self._performance_snapshot_provider = (
             self._obter_nucleo().performance_snapshot_store.ler
         )
+        self._about_diagnostic_provider = (
+            lambda: self._obter_nucleo().persistence_operations.diagnostico()
+        )
+        self._backups_dir_provider = (
+            lambda: self._obter_nucleo().persistence.paths.backups_dir
+        )
+        self._integrity_check_provider = (
+            lambda: self._obter_nucleo().persistence_operations.integridade()
+        )
 
     def _obter_nucleo(self: "WiringMixin") -> object:
         """Devolve o núcleo neutro, montando-o sob demanda uma única vez."""
@@ -360,9 +369,11 @@ class WiringMixin:
         )
         from flowscope.presentation.composicao import (
             executar_housekeeping_automatico,
+            executar_manutencao_automatica,
         )
 
         resultado = executar_housekeeping_automatico(nucleo)
+        executar_manutencao_automatica(nucleo)
         if resultado is None:
             if contexto is not None and getattr(
                 nucleo, "housekeeping_service", None

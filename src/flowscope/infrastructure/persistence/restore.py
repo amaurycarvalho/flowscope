@@ -44,6 +44,7 @@ def restore_backup(
     try:
         lock.adquirir(esperar=restore_lock_timeout)
     except OperacaoEmAndamento as exc:
+        _LOGGER.error("Restauração bloqueada por operação concorrente")
         raise PersistenceRestoreError(
             "Outra restauração está em andamento"
         ) from exc
@@ -54,6 +55,9 @@ def restore_backup(
         _replace_database(manager.db_path, temporario)
         temporario = None
         _LOGGER.info("Backup restaurado de %s", candidato)
+    except Exception as exc:
+        _LOGGER.error("Restauração falhou: %s", type(exc).__name__)
+        raise
     finally:
         if temporario is not None:
             temporario.unlink(missing_ok=True)
@@ -75,11 +79,13 @@ def _validate_candidate(
             _check_candidate_integrity(connection)
             versao = read_schema_version(connection)
     except (PersistenceError, sqlite3.Error) as exc:
+        _LOGGER.error("Restauração recusou backup inválido: %s", type(exc).__name__)
         raise PersistenceRestoreError(
             f"Backup inválido ou corrompido: {exc}"
         ) from exc
     maximo = _max_schema_version(manager, expected_schema_version)
     if maximo is not None and versao > maximo:
+        _LOGGER.error("Restauração recusou backup incompatível")
         raise PersistenceRestoreError(
             f"Backup incompatível: schema {versao} > {maximo}"
         )

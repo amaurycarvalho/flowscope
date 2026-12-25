@@ -65,6 +65,10 @@ class TabActionsMixin:
         if content:
             self._orientation_panel.set_content(*content)
         self._verificar_nova_versao()
+        painel = getattr(self, "_about_panel", None)
+        atualizar = getattr(painel, "refresh_diagnostics", None)
+        if callable(atualizar):
+            atualizar()
 
     def _aplicar_aba_chat(
         self: "TabActionsMixin", main_tab: str, sub_tab: str

@@ -282,6 +282,11 @@ class TabsLayoutMixin:
             icon=self._load_icon("flowscope.png", size=(72, 72)),
             on_open_repository=self._abrir_repositorio,
             on_open_log=self._abrir_log_flowscope,
+            on_open_backups=getattr(self, "_abrir_pasta_backups", None),
+            on_check_integrity=getattr(self, "_verificar_integridade", None),
+            diagnostic_provider=getattr(
+                self, "_about_diagnostic_provider", None
+            ),
         )
         self._about_panel.frame.pack(fill=tk.BOTH, expand=True)
 

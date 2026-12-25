@@ -132,6 +132,9 @@ from flowscope.infrastructure.persistence.calendar_repository import (
     CalendarSQLiteRepository,
 )
 from flowscope.infrastructure.persistence.cutover import CutoverService
+from flowscope.infrastructure.persistence.diagnostico_operacional import (
+    DiagnosticoOperacional,
+)
 from flowscope.infrastructure.persistence.documents_busca import (
     BuscaTextualSQLite,
 )
@@ -162,6 +165,12 @@ from flowscope.infrastructure.persistence.fundamental_repository import (
 from flowscope.infrastructure.persistence.housekeeping_service import (
     HousekeepingService,
 )
+from flowscope.infrastructure.persistence.integrity_service import (
+    IntegrityService,
+)
+from flowscope.infrastructure.persistence.maintenance_service import (
+    MaintenanceService,
+)
 from flowscope.infrastructure.persistence.mapa_mental_gate import (
     GatedQualitativeEvaluationStore,
     SQLiteQualitativeEvaluationStore,
@@ -180,6 +189,9 @@ from flowscope.infrastructure.persistence.market_repositories import (
     MarketRepository,
 )
 from flowscope.infrastructure.persistence.migrations.runner import Migration
+from flowscope.infrastructure.persistence.operations import (
+    PersistenceOperations,
+)
 from flowscope.infrastructure.persistence.paths import DataPaths
 from flowscope.infrastructure.persistence.performance_gate import (
     GatedPerformanceCache,
@@ -205,6 +217,9 @@ from flowscope.infrastructure.persistence.renda_fixa_migration import (
 from flowscope.infrastructure.persistence.renda_fixa_repository import (
     TitulosSQLiteRepository,
 )
+from flowscope.infrastructure.persistence.retention_service import (
+    RetentionService,
+)
 from flowscope.infrastructure.referencia import (
     registrar_last_fundamentals,
     resolver_data_referencia,
@@ -220,6 +235,7 @@ __all__ = [
     "AdaptadoresRendaFixa",
     "Nucleo",
     "executar_housekeeping_automatico",
+    "executar_manutencao_automatica",
     "executar_migracao_automatica",
     "montar_adaptadores_documentos",
     "montar_adaptadores_mapa_mental",
@@ -315,6 +331,11 @@ class Nucleo:
     cache_metadata_migration: CacheMetadataMigrationService
     migration_orchestrator: object
     housekeeping_service: HousekeepingService
+    maintenance_service: MaintenanceService
+    integrity_service: IntegrityService
+    retention_service: RetentionService
+    operational_diagnostics: DiagnosticoOperacional
+    persistence_operations: PersistenceOperations
 
     @property
     def resolver_fiagro(self: Nucleo) -> Callable[[str], bool]:
@@ -657,6 +678,11 @@ def montar_nucleo(
         cache_metadata_migration=servicos_migracao.cache_metadata_migration,
         migration_orchestrator=servicos_migracao.migration_orchestrator,
         housekeeping_service=servicos_migracao.housekeeping_service,
+        maintenance_service=servicos_migracao.maintenance_service,
+        integrity_service=servicos_migracao.integrity_service,
+        retention_service=servicos_migracao.retention_service,
+        operational_diagnostics=servicos_migracao.operational_diagnostics,
+        persistence_operations=servicos_migracao.persistence_operations,
     )
 
 
@@ -733,7 +759,45 @@ def executar_migracao_automatica(
         housekeeping = executar_housekeeping_automatico(nucleo, logger=log)
         if housekeeping is not None:
             dados["housekeeping"] = housekeeping
+        manutencao = executar_manutencao_automatica(nucleo, logger=log)
+        if manutencao is not None:
+            dados["manutencao"] = manutencao
     return dados
+
+
+def executar_manutencao_automatica(
+    nucleo: object,
+    *,
+    escreveu: bool = True,
+    logger: logging.Logger | None = None,
+) -> dict[str, object] | None:
+    """Executa manutenção automática e agenda integridade periódica."""
+    log = logger or logging.getLogger("flowscope")
+    servico = getattr(nucleo, "maintenance_service", None)
+    resultado: dict[str, object] | None = None
+    if servico is not None:
+        try:
+            resultado = servico.manutencao_automatica(escreveu=escreveu)
+        except Exception:
+            log.warning(
+                "Manutenção automática falhou; operação segue normalmente",
+                exc_info=True,
+            )
+    if not escreveu:
+        return resultado
+    integridade = getattr(nucleo, "integrity_service", None)
+    metodo = getattr(
+        integridade, "verificar_periodico_em_background", None
+    )
+    if callable(metodo):
+        try:
+            metodo()
+        except Exception:
+            log.warning(
+                "Falha ao agendar verificação periódica de integridade",
+                exc_info=True,
+            )
+    return resultado
 
 
 def executar_housekeeping_automatico(

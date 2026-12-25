@@ -61,11 +61,13 @@ class BackupService:
             _remove_sidecars(temporario)
             destino = self._final_backup_path(created_at, label)
             info = self._promote_backup(temporario, destino, created_at, schema_version)
-        except PersistenceBackupError:
+        except PersistenceBackupError as exc:
             _remove_temporary(temporario)
+            _LOGGER.error("Backup rejeitado: %s", type(exc).__name__)
             raise
         except (OSError, PersistenceError) as exc:
             _remove_temporary(temporario)
+            _LOGGER.error("Backup falhou: %s", type(exc).__name__)
             raise PersistenceBackupError(f"Falha ao gerar backup: {exc}") from exc
         self.prune_backups()
         return info

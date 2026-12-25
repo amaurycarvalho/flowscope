@@ -7,7 +7,7 @@ import logging
 from flowscope.infrastructure.persistence.database import DatabaseManager
 
 #: Tabelas/colunas que podem referenciar um caminho relativo do acervo.
-_REFERENCIAS: tuple[tuple[str, str], ...] = (
+REFERENCIAS: tuple[tuple[str, str], ...] = (
     ("arquivo_mercado_b3", "caminho_relativo"),
     ("documento", "chave_estavel"),
     ("documento_hash_registro", "caminho_relativo"),
@@ -17,6 +17,8 @@ _REFERENCIAS: tuple[tuple[str, str], ...] = (
     ("mapa_mental_evidencia", "caminho_ou_url"),
     ("documento_busca", "caminho_estavel"),
 )
+
+_REFERENCIAS = REFERENCIAS
 
 
 def referenciado_no_banco(
@@ -55,4 +57,4 @@ def _existe(
     return row is not None
 
 
-__all__ = ["referenciado_no_banco"]
+__all__ = ["REFERENCIAS", "referenciado_no_banco"]

@@ -65,6 +65,27 @@ A suíte completa (com cobertura mínima de 85%) pode ser executada com:
 make test
 ```
 
+Novos testes e testes revisados devem atender aos critérios **TRIMS**:
+
+- **Direcionado (Targeted):** cobre comportamento, requisito ou regressão
+  específica e rastreável;
+- **Confiável (Reliable):** determinístico e isolado, sem rede, relógio real ou
+  banco do usuário;
+- **Informativo (Informative):** nome, estrutura e assertivas identificam
+  claramente o esperado e o obtido;
+- **Manutenível (Maintainable):** baixo acoplamento à implementação, fakes
+  mínimos e sem duplicação de invariantes;
+- **Rápido (Speedy):** unitário/headless por padrão, dentro do teto de testes
+  de UI (`tests/architecture/test_ui_test_budget.txt`, que só encolhe).
+
+O housekeeping de testes após a consolidação SQLite remove, condensa ou
+reaponta apenas testes de persistência legada que servem como dublê de runtime
+ou duplicam cobertura sem valor. Testes de importadores, equivalência, gates
+pré-cutover, rollback, backup/restauração, guardrails de decommission e stores
+legados ainda alcançáveis são preservados; nenhuma remoção pode reduzir a
+cobertura de comportamento alcançável. O inventário e a política completa estão
+em [`docs/misc/persistence.md`](docs/misc/persistence.md).
+
 Cenários lentos, desmarcados por padrão:
 
 ```bash
@@ -129,6 +150,15 @@ Via comando instalado no ambiente virtual ou via módulo:
 .venv/bin/flowscope persistencia migrar-cache-metadados  # importar/validar/cutover dos metadados de frescor
 .venv/bin/flowscope persistencia housekeeping --dry-run  # simular housekeeping com TTL
 .venv/bin/flowscope persistencia housekeeping  # remover arquivos legados elegíveis após o TTL
+.venv/bin/flowscope persistencia diagnostico  # diagnóstico operacional read-only (JSON)
+.venv/bin/flowscope persistencia integridade  # verificar integridade do banco principal
+.venv/bin/flowscope persistencia integridade --arquivo backup.db  # validar candidato isolado
+.venv/bin/flowscope persistencia backup --rotulo manual  # gerar backup verificado
+.venv/bin/flowscope persistencia restaurar backup.db --confirmar  # restaurar sob confirmação
+.venv/bin/flowscope persistencia manutencao otimizar  # executar PRAGMA optimize
+.venv/bin/flowscope persistencia manutencao checkpoint  # checkpoint truncado do WAL
+.venv/bin/flowscope persistencia manutencao vacuum --confirmar  # VACUUM explícito com backup
+.venv/bin/flowscope persistencia retencao --dry-run  # simular retenção por allowlist
 .venv/bin/flowscope --help                  # exibir ajuda com todos os parâmetros
 .venv/bin/flowscope --version               # exibir versão
 

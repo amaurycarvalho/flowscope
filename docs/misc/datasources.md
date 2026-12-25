@@ -1553,3 +1553,10 @@ somente-cache; a atualização forçada ocorre na CLI, na GUI ou nas cargas.
   [--dry-run]` reporta elegíveis, preservados e removidos, preservando
   originais, CVM bruta, caches REV de providers, configuração, logs, locks e
   backups. Ver [`persistence.md`](persistence.md).
+- **Operação e diagnóstico (Etapa 8):** `flowscope persistencia diagnostico`,
+  `integridade`, `backup`, `restaurar`, `manutencao` e `retencao` operam sobre
+  a persistência local com JSON em `stdout`, confirmação explícita nas ações
+  destrutivas e sem SQL livre nem carregamento de extensões; a aba "Sobre"
+  expõe apenas diagnóstico read-only e ações seguras. Nenhum domínio de negócio
+  fora do escopo (como `llm-chat-rag`) é adicionado por essas operações. Ver
+  [`persistence.md`](persistence.md).

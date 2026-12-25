@@ -33,6 +33,12 @@ RETRIES_PADRAO = 3
 #: Espera base entre tentativas de início de transação, em segundos.
 BACKOFF_PADRAO = 0.05
 
+#: Páginas de WAL antes do checkpoint automático.
+WAL_AUTOCHECKPOINT_PADRAO = 1000
+
+#: Limite máximo do arquivo WAL após checkpoint, em bytes.
+JOURNAL_SIZE_LIMIT_PADRAO = 64 * 1024 * 1024
+
 
 def _is_busy_error(exc: BaseException) -> bool:
     """Identifica erros de contenção/bloqueio do SQLite."""
@@ -74,11 +80,15 @@ class DatabaseManager:
         retry_backoff: float = BACKOFF_PADRAO,
         sleep: Callable[[float], None] = time.sleep,
         sqlite_module: object = sqlite3,
+        wal_autocheckpoint: int = WAL_AUTOCHECKPOINT_PADRAO,
+        journal_size_limit: int = JOURNAL_SIZE_LIMIT_PADRAO,
     ) -> None:
         """Configura o caminho do banco e os parâmetros operacionais internos."""
         self._db_path = Path(db_path)
         self._busy_timeout_ms = max(int(busy_timeout_ms), 0)
         self._limits = dict(limits) if limits is not None else None
+        self._wal_autocheckpoint = max(int(wal_autocheckpoint), 1)
+        self._journal_size_limit = max(int(journal_size_limit), 0)
         self._retries = max(int(retries), 0)
         self._retry_backoff = max(float(retry_backoff), 0.0)
         self._sleep = sleep
@@ -121,6 +131,12 @@ class DatabaseManager:
         execute_sql(connection, f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
         self._ensure_wal_mode(connection)
         connection.execute("PRAGMA synchronous = NORMAL")
+        connection.execute(
+            f"PRAGMA wal_autocheckpoint = {self._wal_autocheckpoint}"
+        )
+        connection.execute(
+            f"PRAGMA journal_size_limit = {self._journal_size_limit}"
+        )
         return result
 
     def _ensure_wal_mode(self: DatabaseManager, connection: sqlite3.Connection) -> None:
@@ -334,7 +350,9 @@ class UnitOfWork:
 __all__ = [
     "BACKOFF_PADRAO",
     "BUSY_TIMEOUT_PADRAO_MS",
+    "JOURNAL_SIZE_LIMIT_PADRAO",
     "RETRIES_PADRAO",
+    "WAL_AUTOCHECKPOINT_PADRAO",
     "DatabaseManager",
     "UnitOfWork",
 ]

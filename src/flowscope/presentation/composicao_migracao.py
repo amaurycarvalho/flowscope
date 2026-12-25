@@ -22,6 +22,9 @@ from flowscope.infrastructure.persistence.calendar_migration import (
 from flowscope.infrastructure.persistence.calendar_repository import (
     CalendarSQLiteRepository,
 )
+from flowscope.infrastructure.persistence.diagnostico_operacional import (
+    DiagnosticoOperacional,
+)
 from flowscope.infrastructure.persistence.documents_migration import (
     DocumentosNoticiasMigrationService,
 )
@@ -36,6 +39,12 @@ from flowscope.infrastructure.persistence.fundamental_repository import (
 )
 from flowscope.infrastructure.persistence.housekeeping_service import (
     HousekeepingService,
+)
+from flowscope.infrastructure.persistence.integrity_service import (
+    IntegrityService,
+)
+from flowscope.infrastructure.persistence.maintenance_service import (
+    MaintenanceService,
 )
 from flowscope.infrastructure.persistence.mapa_mental_migration import (
     AvaliacoesQualitativasMigrationService,
@@ -53,6 +62,9 @@ from flowscope.infrastructure.persistence.market_repositories import (
 from flowscope.infrastructure.persistence.migration_automation import (
     construir_orquestrador_migracao,
 )
+from flowscope.infrastructure.persistence.operations import (
+    PersistenceOperations,
+)
 from flowscope.infrastructure.persistence.performance_migration import (
     PerformanceMigrationService,
 )
@@ -68,11 +80,14 @@ from flowscope.infrastructure.persistence.renda_fixa_migration import (
 from flowscope.infrastructure.persistence.renda_fixa_repository import (
     TitulosSQLiteRepository,
 )
+from flowscope.infrastructure.persistence.retention_service import (
+    RetentionService,
+)
 
 
 @dataclass(frozen=True)
 class ServicosMigracao:
-    """Serviços de migração, orquestrador automático e housekeeping."""
+    """Serviços de migração, orquestrador automático, housekeeping e operação."""
 
     market_migration: MarketMigrationService
     fundamental_migration: FundamentalMigrationService
@@ -86,6 +101,11 @@ class ServicosMigracao:
     cache_metadata_migration: CacheMetadataMigrationService
     migration_orchestrator: object
     housekeeping_service: HousekeepingService
+    maintenance_service: MaintenanceService
+    integrity_service: IntegrityService
+    retention_service: RetentionService
+    operational_diagnostics: DiagnosticoOperacional
+    persistence_operations: PersistenceOperations
 
 
 def montar_servicos_migracao(
@@ -168,6 +188,29 @@ def montar_servicos_migracao(
         "cache_metadados": servicos["cache_metadata_migration"],
     }
     log = logging.getLogger("flowscope")
+    maintenance_service = MaintenanceService(
+        manager, paths, backup, logger_=log
+    )
+    integrity_service = IntegrityService(
+        manager,
+        paths,
+        journal=maintenance_service.journal,
+        logger_=log,
+    )
+    retention_service = RetentionService(manager, paths, logger_=log)
+    operational_diagnostics = DiagnosticoOperacional(
+        manager, paths, persistencia.diagnostics
+    )
+    persistence_operations = PersistenceOperations(
+        manager,
+        paths,
+        backup,
+        diagnostics=operational_diagnostics,
+        maintenance=maintenance_service,
+        integrity=integrity_service,
+        retention=retention_service,
+        logger_=log,
+    )
     return ServicosMigracao(
         **servicos,  # type: ignore[arg-type]
         migration_orchestrator=construir_orquestrador_migracao(
@@ -176,6 +219,11 @@ def montar_servicos_migracao(
         housekeeping_service=HousekeepingService(
             manager, paths, gateways, logger_=log
         ),
+        maintenance_service=maintenance_service,
+        integrity_service=integrity_service,
+        retention_service=retention_service,
+        operational_diagnostics=operational_diagnostics,
+        persistence_operations=persistence_operations,
     )
 
 

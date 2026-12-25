@@ -31,6 +31,17 @@ from flowscope.application.migrar_performance import (
     MigrarPerformanceUseCase,
 )
 
+_OPERACOES_TERMINAIS = frozenset(
+    {
+        "diagnostico",
+        "integridade",
+        "backup",
+        "restaurar",
+        "manutencao",
+        "retencao",
+    }
+)
+
 _OPERACOES = {
     "migrar-mercado": "migracao_mercado",
     "migrar-fundamentos": "migracao_fundamentos",
@@ -133,6 +144,91 @@ def adicionar_subcomando_persistencia(
         metavar="S",
         help="Segundos a esperar pelo lock global antes de falhar",
     )
+    _adicionar_subcomandos_operacionais(operacoes)
+
+
+def _adicionar_subcomandos_operacionais(
+    operacoes: argparse._SubParsersAction,
+) -> None:
+    """Registra subcomandos de diagnóstico, backup, manutenção e retenção."""
+    diagnostico = operacoes.add_parser(
+        "diagnostico",
+        help="Exibir diagnóstico operacional read-only da persistência",
+    )
+    _adicionar_pretty(diagnostico)
+    integridade = operacoes.add_parser(
+        "integridade",
+        help="Verificar integridade do banco principal ou de arquivo candidato",
+    )
+    integridade.add_argument(
+        "--arquivo",
+        type=str,
+        metavar="BACKUP",
+        help="Arquivo SQLite candidato validado em conexão isolada",
+    )
+    _adicionar_pretty(integridade)
+    backup = operacoes.add_parser(
+        "backup",
+        help="Gerar backup manual verificado com retenção configurável",
+    )
+    backup.add_argument(
+        "--rotulo",
+        type=str,
+        metavar="LABEL",
+        help="Rótulo opcional para o nome do backup",
+    )
+    _adicionar_pretty(backup)
+    restaurar = operacoes.add_parser(
+        "restaurar",
+        help="Restaurar backup validado sob confirmação explícita",
+    )
+    restaurar.add_argument("arquivo", type=str, help="Arquivo de backup")
+    restaurar.add_argument(
+        "--confirmar",
+        action="store_true",
+        help="Confirmar explicitamente a restauração destrutiva",
+    )
+    _adicionar_pretty(restaurar)
+    manutencao = operacoes.add_parser(
+        "manutencao",
+        help="Executar manutenção controlada (otimizar/checkpoint/vacuum)",
+    )
+    manutencao_acoes = manutencao.add_subparsers(dest="manutencao_acao")
+    for acao in ("otimizar", "checkpoint", "vacuum"):
+        _adicionar_acao_manutencao(manutencao_acoes, acao)
+    retencao = operacoes.add_parser(
+        "retencao",
+        help="Aplicar retenção por allowlist de dados transitórios",
+    )
+    retencao.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Simular sem remover registros",
+    )
+    _adicionar_pretty(retencao)
+
+
+def _adicionar_pretty(parser: argparse.ArgumentParser) -> None:
+    """Adiciona a opção ``--pretty`` ao parser informado."""
+    parser.add_argument(
+        "--pretty",
+        action="store_true",
+        help="Formatar o relatório JSON para leitura humana",
+    )
+
+
+def _adicionar_acao_manutencao(
+    acoes: argparse._SubParsersAction, nome: str
+) -> None:
+    """Adiciona uma ação de manutenção com confirmação para VACUUM."""
+    parser = acoes.add_parser(nome, help=f"Executar manutenção {nome}")
+    if nome == "vacuum":
+        parser.add_argument(
+            "--confirmar",
+            action="store_true",
+            help="Confirmar explicitamente o VACUUM destrutivo",
+        )
+    _adicionar_pretty(parser)
 
 
 def _adicionar_migracao(
@@ -276,19 +372,18 @@ def executar_persistencia(args: argparse.Namespace) -> None:
     if operacao == "housekeeping":
         _executar_housekeeping(args, pretty)
         return
+    if operacao in _OPERACOES_TERMINAIS:
+        _executar_operacao_terminal(operacao, args, pretty)
+        return
     if operacao not in _OPERACOES:
         _imprimir(
             {
                 "sucesso": False,
                 "erro": "operacao_ausente",
                 "mensagem": (
-                    "Informe 'migrar-mercado', 'migrar-fundamentos', "
-                    "'migrar-direitos-obrigacoes', "
-                    "'migrar-motores-analiticos', "
-                    "'migrar-documentos-noticias', 'migrar-mapa-mental', "
-                    "'migrar-avaliacoes-qualitativas', 'migrar-performance', "
-                    "'migrar-calendario', 'migrar-cache-metadados' ou "
-                    "'housekeeping'."
+                    "Informe uma migração, 'housekeeping', 'diagnostico', "
+                    "'integridade', 'backup', 'restaurar', 'manutencao' "
+                    "ou 'retencao'."
                 ),
             },
             pretty,
@@ -320,6 +415,153 @@ def executar_persistencia(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         sys.exit(1)
+
+
+def _obter_operacoes() -> object:
+    """Monta o núcleo e devolve a fachada operacional de persistência."""
+    from flowscope.presentation.composicao import montar_nucleo
+
+    nucleo = montar_nucleo()
+    operacoes = getattr(nucleo, "persistence_operations", None)
+    if operacoes is None:
+        raise RuntimeError(
+            "serviços operacionais de persistência indisponíveis"
+        )
+    return operacoes
+
+
+def _executar_operacao_terminal(
+    operacao: str, args: argparse.Namespace, pretty: bool
+) -> None:
+    """Executa um subcomando operacional e aplica o contrato de saída."""
+    if operacao == "diagnostico":
+        _executar_relatorio(
+            "diagnostico",
+            pretty,
+            lambda ops: ops.diagnostico(),  # type: ignore[attr-defined]
+        )
+        return
+    if operacao == "integridade":
+        _executar_relatorio(
+            "integridade",
+            pretty,
+            lambda ops: ops.integridade(  # type: ignore[attr-defined]
+                getattr(args, "arquivo", None)
+            ),
+        )
+        return
+    if operacao == "backup":
+        _executar_relatorio(
+            "backup",
+            pretty,
+            lambda ops: ops.backup(  # type: ignore[attr-defined]
+                getattr(args, "rotulo", None)
+            ),
+        )
+        return
+    if operacao == "restaurar":
+        _executar_relatorio(
+            "restaurar",
+            pretty,
+            lambda ops: ops.restaurar(  # type: ignore[attr-defined]
+                getattr(args, "arquivo", ""),
+                confirmado=bool(getattr(args, "confirmar", False)),
+            ),
+        )
+        return
+    if operacao == "manutencao":
+        _executar_manutencao(args, pretty)
+        return
+    if operacao == "retencao":
+        _executar_relatorio(
+            "retencao",
+            pretty,
+            lambda ops: ops.retencao(  # type: ignore[attr-defined]
+                dry_run=bool(getattr(args, "dry_run", False))
+            ),
+        )
+
+
+def _executar_manutencao(args: argparse.Namespace, pretty: bool) -> None:
+    """Despacha a ação de manutenção controlada."""
+    acao = getattr(args, "manutencao_acao", None)
+    if acao == "otimizar":
+        _executar_relatorio(
+            "manutencao",
+            pretty,
+            lambda ops: ops.manutencao_otimizar(),  # type: ignore[attr-defined]
+        )
+        return
+    if acao == "checkpoint":
+        _executar_relatorio(
+            "manutencao",
+            pretty,
+            lambda ops: ops.manutencao_checkpoint(),  # type: ignore[attr-defined]
+        )
+        return
+    if acao == "vacuum":
+        _executar_relatorio(
+            "manutencao",
+            pretty,
+            lambda ops: ops.manutencao_vacuum(  # type: ignore[attr-defined]
+                confirmado=bool(getattr(args, "confirmar", False))
+            ),
+        )
+        return
+    _imprimir(
+        {
+            "sucesso": False,
+            "erro": "acao_ausente",
+            "mensagem": "Informe 'otimizar', 'checkpoint' ou 'vacuum'.",
+        },
+        pretty,
+    )
+    print(
+        "Erro (manutencao): informe 'otimizar', 'checkpoint' ou 'vacuum'.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def _executar_relatorio(
+    nome: str,
+    pretty: bool,
+    acao: object,
+) -> None:
+    """Executa uma ação, imprime JSON e retorna erro em falha."""
+    try:
+        operacoes = _obter_operacoes()
+        relatorio = acao(operacoes)  # type: ignore[operator]
+    except Exception as exc:
+        _imprimir(
+            {
+                "sucesso": False,
+                "erro": str(exc),
+                "mensagem": f"Falha ao executar {nome}.",
+            },
+            pretty,
+        )
+        print(f"Erro ({nome}): {exc}", file=sys.stderr)
+        sys.exit(1)
+    _imprimir(relatorio, pretty)
+    if not isinstance(relatorio, dict) or not relatorio.get("sucesso", False):
+        detalhe = _detalhe_falha(relatorio)
+        print(f"Erro ({nome}): {detalhe}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _detalhe_falha(relatorio: object) -> str:
+    """Extrai uma mensagem de erro legível do relatório."""
+    if not isinstance(relatorio, dict):
+        return "falha na operação"
+    for chave in ("erro", "motivo", "mensagem"):
+        valor = relatorio.get(chave)
+        if valor:
+            return str(valor)
+    mensagens = relatorio.get("messages")
+    if isinstance(mensagens, list) and mensagens:
+        return "; ".join(str(item) for item in mensagens)
+    return "falha na operação"
 
 
 __all__ = [

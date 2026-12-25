@@ -364,7 +364,7 @@ class TestMigracoesEtapa3:
         )
         assert inicial.schema_version == 6
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 17
+        assert atual.schema_version == 18
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -395,7 +395,7 @@ class TestMigracoesEtapa3:
                 migrations=(*default_migrations(), bad),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 17
+        assert runtime.schema_version == 18
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tmp_bad'"

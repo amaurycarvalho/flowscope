@@ -157,6 +157,72 @@ class TestMigrationRunner:
         with manager.open_isolated(arquivos[0]) as conn:
             assert read_schema_version(conn) == 1
 
+    def test_upgrade_0017_para_0018_cria_journal_e_preserva_dados(self, tmp_path):
+        todas = default_migrations()
+        ate_0017 = tuple(m for m in todas if m.version <= 17)
+        assert [m.id for m in todas][-1] == "0018_maintenance_runs"
+        manager = DatabaseManager(tmp_path / "f.db")
+        MigrationRunner(manager, ate_0017).run()
+        with manager.write_transaction() as conn:
+            conn.execute(
+                "INSERT INTO cutover_state "
+                "(domain, legacy_source, active_source, updated_at) "
+                "VALUES ('mercado', 'legado', 'sqlite', '2026-01-01')"
+            )
+        aplicadas = MigrationRunner(manager, todas).run()
+        assert aplicadas == ("0018_maintenance_runs",)
+        with manager.connection() as conn:
+            assert read_schema_version(conn) == 18
+            assert conn.execute(
+                "SELECT COUNT(*) FROM maintenance_runs"
+            ).fetchone()[0] == 0
+            assert conn.execute(
+                "SELECT active_source FROM cutover_state WHERE domain = 'mercado'"
+            ).fetchone()[0] == "sqlite"
+        assert MigrationRunner(manager, todas).run() == ()
+
+    def test_checksum_divergente_de_0018_falha_seguro(self, tmp_path):
+        from flowscope.infrastructure.persistence.migrations.definitions import (
+            MIGRATION_MAINTENANCE_RUNS,
+        )
+
+        manager = DatabaseManager(tmp_path / "f.db")
+        MigrationRunner(manager, default_migrations()).run()
+        alterada = Migration(
+            id=MIGRATION_MAINTENANCE_RUNS.id,
+            version=MIGRATION_MAINTENANCE_RUNS.version,
+            description=MIGRATION_MAINTENANCE_RUNS.description,
+            sql=MIGRATION_MAINTENANCE_RUNS.sql + "\n-- divergente",
+        )
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(manager, [alterada]).run()
+
+    def test_rollback_de_0018_invalida_nao_deixa_tabela_parcial(self, tmp_path):
+        manager = DatabaseManager(tmp_path / "f.db")
+        ate_0017 = tuple(m for m in default_migrations() if m.version <= 17)
+        MigrationRunner(manager, ate_0017).run()
+        quebrada = Migration(
+            id="0018_maintenance_runs",
+            version=18,
+            description="quebrada",
+            sql=(
+                "CREATE TABLE maintenance_runs (id INTEGER PRIMARY KEY);"
+                "ISTO NAO E SQL;"
+            ),
+        )
+        with pytest.raises(PersistenceMigrationError):
+            MigrationRunner(manager, (*ate_0017, quebrada)).run()
+        with manager.connection() as conn:
+            tabelas = {
+                linha[0]
+                for linha in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            versao = read_schema_version(conn)
+        assert "maintenance_runs" not in tabelas
+        assert versao == 17
+
     def test_migracoes_criam_tabelas_de_infraestrutura_e_mercado(self, tmp_path):
         manager = DatabaseManager(tmp_path / "f.db")
         MigrationRunner(manager, default_migrations()).run()
@@ -224,5 +290,6 @@ class TestMigrationRunner:
             "cache_estado",
             "housekeeping_runs",
             "housekeeping_items",
+            "maintenance_runs",
             "sqlite_sequence",
         }

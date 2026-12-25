@@ -12,6 +12,9 @@ from flowscope.infrastructure.persistence import backup as backup_module
 from flowscope.infrastructure.persistence.database import DatabaseManager
 from flowscope.infrastructure.persistence.diagnostics import PersistenceDiagnostics
 from flowscope.infrastructure.persistence.errors import PersistenceMigrationError
+from flowscope.infrastructure.persistence.housekeeping_config import (
+    ler_configuracao_persistence,
+)
 from flowscope.infrastructure.persistence.integrity import IntegrityChecker
 from flowscope.infrastructure.persistence.migrations.definitions import (
     default_migrations,
@@ -23,6 +26,8 @@ from flowscope.infrastructure.persistence.migrations.runner import (
 from flowscope.infrastructure.persistence.paths import DataPaths
 
 _LOGGER = logging.getLogger("flowscope")
+
+_UNSET = object()
 
 
 @dataclass(frozen=True)
@@ -43,17 +48,30 @@ def initialize_persistence(
     *,
     app_version: str = "unknown",
     migrations: Sequence[Migration] | None = None,
-    backup_retention_count: int | None = (
-        backup_module.RETENCAO_QUANTIDADE_PADRAO
-    ),
-    backup_retention_days: int | None = None,
+    backup_retention_count: int | None | object = _UNSET,
+    backup_retention_days: int | None | object = _UNSET,
     logger: logging.Logger | None = None,
 ) -> PersistenceRuntime:
     """Inicializa banco, migrações, backup, integridade e diagnóstico."""
     resolved_paths = paths or DataPaths.resolve()
     resolved_paths.data_dir.mkdir(parents=True, exist_ok=True)
     resolved_paths.backups_dir.mkdir(parents=True, exist_ok=True)
-    manager = DatabaseManager(resolved_paths.db_path)
+    configuracao = ler_configuracao_persistence(resolved_paths)
+    manager = DatabaseManager(
+        resolved_paths.db_path,
+        wal_autocheckpoint=configuracao.wal_autocheckpoint,
+        journal_size_limit=configuracao.journal_size_limit,
+    )
+    retencao_quantidade = (
+        configuracao.backup_retention_count
+        if backup_retention_count is _UNSET
+        else backup_retention_count
+    )
+    retencao_dias = (
+        configuracao.backup_retention_days
+        if backup_retention_days is _UNSET
+        else backup_retention_days
+    )
     migration_list = (
         tuple(migrations) if migrations is not None else default_migrations()
     )
@@ -61,8 +79,8 @@ def initialize_persistence(
     backup_service = backup_module.BackupService(
         manager,
         resolved_paths,
-        retention_count=backup_retention_count,
-        retention_days=backup_retention_days,
+        retention_count=retencao_quantidade,  # type: ignore[arg-type]
+        retention_days=retencao_dias,  # type: ignore[arg-type]
         expected_schema_version=maxima,
     )
     runner = MigrationRunner(
@@ -78,7 +96,7 @@ def initialize_persistence(
             "Inicialização da persistência interrompida: %s", exc
         )
         raise
-    diagnostics = PersistenceDiagnostics(manager)
+    diagnostics = PersistenceDiagnostics(manager, app_version=app_version)
     snapshot = diagnostics.snapshot()
     diagnostics.log_startup(snapshot, logger=logger)
     return PersistenceRuntime(

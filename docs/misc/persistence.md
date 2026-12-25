@@ -35,7 +35,12 @@ tokens de estado para o Chat AI e importação/equivalência explícitas; o
 consolida os stores estruturados restantes: snapshot/cache de Performance,
 calendário de feriados e metadados de frescor dos caches condicionais passam ao
 SQLite, a migração/cutover torna-se automática e one-way, e o housekeeping com
-TTL remove arquivos brutos já migrados e validados.
+TTL remove arquivos brutos já migrados e validados. A Etapa 8
+(`persistencia-operacao-diagnostico`) adiciona diagnóstico operacional
+read-only, consulta de referências ausentes, estatísticas `dbstat` opcionais,
+manutenção controlada com journal `0018_maintenance_runs`, integridade
+periódica em background, `VACUUM` explícito, retenção declarativa por
+allowlist, superfície CLI completa e diagnóstico read-only na aba "Sobre".
 
 ### Classificação fechada da Etapa 3
 
@@ -63,11 +68,18 @@ A fundação respeita a Clean Architecture do projeto (ADR-001): `domain` e
 | `migrations/` | `Migration`, `MigrationRunner` e migrações de infraestrutura ordenadas/determinísticas |
 | `backup.py` | Backup com `Connection.backup()`, retenção e restauração atômica sob exclusividade |
 | `integrity.py` | Verificação `PRAGMA integrity_check` e `PRAGMA foreign_key_check` |
+| `diagnostico_operacional.py` | Relatório operacional read-only, taxonomia de referências ausentes e estatísticas `dbstat` opcionais |
+| `maintenance_journal.py` | Journal persistente `maintenance_runs` com último resultado por tipo de manutenção |
+| `maintenance_service.py` | `PRAGMA optimize`, checkpoint/WAL, `VACUUM` explícito com backup/espaço/exclusividade e logging |
+| `integrity_service.py` | Verificação de integridade explícita e periódica em conexão/thread própria |
+| `retention_service.py` | Allowlist declarativa de retenção e remoção em lotes transacionais com simulação |
+| `restore_advisor.py` | Comparação candidato × atual e bloqueio de restauração anterior à importação com legado removido |
+| `operations.py` | Fachada de operações nomeadas reutilizada por CLI e GUI, sem SQL livre |
 | `decimals.py` | Conversão central decimal (`INTEGER` escalado, `TEXT` canônico, literal e híbrido) e inventário/matriz por campo |
 | `import_control.py` | Relatório e persistência de execuções (`import_runs`) |
 | `import_framework.py` | Framework de importação por lotes, idempotente e retomável, e contrato de cutover |
 | `cutover.py` | Validação de equivalência, cutover explícito e rollback por domínio |
-| `diagnostics.py` | Snapshot de runtime (versões, DBCONFIG, limites, extensões, capacidades) e log de arranque |
+| `diagnostics.py` | Snapshot de runtime (versões, schema/aplicação, DBCONFIG, limites, capacidades, página/WAL) e log de arranque |
 | `bootstrap.py` | `initialize_persistence`: inicializa banco, migrações, backup, integridade e diagnóstico |
 | `market_decimals.py` | Matriz/inventário decimal do domínio de mercado e codec central |
 | `market_codecs.py` | Mapeadores linha-modelo (`TradeDay`, `IndexClose`, `FundIdentityRecord`, `DividendoConsolidado`) |
@@ -170,8 +182,10 @@ injetável em testes (`DataPaths.resolve` ou `DataPaths.for_injected_cache`).
   thread de trabalho.
 - Toda conexão operacional recebe, antes do uso: configuração de segurança,
   `PRAGMA busy_timeout` (padrão 5000 ms), `PRAGMA journal_mode=WAL`,
-  `PRAGMA foreign_keys=ON`, `PRAGMA synchronous=NORMAL` e
-  `isolation_level=None`.
+  `PRAGMA foreign_keys=ON`, `PRAGMA synchronous=NORMAL`,
+  `PRAGMA wal_autocheckpoint` (padrão 1000 páginas),
+  `PRAGMA journal_size_limit` (padrão 64 MiB) e `isolation_level=None`.
+  Os valores de WAL vêm do bloco `persistence` de `config.json` (seção 10).
 - Escritas usam `BEGIN IMMEDIATE` explícito. O retry com backoff é limitado
   (3 tentativas, backoff base de 50 ms) e acontece apenas ao **iniciar** a
   transação, nunca após execução parcial. Commit e rollback são explícitos;
@@ -364,7 +378,11 @@ Etapa 6 adiciona uma migração para mapa mental e avaliações qualitativas:
     `ON DELETE CASCADE`, `published` e marcador negativo);
 16. `0016_cache_estado` — `cache_estado` (metadados de frescor e revalidação);
 17. `0017_housekeeping` — `housekeeping_runs` e `housekeeping_items` (journal
-    auditável e idempotente).
+    auditável e idempotente);
+18. `0018_maintenance_runs` — `maintenance_runs` (`id`, `kind`, `started_at`,
+    `finished_at`, `status`, `details_json`) e índice por
+    `(kind, status, started_at)` para o journal persistente de manutenção
+    (optimize, checkpoint, integridade, vacuum e retenção).
 
 ### Índices justificados por consulta real (Etapa 7)
 
@@ -391,7 +409,8 @@ criado sem consulta de origem.
 - Verifica `PRAGMA integrity_check`, `PRAGMA foreign_key_check` e versão de
   schema do arquivo gerado; só então calcula SHA-256 e promove atomicamente
   (`os.replace`) para `flowscope-<timestamp>[-<label>].db`.
-- Retenção configurável por quantidade (padrão 10) e/ou idade (dias); a poda é
+- Retenção configurável por quantidade (padrão 10) e/ou idade (dias), lida do
+  bloco `persistence` de `config.json` na inicialização (seção 10); a poda é
   aplicada após a promoção. Backups temporários não entram na retenção.
 - É gerado automaticamente antes de migrações pendentes e antes de cutover.
 - Um backup inválido (integridade/versão) é rejeitado e não é promovido.
@@ -410,6 +429,9 @@ criado sem consulta de origem.
 - Escrita concorrente impede a substituição até obter exclusividade; sem
   exclusividade dentro do limite, a restauração falha com
   `PersistenceRestoreError`.
+- A restauração guiada compara candidato × atual e bloqueia a operação quando o
+  backup é anterior à última importação e o housekeeping já removeu arquivos
+  legados (`housekeeping_items.acao='removido'`).
 
 ### Integridade
 
@@ -1170,25 +1192,145 @@ Um novo mecanismo de persistência encontrado sem classificação neste inventá
 bloqueia o cutover do domínio correspondente até ser classificado e associado a
 uma etapa ou exclusão justificada.
 
-## 10. Diagnóstico
+## 10. Diagnóstico e operação
+
+### Snapshot de runtime
 
 `PersistenceDiagnostics.snapshot()` retorna
 `PersistenceDiagnosticsSnapshot` com:
 
-- versão efetiva do SQLite e do Python;
+- versão efetiva do SQLite, versão do schema e versão da aplicação;
 - disponibilidade e valores efetivos de cada `DBCONFIG` (incluindo
   indisponíveis);
 - limites efetivos aplicados;
 - estado do carregamento de extensões;
 - capacidades compiladas relevantes (FTS3, FTS4, FTS5, R-Tree, SOUNDEX,
   DBSTAT, math functions, STAT4);
-- caminho do banco.
+- caminho do banco, `page_size`, `journal_mode`, `wal_autocheckpoint` e
+  `journal_size_limit` efetivos.
 
-O diagnóstico é registrado no arranque (`log_startup`) sem bloquear a execução
-por versão ou por opção ausente e sem expor dados sensíveis. Superfícies
-operacionais de CLI/GUI de manutenção ficam para a Etapa 8
-(`persistencia-operacao-diagnostico`); o painel `diagnosis-panel` existente é
-do domínio financeiro e não se confunde com este diagnóstico.
+O snapshot é barato e registrado no arranque (`log_startup`) sem bloquear a
+execução por versão ou opção ausente e sem expor dados sensíveis. O painel
+`diagnosis-panel` existente é do domínio financeiro e não se confunde com este
+diagnóstico.
+
+### Relatório operacional read-only
+
+`DiagnosticoOperacional.relatorio()` compõe, sem executar `integrity_check` e
+sem escrever no banco:
+
+- snapshot de runtime;
+- caminho e tamanhos de `db`, `-wal`, `-shm` e da pasta de backups;
+- estado dos backups (quantidade, tamanho total e último backup promovido),
+  indicando zero backups sem falhar em banco novo;
+- domínios de `cutover_state` (fonte ativa, equivalência, backup e atualização);
+- último resultado conhecido de integridade e das demais manutenções
+  (`maintenance_runs`);
+- referências ausentes e artefatos órfãos;
+- estatísticas por tabela via `dbstat` quando a capacidade está compilada,
+  indicando `disponivel=false`/`motivo=capacidade_ausente` ou
+  `consulta_indisponivel` sem fallback de contagem custosa; contagens baratas
+  das tabelas operacionais podem acompanhar o relatório.
+
+### Taxonomia de referências ausentes
+
+A consulta reutiliza `REFERENCIAS` de `housekeeping_references.py` e resolve
+caminhos relativos por `DataPaths.resolve_legacy_path`, reportando por classe
+com total e amostra limitada:
+
+- `referencias_ausentes`: caminho relativo válido que não existe sob a raiz
+  lógica;
+- `urls_ignoradas`: valores `http://`/`https://` não checados como arquivo;
+- `caminhos_invalidos`: valores absolutos ou com escape da raiz lógica
+  reportados sem interromper o relatório;
+- `backups_cutover_ausentes`: `cutover_state.backup_path` inexistente (alerta
+  que o rollback depende de outro backup);
+- `payloads_ausentes`: `cache_estado.payload_relativo` inexistente.
+
+`PRAGMA foreign_key_check` continua sendo responsabilidade da integridade e a
+classificação de arquivo legado não referenciado continua no housekeeping.
+
+### Manutenção controlada, WAL e integridade
+
+- **Política de WAL:** toda conexão operacional do `DatabaseManager` recebe
+  `wal_autocheckpoint` e `journal_size_limit` configurados (padrões 1000
+  páginas e 64 MiB).
+- **Manutenção automática:** `PRAGMA optimize` e checkpoint/WAL (PASSIVE) rodam
+  em pontos de escrita/background da GUI, respeitando
+  `persistence.optimize_interval_hours` registrado no journal; leituras puras
+  não disparam manutenção. Execuções e resultados ficam em `maintenance_runs`
+  (`0018_maintenance_runs`): `kind`, `started_at`, `finished_at`, `status` e
+  `details_json`.
+- **Integridade explícita e periódica:** `IntegrityChecker` valida o banco
+  principal ou arquivo candidato em conexão isolada somente leitura; a
+  verificação periódica roda em conexão própria/thread de fundo conforme
+  `persistence.integrity_interval_hours` (padrão 168 h), registra o resultado,
+  loga falhas e o expõe no diagnóstico. Execuções dentro do intervalo são
+  puladas.
+- **`VACUUM` explícito:** exige confirmação (`--confirmar`), checa espaço livre
+  (tamanho do banco + margem), gera backup verificado `pre-vacuum`, roda fora de
+  transação e reporta tamanho/freelist/bytes recuperados antes e depois. A
+  exclusividade coordena o lock `<db>.restore.lock`, o lock global de ação e
+  verificação de acesso exclusivo ao banco; restauração ou escrita concorrente
+  bloqueiam a operação com segurança. O checkpoint truncado explícito segue a
+  mesma exclusividade.
+- **Logging:** falhas de backup, restauração, integridade, retenção e
+  manutenção ficam em `WARNING`/`ERROR`; rotinas concluídas e manutenção
+  automática em `INFO`; no-op/intervalo vigente em `DEBUG`, pelo logger
+  `flowscope`, sem dados sensíveis e sem poluir o JSON da CLI em `stdout`.
+
+### Retenção por allowlist
+
+`RetentionService` só remove alvos declarados em `ALVOS_RETENCAO`:
+
+| Alvo | Elegibilidade | Preservação garantida |
+| --- | --- | --- |
+| `import_runs_concluidas` | execuções `completed` mais antigas que `operational_retention_days` | última execução por `(domain, dataset, source)`, execuções `running` e todo `import_items` |
+| `performance_cache_obsoleto` | entradas de `performance_cache` mais antigas que o corte | `performance_snapshot` e demais dados de domínio; itens cascateiam |
+| `cache_estado_vencido_ou_orfao` | metadado vencido pelo corte ou com payload ausente/inválido | metadados e payloads válidos referenciados |
+| `housekeeping_dry_run_antigo` | execuções `dry_run=1` antigas do housekeeping | journal real (`dry_run=0`) e itens correspondentes |
+
+Dados históricos de domínio (incluindo `fundamento_observacao`, analytics
+append-only, FTS documental e demais tabelas de negócio) não são alvo de
+retenção. A remoção ocorre em lotes transacionais; `--dry-run` lista contagens
+por alvo sem remover registros.
+
+### Configuração `persistence` em `config.json`
+
+O bloco `persistence` aplica padrões seguros, rejeita `bool` e respeita os
+mínimos abaixo; chaves ausentes ou inválidas caem no padrão:
+
+| Chave | Padrão | Mínimo | Uso |
+| --- | --- | --- | --- |
+| `raw_ttl_days` | 30 | 1 | TTL de remoção de arquivos legados pelo housekeeping |
+| `housekeeping_interval_hours` | 24 | 1 | Intervalo mínimo entre housekeepings automáticos |
+| `backup_retention_count` | 10 | 1 | Quantidade de backups retidos |
+| `backup_retention_days` | ausente (sem corte por idade) | 1 | Retenção opcional de backups por idade |
+| `operational_retention_days` | 30 | 1 | Corte de retenção de transitórios/derivados |
+| `integrity_interval_hours` | 168 | 1 | Intervalo da verificação periódica de integridade |
+| `optimize_interval_hours` | 24 | 1 | Intervalo da manutenção automática (`optimize`/checkpoint) |
+| `wal_autocheckpoint` | 1000 | 1 | Páginas de WAL antes do checkpoint automático |
+| `journal_size_limit` | 67108864 (64 MiB) | 4096 | Limite do arquivo WAL após checkpoint, em bytes |
+
+### Superfícies CLI e GUI
+
+- **CLI (`cli_persistencia.py`):** `flowscope persistencia diagnostico`,
+  `integridade [--arquivo <BACKUP>]`, `backup [--rotulo <LABEL>]`,
+  `restaurar <ARQUIVO> --confirmar`,
+  `manutencao otimizar|checkpoint|vacuum [--confirmar]`, `retencao [--dry-run]`,
+  além dos comandos de migração e housekeeping existentes. Todos imprimem JSON
+  estruturado em `stdout`, aceitam `--pretty`, enviam erros para `stderr` e
+  retornam código não zero em falha. Operações destrutivas exigem confirmação
+  explícita. Nenhum subcomando aceita SQL livre ou carregamento de extensões.
+- **Restauração guiada:** valida integridade/schema, mostra candidato × atual e
+  alerta/bloqueia quando o backup é anterior à importação e o legado já foi
+  removido.
+- **GUI (aba "Sobre"):** exibe seção read-only com versões, caminho, tamanhos,
+  backups (ou ausência), último resultado de integridade (ou ausência) e
+  domínios ativos; botão para abrir a pasta de backups com aviso de
+  indisponibilidade na barra de status; verificação de integridade em segundo
+  plano via framework de background atualizando a barra de status. A GUI não
+  expõe restauração, `VACUUM`, retenção nem SQL livre.
 
 ## 11. Desenvolvimento e testes
 
@@ -1197,7 +1339,8 @@ do domínio financeiro e não se confunde com este diagnóstico.
 - Testes arquiteturais (`tests/architecture/test_persistence_boundaries.py`)
   falham se `sqlite3` for importado/uma conexão for aberta fora de
   `infrastructure/persistence/` ou se `enable_load_extension(True)` aparecer no
-  código.
+  código. O orçamento de testes de UI (`tests/architecture/test_ui_test_budget.py`)
+  continua sendo teto que só encolhe.
 - Cobertura de testes da fundação: resolução de caminhos e isolamento;
   contrato/fakes das portas (`domain`/`application` sem SQLite, transação
   controlada pela aplicação); PRAGMAs efetivos e fechamento de conexão; rollback/
@@ -1205,43 +1348,43 @@ do domínio financeiro e não se confunde com este diagnóstico.
   convivência com `ActionLock`; segurança/limites/`load_extension`/FK; SQL
   parametrizado/allowlist; validadores e arquivo SQLite externo isolado;
   backup/restauração/retenção/integridade; migrações (vazio, idempotência,
-  upgrade, falha com rollback, checksum divergente, backup automático);
-  decimais (ida e volta, negativos, zero, notação científica, escala, overflow,
-  `NaN`/infinito, híbrido, inventário); importação fake (idempotência, retomada,
-  inconsistências, fidelidade); cutover (validação bloqueia, backup obrigatório,
-  rollback, legado intacto, referência relativa); diagnóstico e inicialização
-  em GUI/CLI/MCP com diretório temporário; migrações/restrições de mercado,
-  matriz decimal e round-trip de codecs, resolução de aliases, upsert idempotente,
-  snapshot mais recente, listagem completa prevalecendo, intervalo de datas,
-  importadores legados idempotentes/retomáveis com fonte intacta, validação de
-  equivalência por dataset, cutover/rollback, consumidores equivalentes antes e
-  depois do gate e CLI `persistencia migrar-mercado`; migrações e restrições de
-  `fundamento_observacao`/`direitos_obrigacoes_snapshot`, matriz decimal
-  fundamentalista e de direitos, codec/round-trip e coerência coluna x payload,
-  repositório SQLite de fundamentos (R3b, ausência/zero, imutabilidade,
-  parcialidade, bypass, falha total não registrada, rollback e registro
-  inválido), repositório SQLite de direitos (substituição atômica, ausência de
-  histórico e fidelidade), importadores legados com identidade I1, lotes,
-  retomada, idempotência e fonte intacta, validação de equivalência e
-  cutover/rollback dos dois domínios, adaptadores gateados e preservação dos
-  consumidores, e CLI `persistencia migrar-fundamentos` e
-  `migrar-direitos-obrigacoes`; matriz decimal analítica e round-trip de
-  codecs, migrações imutáveis/append-only de `snapshot_analitico` e
-  `analise_resultado`, repositório (append-only, isolamento de perfis/versões,
-  snapshot idempotente/novo hash, payload inválido como ausência), read-through
-  por fingerprint, importadores JSONL com identidade I1 e fonte intacta,
-  validação de equivalência, cutover/rollback do domínio `motores_analiticos`,
-  gate antes/depois sem dual-write, read-model sem cálculo/fingerprint e CLI
-  `persistencia migrar-motores-analiticos`; matriz decimal e codecs da Etapa 6,
-  migração `0013_mapa_mental_qualitativas` (vazio, upgrade idempotente, checksum
-  e rollback), repositórios do mapa e das qualitativas (round-trip sem recálculo,
-  projeções transacionais e reconstrução, vínculo de evidência, I1, corrupção,
-  `float` rejeitado, decimais exatos e ausência versus zero), importadores
-  legados idempotentes/retomáveis com fonte intacta e inconsistentes,
-  equivalência dos dois domínios bloqueando divergência, cutover/rollback
-  independentes com backup, gate antes/depois sem dual-write, tokens de estado
-  na assinatura do Chat (legado e SQLite), ausência de novo FTS5 e CLI
-  `persistencia migrar-mapa-mental` e `migrar-avaliacoes-qualitativas`.
+  upgrade, falha com rollback, checksum divergente, backup automático,
+  upgrade de `0017` para `0018`); decimais (ida e volta, negativos, zero,
+  notação científica, escala, overflow, `NaN`/infinito, híbrido, inventário);
+  importação fake (idempotência, retomada, inconsistências, fidelidade);
+  cutover (validação bloqueia, backup obrigatório, rollback, legado intacto,
+  referência relativa); diagnóstico de runtime e operacional (read-only, sem
+  `integrity_check`, sem escrita, referências ausentes por classe, `dbstat`
+  disponível/indisponível), configuração validada, manutenção (optimize,
+  checkpoint, intervalo, leitura pura, `VACUUM` com confirmação, espaço,
+  backup e concorrência, journal e logging), integridade periódica/background,
+  retenção por allowlist (simulação, lotes, preservação de última importação,
+  `running`, `import_items`, histórico de domínio e journal real) e superfícies
+  CLI/GUI (comandos, JSON/`--pretty`, confirmações, bloqueio de restauração,
+  ausência de SQL/extensões, aba "Sobre" read-only, ações seguras e teto de UI);
+  cobertura consolidada das etapas 1–7 permanece conforme descrita nas specs e
+  testes de mercado, fundamentos, direitos, analytics, documentos, mapa
+  mental/qualitativas, Performance, calendário, metadados de frescor e
+  housekeeping.
+- **Critérios TRIMS para testes:** novos e revisados testes devem ser
+  Direcionados (comportamento/regressão rastreável), Confiáveis (determinísticos
+  e isolados, sem rede, relógio real ou banco do usuário), Informativos (nome,
+  estrutura e assertivas claras), Manuteníveis (baixo acoplamento, fakes
+  mínimos, sem duplicação) e Rápidos (unitários/headless por padrão, dentro do
+  teto de UI). Teste fora do critério deve ser ajustado, condensado ou removido.
+- **Housekeeping de testes pós-SQLite:** o inventário classificou os grupos de
+  persistência legada com TRIMS. Permanecem testes de importadores,
+  equivalência, gate pré-cutover, rollback, backup/restauração, stores legados
+  ainda instanciáveis por gate/importador, guardrails de decommission e testes
+  unitários dos stores JSON ainda alcançáveis. Foram reapontados os testes de
+  contexto de snapshot da GUI de Performance para um fake de porta (sem afirmar
+  o layout `latest.json`) e removido o teste de painel que duplicava a
+  invariante de leitura sem escrita sobre o arquivo legado (já coberta no
+  repositório de infraestrutura do store). Os testes de painéis de
+  documentos/notícias que usam stores JSON como dublê de protocolo foram
+  mantidos porque os stores continuam alcançáveis antes do cutover e as
+  assertivas cobrem comportamento de apresentação; nenhuma cobertura de
+  comportamento alcançável foi reduzida.
 - Verificação por alteração: `make lint`, `make complexity` e os testes
   relacionados/impactados. A suíte completa (`make test`) e o quality gate
   completo (`make quality-gate`) permanecem em task manual do usuário quando

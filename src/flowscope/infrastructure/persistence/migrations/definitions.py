@@ -890,6 +890,25 @@ CREATE UNIQUE INDEX ux_housekeeping_items_caminho_removido
 )
 
 
+MIGRATION_MAINTENANCE_RUNS = Migration(
+    id="0018_maintenance_runs",
+    version=18,
+    description="Cria journal persistente das operações de manutenção",
+    sql="""
+CREATE TABLE maintenance_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ix_maintenance_runs_kind_status
+    ON maintenance_runs(kind, status, started_at);
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -910,6 +929,7 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_CALENDAR,
         MIGRATION_CACHE_ESTADO,
         MIGRATION_HOUSEKEEPING,
+        MIGRATION_MAINTENANCE_RUNS,
     )
 
 
@@ -924,6 +944,7 @@ __all__ = [
     "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
     "MIGRATION_HOUSEKEEPING",
     "MIGRATION_IMPORT_CONTROL",
+    "MIGRATION_MAINTENANCE_RUNS",
     "MIGRATION_MAPA_MENTAL_QUALITATIVAS",
     "MIGRATION_MARKET_INSTRUMENTS",
     "MIGRATION_MARKET_PROVENTOS",

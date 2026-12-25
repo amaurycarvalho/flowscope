@@ -61,6 +61,12 @@ class PersistenceDiagnosticsSnapshot:
     capabilities: dict[str, bool]
     unavailable: tuple[str, ...] = ()
     database_path: str = ""
+    schema_version: int = 0
+    app_version: str = "unknown"
+    page_size: int = 0
+    journal_mode: str = ""
+    wal_autocheckpoint: int = 0
+    journal_size_limit: int = 0
 
 
 @runtime_checkable
