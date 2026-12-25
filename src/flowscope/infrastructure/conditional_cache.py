@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from flowscope.infrastructure.cache import CacheManager
@@ -57,7 +57,7 @@ class ConditionalCache:
     ) -> None:
         """Inicializa o cache condicional com o armazenamento e o relógio."""
         self._cache = cache
-        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._now = now or (lambda: datetime.now(UTC))
 
     @property
     def cache(self: ConditionalCache) -> CacheManager:
@@ -282,7 +282,7 @@ class ConditionalCache:
                 payload=dados["payload"],
                 validators=dict(dados.get("validators") or {}),
                 fetched_at=_parse_datetime(dados.get("fetched_at"))
-                or datetime.now(timezone.utc),
+                or datetime.now(UTC),
                 parser_version=str(dados.get("parser_version") or ""),
             )
         except (KeyError, TypeError, ValueError):

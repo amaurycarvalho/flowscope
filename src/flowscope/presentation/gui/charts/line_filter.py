@@ -37,7 +37,7 @@ def mensagem_vazio_filtro(filtro: str) -> str:
     return ""
 
 
-def filtrar_por_linha(
+def filtrar_por_linha(  # noqa: UP047
     itens: Sequence[T],
     valores: Sequence[float],
     filtro: str,

@@ -6,7 +6,7 @@ dados brutos e metadados, distinguindo lista vazia de falha.
 """
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from urllib.parse import parse_qs, urlparse
 
 from flowscope.domain.b3 import (
@@ -117,7 +117,7 @@ class B3ReportsRepository:
             source=FONTE_B3,
             endpoint="GetStructuredReports(type=41)",
             request_payload=payload,
-            retrieved_at=datetime.now(timezone.utc).isoformat(),
+            retrieved_at=datetime.now(UTC).isoformat(),
             parser_version=PARSER_VERSION,
         )
         try:

@@ -2,9 +2,16 @@
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import requests
 
+from flowscope.application.market_ports import (
+    MarketIdentityPort,
+    MarketIndexPort,
+    MarketSourceGate,
+)
+from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.infrastructure.b3.encoder import encode_b3_payload
 from flowscope.infrastructure.b3.funds_client.constants import (
     _BASE_URL,
@@ -28,12 +35,44 @@ class _FundosBase:
         session: requests.Session | None = None,
         serializador: SerializadorPorHost | None = None,
         retry_delays: tuple[float, ...] = RETRY_DELAYS,
+        *,
+        identity_port: MarketIdentityPort | None = None,
+        index_port: MarketIndexPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
-        """Inicializa o cliente com cache, sessão HTTP e serializador por host."""
+        """Inicializa o cliente com cache, sessão e portas opcionais."""
         self._cache = cache or CacheManager()
         self._session = session or requests.Session()
         self._serializador = serializador or SerializadorPorHost()
         self._retry_delays = tuple(retry_delays)
+        self._identity_port = identity_port
+        self._index_port = index_port
+        self._gate = gate
+
+    def _mercado_sqlite(self: "_FundosBase") -> bool:
+        """Indica se o gate de mercado está ativo em SQLite."""
+        return (
+            self._gate is not None
+            and self._gate.active_source(DOMINIO_MERCADO) == "sqlite"
+        )
+
+    def _frescor_valido(
+        self: "_FundosBase", chave: str, ttl_dias: int
+    ) -> bool:
+        """Verifica o TTL do metadado de frescor da chave informada."""
+        meta = self._cache.read_meta(chave)
+        if not isinstance(meta, dict):
+            return False
+        bruto = meta.get("cached_at")
+        if not isinstance(bruto, str):
+            return False
+        try:
+            momento = datetime.fromisoformat(bruto)
+        except ValueError:
+            return False
+        if momento.tzinfo is None:
+            momento = momento.replace(tzinfo=UTC)
+        return (datetime.now(UTC) - momento).days < ttl_dias
 
     def _build_token(self: "_FundosBase", payload: dict[str, object]) -> str:
         """Serializa o payload em JSON compacto e codifica em Base64."""

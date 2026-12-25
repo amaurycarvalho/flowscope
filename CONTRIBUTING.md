@@ -34,7 +34,7 @@ cd flowscope
 
 Requisitos:
 
-- Python 3.10+ (versão declarada em `pyproject.toml`; o CI testa Python 3.12 e 3.13 e o build de release usa Python 3.12);
+- Python 3.12+ (versão declarada em `pyproject.toml`; o CI testa Python 3.12 e 3.13 e o build de release usa Python 3.12). A elevação do baseline de Python 3.10 para 3.12 é uma mudança incompatível para instalações via código-fonte que ainda usavam versões anteriores;
 - `make` e `git`;
 - no Linux, `python3-tk` para a interface gráfica;
 - Node.js/npm para o alvo `make duplication` e para `make install-quality-tools` (instala `jscpd@4.0.1` globalmente);
@@ -64,6 +64,27 @@ A suíte completa (com cobertura mínima de 85%) pode ser executada com:
 ```bash
 make test
 ```
+
+Novos testes e testes revisados devem atender aos critérios **TRIMS**:
+
+- **Direcionado (Targeted):** cobre comportamento, requisito ou regressão
+  específica e rastreável;
+- **Confiável (Reliable):** determinístico e isolado, sem rede, relógio real ou
+  banco do usuário;
+- **Informativo (Informative):** nome, estrutura e assertivas identificam
+  claramente o esperado e o obtido;
+- **Manutenível (Maintainable):** baixo acoplamento à implementação, fakes
+  mínimos e sem duplicação de invariantes;
+- **Rápido (Speedy):** unitário/headless por padrão, dentro do teto de testes
+  de UI (`tests/architecture/test_ui_test_budget.txt`, que só encolhe).
+
+O housekeeping de testes após a consolidação SQLite remove, condensa ou
+reaponta apenas testes de persistência legada que servem como dublê de runtime
+ou duplicam cobertura sem valor. Testes de importadores, equivalência, gates
+pré-cutover, rollback, backup/restauração, guardrails de decommission e stores
+legados ainda alcançáveis são preservados; nenhuma remoção pode reduzir a
+cobertura de comportamento alcançável. O inventário e a política completa estão
+em [`docs/misc/persistence.md`](docs/misc/persistence.md).
 
 Cenários lentos, desmarcados por padrão:
 
@@ -117,6 +138,27 @@ Via comando instalado no ambiente virtual ou via módulo:
 .venv/bin/flowscope --create-shortcut       # criar atalho no desktop (Linux)
 .venv/bin/flowscope mcp                     # servidor MCP (stdio)
 .venv/bin/flowscope nav listar /noticias/grupos   # navegar a árvore de conhecimento
+.venv/bin/flowscope persistencia migrar-mercado   # importar/validar/cutover do mercado
+.venv/bin/flowscope persistencia migrar-fundamentos  # importar/validar/cutover de fundamentos
+.venv/bin/flowscope persistencia migrar-direitos-obrigacoes  # importar/validar/cutover de direitos
+.venv/bin/flowscope persistencia migrar-motores-analiticos  # importar/validar/cutover dos motores analíticos
+.venv/bin/flowscope persistencia migrar-documentos-noticias  # importar/validar/cutover de documentos/notícias
+.venv/bin/flowscope persistencia migrar-mapa-mental  # importar/validar/cutover do mapa mental
+.venv/bin/flowscope persistencia migrar-avaliacoes-qualitativas  # importar/validar/cutover das avaliações qualitativas
+.venv/bin/flowscope persistencia migrar-performance  # importar/validar/cutover de Performance
+.venv/bin/flowscope persistencia migrar-calendario  # importar/validar/cutover do calendário
+.venv/bin/flowscope persistencia migrar-cache-metadados  # importar/validar/cutover dos metadados de frescor
+.venv/bin/flowscope persistencia housekeeping --dry-run  # simular housekeeping com TTL
+.venv/bin/flowscope persistencia housekeeping  # remover arquivos legados elegíveis após o TTL
+.venv/bin/flowscope persistencia diagnostico  # diagnóstico operacional read-only (JSON)
+.venv/bin/flowscope persistencia integridade  # verificar integridade do banco principal
+.venv/bin/flowscope persistencia integridade --arquivo backup.db  # validar candidato isolado
+.venv/bin/flowscope persistencia backup --rotulo manual  # gerar backup verificado
+.venv/bin/flowscope persistencia restaurar backup.db --confirmar  # restaurar sob confirmação
+.venv/bin/flowscope persistencia manutencao otimizar  # executar PRAGMA optimize
+.venv/bin/flowscope persistencia manutencao checkpoint  # checkpoint truncado do WAL
+.venv/bin/flowscope persistencia manutencao vacuum --confirmar  # VACUUM explícito com backup
+.venv/bin/flowscope persistencia retencao --dry-run  # simular retenção por allowlist
 .venv/bin/flowscope --help                  # exibir ajuda com todos os parâmetros
 .venv/bin/flowscope --version               # exibir versão
 
@@ -283,5 +325,6 @@ As specs do projeto são escritas em português e usam "DEVE" como termo normati
 - [Painéis da interface](docs/misc/panels.md)
 - [Indicadores calculados](docs/misc/indicators.md)
 - [Fontes de dados](docs/misc/datasources.md)
+- [Persistência local em SQLite](docs/misc/persistence.md)
 - [Servidor MCP e subcomandos `nav`](docs/misc/mcp.md)
 - [Payloads de LLM](docs/misc/llm-payloads.md)

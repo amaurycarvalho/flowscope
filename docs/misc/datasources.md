@@ -123,8 +123,15 @@ Cada linha do segmento `CASH` vira um `TradeDay`:
 | `fin_vol` | `NtlFinVol` |
 | `fin_instr_qty` | `FinInstrmQty` |
 
-**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, sem expiração. Com
-`cache_only`, os dias ausentes não são baixados.
+**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, mantido como
+arquivo original/proveniência enquanto retido pelo housekeeping (após cutover,
+importação/equivalência, backup verificado e TTL configurável em
+`persistence.raw_ttl_days`). Antes do cutover, as negociações são lidas
+desse cache legado; após o cutover (`cutover_state` do domínio `mercado`), as
+cotações normalizadas são persistidas em SQLite e o CSV bruto permanece apenas
+como origem/hash. Com `cache_only`, a disponibilidade é decidida pelos dados
+persistidos após o cutover e os dias ausentes não são baixados. Ver
+[`persistence.md`](persistence.md).
 
 ### 2.2 Carteiras de índice (IBOV, IDIV, IFIX)
 
@@ -158,8 +165,19 @@ Redutor;;;0,99999999;
 
 **Saída normalizada:** `list[str]` com os tickers válidos da carteira.
 
-**Cache:** chave `portfolio_<ÍNDICE>` em JSON, TTL de 7 dias. Resultados vazios
-são invalidados para não congelar falhas transitórias.
+**Persistência dos resultados analíticos:** os históricos JSONL
+`<cache>/fundamental-ratings/<TICKER>.jsonl` e
+`<cache>/fundamental-ratings-simple/<TICKER>.jsonl` são importados pelo domínio
+`motores_analiticos` para o repositório SQLite versionado (`analise_resultado`)
+e snapshots analíticos imutáveis (`snapshot_analitico`), com cutover explícito
+e gate por `cutover_state`; após o cutover os JSONL não são a fonte de verdade.
+Ver [`persistence.md`](persistence.md).
+
+**Cache/snapshot:** antes do cutover, chave `portfolio_<ÍNDICE>` em JSON com
+TTL de 7 dias (resultados vazios são invalidados). Após o cutover, a carteira
+corrente é o snapshot persistido mais recente em SQLite e o cache mantém apenas
+o metadado de frescor (TTL de 7 dias), sem payload JSON; a aquisição opcional
+captura `Qtde. Teórica` e `Part. (%)`. Ver [`persistence.md`](persistence.md).
 
 ### 2.3 Evolução diária dos índices
 
@@ -197,10 +215,12 @@ brasileiro). `null` indica dia sem pregão:
 **Normalização:** pares `(data, fechamento)` (`IndexClose`), ignorando valores
 `null` ou inválidos e ordenando por data.
 
-**Cache:** chave `index_history_<ÍNDICE>_<ANO>` em JSON. O ano corrente tem
-TTL de 1 dia; anos anteriores são tratados como imutáveis. Uma mudança de
-versão de schema (`INDEX_HISTORY_SCHEMA_VERSION`) invalida séries geradas por
-versões anteriores.
+**Cache/série:** antes do cutover, chave `index_history_<ÍNDICE>_<ANO>` em
+JSON. Após o cutover, os fechamentos vivem em SQLite por `(índice, data)`,
+mantendo-se apenas o metadado de frescor/versão no cache; o ano corrente tem
+TTL de 1 dia e anos anteriores são imutáveis. Uma mudança de versão de schema
+(`INDEX_HISTORY_SCHEMA_VERSION`) invalida séries geradas por versões anteriores.
+Ver [`persistence.md`](persistence.md).
 
 ### 2.4 Ações alugadas / _short interest_ (`BTBLendingOpenPosition`)
 
@@ -247,9 +267,13 @@ Content-Type: application/json
 linhas `Market = "Total"`; na ausência da linha `Total`, soma as demais linhas
 do ticker.
 
-**Cache:** por data (`b3_emprestimos_btb-v1_AAAA-MM-DD.json`). Como a B3
+**Cache/saldos:** antes do cutover, por data
+(`b3_emprestimos_btb-v1_AAAA-MM-DD.json`). Após o cutover, os saldos são
+persistidos por instrumento/data em SQLite (com ISIN/empresa/tipo/mercado
+opcionais enriquecendo aliases) e o cache guarda apenas frescor; como a B3
 publica a posição do pregão anterior, a consulta recua até 7 dias. Cache vazio
-é descartado para permitir nova tentativa após a publicação.
+é descartado para permitir nova tentativa após a publicação. Ver
+[`persistence.md`](persistence.md).
 
 ---
 
@@ -810,7 +834,32 @@ campos CVM ausentes como `N/A`.
 (conteúdo bruto histórico, não versionado). A observação persistida de BDR no
 histórico de fundamentos registra `parser_version`; uma mudança de versão
 impede reutilizá-la como definitiva e força o recomputo. O `PARSER_VERSION`
-atual é `bdr-2`.
+atual é `bdr-2`. O histórico fundamentalista usa a fonte ativa do domínio
+`fundamentos`: `<cache>/fundamentos/<TICKER>.json` antes do cutover e a tabela
+SQLite `fundamento_observacao` depois, sem dual-write e preservando os JSON
+legados no lugar. A leitura visível continua limitada à versão atual e a 365
+dias (inclusive no painel de evolução), enquanto o banco arquiva observações
+expiradas sem expurgo automático; a observação é chaveada por
+`(instrumento_id, data)` e mantém `data_referencia` separada.
+
+**Política de cache e sugestão de data:** é considerada cache válido a
+observação completa (com identidade do Fundamentus), na versão de schema atual,
+dentro da retenção de 365 dias e com data igual ou anterior à data local de
+hoje. Para data passada, o cache válido é servido sem rede; para hoje, o cache
+só é servido dentro do TTL de segurança de 24h compartilhado com o provider do
+Fundamentus (`application/fundamental_cache_policy.py`), e valores ausentes ou
+inválidos de `fetched_at` contam como expirados. Após o TTL, a recomputação de
+hoje bem-sucedida substitui a observação completa do mesmo dia; em falha de
+conexão com observação completa existente, o cache é exibido com erro e aviso.
+Sem cache aplicável, a indisponibilidade total de conexão (sem contribuição
+utilizável de nenhuma fonte) sugere a data válida mais próxima — por distância
+absoluta e desempate pela mais antiga na data passada, ou a mais recente
+anterior a hoje — exibida apenas para seleção manual, sem troca automática; a
+sugestão exige cache válido para todos os tickers carregados (interseção) e é
+consultada no repositório SQLite por agregação com `COUNT(DISTINCT
+instrumento_id)` sobre os índices existentes, mantendo o store JSON enquanto o
+gate/legado existir. Sucesso parcial de fallback e falhas de ticker
+inexistente/layout não sugerem data.
 
 ### 4.2 Censuras públicas e condições excepcionais
 
@@ -1112,14 +1161,20 @@ informe mensal fornece somente os totais por ticker das colunas `Debentures` e
 `Certificados_Deposito_Valores_Mobiliarios`, que viram nós **agregados** com a
 última data/versão (nunca a soma de meses).
 
-**Cache por ticker:** `<cache>/direitos-obrigacoes/<TICKER>.json`, escrito
+**Cache por ticker:** antes do cutover do domínio `direitos_obrigacoes`, o
+snapshot fica em `<cache>/direitos-obrigacoes/<TICKER>.json`, escrito
 atomicamente, com `ticker`, `cnpj`, `tipo_ativo`, `assinatura`, `parser_version`,
-`adquirido_em`, `data_referencia`, `fontes` e as listas normalizadas. Se a
-assinatura do conteúdo não mudou, o arquivo é reutilizado sem reescrita. Antes
-de reparsear os datasets, a aquisição compara o hash dos arquivos anuais com o
-registrado em `fontes` no cache anterior; quando todos os datasets necessários
-estão inalterados, o resultado normalizado é reutilizado diretamente, sem
-reextrair ou reinterpretar FRE, FII e, principalmente, SECURIT CRI/CRA.
+`adquirido_em`, `data_referencia`, `fontes` e as listas normalizadas. Depois do
+cutover, a fonte ativa passa a ser exclusivamente o snapshot corrente da tabela
+SQLite `direitos_obrigacoes_snapshot` (um registro por `instrumento_id`, com
+cabeçalho tipado e payload completo), sem dual-write; o arquivo legado
+permanece no lugar. Se a assinatura do conteúdo não mudou, o armazenamento
+ativo é reutilizado sem reescrita. Antes de reparsear os datasets, a aquisição
+compara o hash dos arquivos anuais com o registrado em `fontes` no snapshot
+anterior; quando todos os datasets necessários estão inalterados, o resultado
+normalizado é reutilizado diretamente, sem reextrair ou reinterpretar FRE, FII
+e, principalmente, SECURIT CRI/CRA. A navegação da árvore/Chat é cache-only,
+sem downloads, e usa a mesma porta gateada (`TitulosRepository`).
 
 **Inferência a partir de resumos (opcional):** quando a flag
 `renda_fixa.inferir_no_resumo` está ligada (padrão `false`), há LLM configurada
@@ -1190,7 +1245,11 @@ rate-limit padrão de 1 segundo entre requisições.
 
 **Cache:** condicional com frescor de 1 hora, revalidação a cada 1 hora,
 TTL de segurança de 24 horas e retenção de 30 dias. O validador primário é a
-`Data últ cot`; os HTTP (`ETag`/`Last-Modified`) são secundários.
+`Data últ cot`; os HTTP (`ETag`/`Last-Modified`) são secundários. O TTL de
+segurança é a constante compartilhada
+`TTL_SEGURANCA_FUNDAMENTOS` de `application/fundamental_cache_policy.py`, também
+usada pelo histórico de fundamentos para decidir se a observação de hoje pode
+ser servida sem rede.
 
 ### 6.2 Proventos de ações e FIIs
 
@@ -1319,14 +1378,41 @@ Além dos caches por data, a aplicação mantém:
 | `<cache>/documentos-relevantes/...` | PDFs de documentos relevantes |
 | `<cache>/noticias/...` | HTML e índice de notícias |
 | `<cache>/bdr/...` | PDFs de avisos de BDR |
-| `<cache>/document-summaries/...` | Resumos de documentos/notícias |
-| `<cache>/document-texts/...` | Textos extraídos de documentos/notícias |
-| `<cache>/guidance/...` | Guidance de distribuição por FII |
+| `<cache>/document-summaries/...` | Resumos de documentos/notícias (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
+| `<cache>/document-texts/...` | Textos extraídos de documentos/notícias (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
+| `<cache>/guidance/...` | Guidance de distribuição por FII (legado somente leitura após o cutover; fonte passa a ser o SQLite) |
 | `<cache>/cvm/<DATASET>/<ANO>/` | ZIPs/CSVs brutos, hash e metadados da CVM (inclui `registro_fundo_classe` e `cad_cia_estrang`) |
-| `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência |
-| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt |
+| `<cache>/fundamentos/<TICKER>.json` | Observações fundamentalistas legadas (origem somente leitura; após o cutover a fonte é o SQLite) |
+| `<cache>/direitos-obrigacoes/<TICKER>.json` | Títulos de renda fixa normalizados, com assinatura e proveniência (origem somente leitura; após o cutover a fonte é o snapshot SQLite) |
+| `<cache>/direitos-obrigacoes/inferencias/<TICKER>.json` | Direitos e obrigações inferidos dos resumos, com proveniência e versão do prompt (legado somente leitura após o cutover) |
 | `<cache>/calendar/holidays/<ANO>.json` | Feriados anuais normalizados, TTL e metadados de origem |
 | `<cache>/calendar/locks/calendar.lock` | Lock dedicado da gravação do calendário |
+
+### 9.4 Fronteira entre fontes/cache e dados persistidos
+
+As fontes externas continuam sendo baixadas para o cache local acima e os
+arquivos originais (CSV, JSON, PDF, HTML, ZIP) permanecem no filesystem. A
+fundação de persistência SQLite fica em um diretório de dados persistente
+próprio (`<data_dir>/flowscope.db`), separado do cache e da configuração:
+metadados estruturados migrados dos stores legados passam a residir no banco,
+enquanto arquivos brutos/revalidáveis permanecem referenciados por caminho
+relativo à raiz lógica do acervo. O `config.json` continua em
+`~/.flowscope/config.json`.
+
+A arquitetura da base, a segurança, os limites, as migrações, o backup, a
+matriz decimal, o framework de importação legada (incluindo fundamentos e
+direitos/obrigações), os gates por domínio e o inventário classificado de todos
+os stores estão documentados em [Persistência local em SQLite](persistence.md).
+Na Etapa 3, `fundamentos/<TICKER>.json` e `direitos-obrigacoes/<TICKER>.json`
+são os DSP migrados; na Etapa 5, resumos, textos, índice de notícias, hashes,
+URLs, `guidance` e inferências de direitos/obrigações passam ao banco central
+sob o domínio `documentos_noticias`, com FTS5 e gate de fonte ativa. Na Etapa
+6, `mind-maps/<TICKER>.json` e `fundamental-qualitative/<TICKER>.json` passam
+aos domínios `mapa_mental` e `avaliacoes_qualitativas` (payload canônico,
+projeções, gate de fonte ativa, importação/equivalência e cutover próprios),
+com token de estado do mapa incorporado à assinatura do Chat. PDFs e HTML
+originais, `informe-mensal`, brutos/metadados CVM e ratings permanecem no
+cache/filesystem.
 
 O catálogo de notícias e a árvore de conhecimento do Chat AI/MCP leem apenas
 esse cache local; a atualização de novos itens acontece por ação explícita de
@@ -1430,7 +1516,7 @@ somente-cache; a atualização forçada ocorre na CLI, na GUI ou nas cargas.
 ## 11. Avaliação fundamentalista Graham e Buffett
 
 - **Ações:** o adaptador da avaliação consome o parser do Fundamentus, incluindo indicadores e campos brutos de margens, liquidez corrente, dívida bruta/líquida, EBIT, lucro líquido, receita, rendimentos e volume médio de 2 meses, sempre registrando fonte (`FUNDAMENTUS`), data de referência e limitações. Esses campos brutos são persistidos em `AnaliseFundamental` (schema 3) e chegam ao pacote de avaliação. Séries históricas anuais de 5–10 anos e fluxo de caixa livre não estão disponíveis nessa fonte: enquanto não houver provedor, os critérios dependentes ficam `SEM_DADOS`; `GB_CRITERIA_V2` pode usar proxies correntes e `GB_VALUATION_V1` capitaliza o LPA corrente, com limitações explícitas, sem simular série histórica.
-- **Qualitativos:** o store `~/.cache/flowscope/fundamental-qualitative/<TICKER>.json` aceita avaliações estruturadas validadas (moat, gestão, compreensibilidade, previsibilidade e governança); sem evidência rastreável a rubrica é ignorada e o critério permanece `SEM_DADOS`.
+- **Qualitativos:** o store legado `~/.cache/flowscope/fundamental-qualitative/<TICKER>.json` aceita avaliações estruturadas validadas (moat, gestão, compreensibilidade, previsibilidade e governança); sem evidência rastreável a rubrica é ignorada e o critério permanece `SEM_DADOS`. Após o cutover do domínio `avaliacoes_qualitativas`, a fonte ativa é o repositório SQLite `avaliacao_qualitativa` (ver `persistence.md`), mantendo os mesmos contratos de leitura e escrita única.
 - **Units e fallback:** tickers `11` sem classificação determinística (ex.: units) usam o rótulo de exibição (`Papel`/`FII`/`BDR`) para selecionar a classe; a fonte do fallback fica registrada no pacote.
 - **BDRs:** usam identidade e dados disponíveis, mas fundamentos da companhia subjacente, exposição cambial, proporção BDR/ativo, spread e governança podem estar ausentes e viram `SEM_DADOS`/`Inconclusivo`.
 - **ETFs:** dados de look-through, custos, tracking error/difference, réplica, custódia e spread não são fornecidos pelas fontes atuais; a ausência é registrada como `SEM_DADOS` e impede conclusão enquanto a cobertura não bastar.
@@ -1440,3 +1526,37 @@ somente-cache; a atualização forçada ocorre na CLI, na GUI ou nas cargas.
 - **Avaliações qualitativas assistidas por IA:** entradas estruturadas com conclusão, evidências, fontes, data, premissas, confiança, limitações e modelo/prompt; sem evidência rastreável são rejeitadas, contradição/desatualização viram `CONFLITANTE`/`DESATUALIZADO`, e qualquer recomendação direta da IA é ignorada (o motor determinístico é a única fonte da recomendação).
 - **Perfil simplificado:** possui adaptador próprio em `application/fundamental_simplificado/adapter.py`, que lê `AnaliseFundamental` sem mutá-la e sem alterar `DadosAvaliacao`/codec do motor principal. O adaptador obtém diretamente `metricas.ffo_12m` quando presente, recupera `ffo_12m` da evidência das métricas de FII ou de `margens.ffo_receita_12m × receita` (com aproximação registrada), além de `margens.ffo_receita_12m`, `cap_rate`, `vacancia_media`, `qtd_imoveis`, `lucro_liquido`, dividendos 12m totais e `nav_ajustado` parcial por haircut de vacância. P/VP, DY, P/FFO, valor de mercado e dividendos derivados são marcados como aproximações. O FFO 12m bruto do FII de tijolo continua sendo insumo apenas do pacote simplificado; o `ffo_12m` do pacote principal permanece `None`. O perfil ativo é parâmetro interno de `config.json`, sem exibição na interface.
 - **Persistência simplificada:** resultados e histórico ficam em `~/.cache/flowscope/fundamental-ratings-simple/<TICKER>.jsonl` (schema próprio versionado), diretório distinto do histórico principal (`fundamental-ratings`), com escrita atômica, tolerância a linha inválida e compactação somente explícita.
+
+
+## Persistência consolidada da Etapa 7
+
+- **Performance:** `performance/latest.json` e `performance/<sha256>.json` são
+  importados para `performance_snapshot`/`performance_cache` (e tabelas de
+  itens por benchmark/ticker) no domínio de cutover `performance`. Retornos,
+  retorno do índice e excesso usam `REAL` justificado na matriz decimal;
+  observações e flags são inteiros. O cache é reutilizado pela chave lógica
+  versionada e todos os consumidores (GUI, headless, chat, CLI, exportação e
+  MCP) leem a fonte ativa gateada.
+- **Calendário:** `<cache>/calendar/holidays/<ANO>.json` passa ao domínio
+  `calendario` (`calendario_ano`/`calendario_feriado`), preservando origem, URL,
+  instantes, TTL por recência, `published`/marcador negativo e retenção de anos.
+  Consulta/exportação/atualização de feriados usam o serviço da composição.
+- **Metadados de frescor:** metadados dos caches condicionais
+  (`portfolio_*`, `fundos_listados_*`, `fund_resolution_*`, `fund_classes_*`,
+  `codecvm_*`, `fund_identity_fresh_*`, `index_history_*`,
+  `b3_emprestimos_*`, `fundamentus_*`, `cvm_*`) vão para `cache_estado` no
+  domínio `cache_metadados`, mantendo payloads em arquivo. O `CacheManager`
+  gateado centraliza a leitura/gravação de frescor.
+- **Automação, backup e housekeeping:** a migração/cutover automáticos one-way
+  rodam sob o lock global nos pontos de escrita, com backup verificado antes da
+  ativação e retenção configurável; `flowscope persistencia housekeeping
+  [--dry-run]` reporta elegíveis, preservados e removidos, preservando
+  originais, CVM bruta, caches REV de providers, configuração, logs, locks e
+  backups. Ver [`persistence.md`](persistence.md).
+- **Operação e diagnóstico (Etapa 8):** `flowscope persistencia diagnostico`,
+  `integridade`, `backup`, `restaurar`, `manutencao` e `retencao` operam sobre
+  a persistência local com JSON em `stdout`, confirmação explícita nas ações
+  destrutivas e sem SQL livre nem carregamento de extensões; a aba "Sobre"
+  expõe apenas diagnóstico read-only e ações seguras. Nenhum domínio de negócio
+  fora do escopo (como `llm-chat-rag`) é adicionado por essas operações. Ver
+  [`persistence.md`](persistence.md).

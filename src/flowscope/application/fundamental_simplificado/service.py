@@ -6,7 +6,7 @@ import itertools
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Protocol
 
 from flowscope.application.fundamental_simplificado.adapter import (
@@ -82,7 +82,7 @@ class AvaliacaoFundamentalSimplificadaService:
         """Inicializa o serviço com store e configuração versionada."""
         self._store = store
         self._parametros = parametros
-        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._now = now or (lambda: datetime.now(UTC))
 
     @property
     def parametros(self: AvaliacaoFundamentalSimplificadaService) -> ParametrosSimplificados:

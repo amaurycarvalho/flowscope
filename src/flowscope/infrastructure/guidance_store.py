@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import threading
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -157,10 +157,10 @@ def _prioridade_metodo(metodo: str) -> int:
 def _momento(valor: datetime | None) -> datetime:
     """Normaliza o momento da avaliação para comparação, com piso estável."""
     if valor is None:
-        return datetime.min.replace(tzinfo=timezone.utc)
+        return datetime.min.replace(tzinfo=UTC)
     if valor.tzinfo is None:
-        return valor.replace(tzinfo=timezone.utc)
-    return valor.astimezone(timezone.utc)
+        return valor.replace(tzinfo=UTC)
+    return valor.astimezone(UTC)
 
 
 def _entradas_de(dados: object) -> dict[str, AvaliacaoGuidance]:
@@ -330,5 +330,5 @@ def _datetime_de(valor: object) -> datetime | None:
     except ValueError:
         return None
     return momento if momento.tzinfo is not None else momento.replace(
-        tzinfo=timezone.utc
+        tzinfo=UTC
     )

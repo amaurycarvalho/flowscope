@@ -169,6 +169,8 @@ PROTOCOLO = (
     "- buscar(caminho, regex, em=[...], max) -> nós cujos campos casam "
     "(busca determinística)\n"
     "- buscar_semantico(caminho, consulta, max) -> nós por similaridade\n"
+    "- buscar_textual(caminho, consulta, max) -> busca lexical no índice "
+    "textual (caminho obrigatório)\n"
     "- resetar_navegacao() -> descarta o histórico de navegação\n\n"
     "### Formato de resposta (JSON estrito)\n"
     '{"resposta": "<texto ou null>", "solicitacoes": ['
@@ -183,10 +185,14 @@ PROTOCOLO = (
     "- Busca regex: timeout de 100 ms, máx. 50 resultados, padrões "
     "catastróficos bloqueados.\n"
     "- Recomendado: usar contar/existe antes de listar em ramos grandes; "
-    "para grupos grandes use o nó `indice` ou `buscar` em vez de listar tudo.\n"
+    "para grupos grandes use o nó `indice`, `buscar` ou `buscar_textual` "
+    "em vez de listar tudo.\n"
     "- Se `buscar_semantico` responder `indice_indisponivel`, use "
     "`buscar(caminho, regex, em=[...])` (busca determinística por campos) — "
-    "não desista da busca.\n\n"
+    "não desista da busca.\n"
+    "- Se `buscar_textual` responder `indice_indisponivel`, use "
+    "`buscar(caminho, regex, em=[...])` ou `obter(caminho)` — não liste o "
+    "ramo inteiro.\n\n"
     "### Como responder\n"
     "- Nunca responda prometendo navegar (\"vou abrir\", \"preciso ler\"): se "
     "faltam dados, emita `solicitacoes` com `resposta: null` e só finalize "
@@ -208,18 +214,28 @@ _RAMOS_CHAVES = {
 
 
 def assinatura_estado(
-    caminhos: Iterable[Path], watchlist: Iterable[str]
+    caminhos: Iterable[Path],
+    watchlist: Iterable[str],
+    tokens_estado: Iterable[tuple[str, str]] = (),
 ) -> str:
-    """Deriva a assinatura do estado a partir de arquivos e watchlist.
+    """Deriva a assinatura do estado a partir de arquivos, tokens e watchlist.
 
-    Usa o caminho e o mtime de cada arquivo, além da watchlist, de forma
-    determinística e independente da ordem de entrada.
+    Usa o caminho e o mtime de cada arquivo, os tokens determinísticos da fonte
+    ativa e a watchlist, de forma determinística e independente da ordem.
     """
     digest = hashlib.sha256()
     for caminho in sorted({str(c) for c in caminhos}):
         digest.update(caminho.encode("utf-8"))
         digest.update(b"\x00")
         digest.update(str(_mtime(caminho)).encode("ascii"))
+        digest.update(b"\x00")
+    for ticker, token in sorted(
+        {(str(t), str(v)) for t, v in tokens_estado}
+    ):
+        digest.update(b"token:")
+        digest.update(ticker.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(token.encode("utf-8"))
         digest.update(b"\x00")
     for ticker in watchlist:
         digest.update(str(ticker).encode("utf-8"))

@@ -14,6 +14,7 @@ from flowscope.domain.fundamental.qualitative import (
     AvaliacaoQualitativaIA,
     EvidenciaQualitativa,
 )
+from flowscope.infrastructure.conditional_cache_types import _atomic_write_bytes
 
 logger = logging.getLogger("flowscope")
 
@@ -101,3 +102,67 @@ class JsonQualitativeEvaluationStore(QualitativeEvaluationProvider):
         if not isinstance(item, Mapping):
             return None
         return _avaliacao_de_dict(item)
+
+    def salvar(
+        self: "JsonQualitativeEvaluationStore",
+        ticker: str,
+        avaliacao: AvaliacaoQualitativaIA,
+    ) -> str:
+        """Grava a avaliação no JSON legado de forma atômica."""
+        caminho = self._dir / f"{ticker.strip().upper()}.json"
+        dados = self._carregar(ticker)
+        avaliacoes = dados.get("avaliacoes")
+        if not isinstance(avaliacoes, dict):
+            avaliacoes = {}
+        criterio = avaliacao.criterio
+        existente = criterio in avaliacoes
+        avaliacoes[criterio] = _avaliacao_para_dict(avaliacao)
+        dados["avaliacoes"] = avaliacoes
+        payload = json.dumps(dados, ensure_ascii=False, default=str).encode(
+            "utf-8"
+        )
+        self._dir.mkdir(parents=True, exist_ok=True)
+        _atomic_write_bytes(caminho, payload)
+        return "updated" if existente else "inserted"
+
+
+def _avaliacao_para_dict(avaliacao: AvaliacaoQualitativaIA) -> dict:
+    """Serializa a avaliação no formato legado por ticker."""
+    return {
+        "criterio": avaliacao.criterio,
+        "conclusao": avaliacao.conclusao,
+        "evidencias": [
+            {
+                "id_fonte": item.id_fonte,
+                "fonte": item.fonte,
+                "trecho": item.trecho,
+                "data": item.data.isoformat() if item.data else None,
+            }
+            for item in avaliacao.evidencias
+        ],
+        "fontes": list(avaliacao.fontes),
+        "data_referencia": (
+            avaliacao.data_referencia.isoformat()
+            if avaliacao.data_referencia
+            else None
+        ),
+        "premissas": list(avaliacao.premissas),
+        "confianca": (
+            str(avaliacao.confianca)
+            if avaliacao.confianca is not None
+            else None
+        ),
+        "limitacoes": list(avaliacao.limitacoes),
+        "modelo": avaliacao.modelo,
+        "prompt_version": avaliacao.prompt_version,
+        "valor_rubrica": (
+            str(avaliacao.valor_rubrica)
+            if avaliacao.valor_rubrica is not None
+            else None
+        ),
+        "recomendacao": avaliacao.recomendacao,
+        "contraditoria": bool(avaliacao.contraditoria),
+        "valido_ate": (
+            avaliacao.valido_ate.isoformat() if avaliacao.valido_ate else None
+        ),
+    }

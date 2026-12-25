@@ -1,7 +1,7 @@
 """Fonte de documentos de fatos relevantes para o VectorStore do llm-chat."""
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from flowscope.application.structured_ports import RegulacaoRepository
 from flowscope.domain.chat import DocumentoIndexavel, DocumentSource
@@ -36,7 +36,7 @@ class MaterialFactsSource(DocumentSource):
         code_cvm = self._repository.resolver_code_cvm(ticker)
         if code_cvm is None:
             return []
-        fim = datetime.now(timezone.utc).date()
+        fim = datetime.now(UTC).date()
         inicio = fim - timedelta(days=self._dias)
         documentos: list[DocumentoIndexavel] = []
         for categoria in CategoriaMaterialFact:

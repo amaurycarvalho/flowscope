@@ -55,8 +55,10 @@ class DocumentCatalog:
     def __init__(
         self: "DocumentCatalog",
         cache_dir: Path | None = None,
-        summary_store: JsonDocumentSummaryStore | None = None,
-        text_store: JsonDocumentTextStore | None = None,
+        summary_store: object | None = None,
+        text_store: object | None = None,
+        repo: object | None = None,
+        gate: object | None = None,
     ) -> None:
         """Inicializa o catálogo com o diretório raiz e os stores de conteúdo."""
         self._base = (
@@ -64,6 +66,8 @@ class DocumentCatalog:
             if cache_dir is not None
             else CacheManager().get_cache_dir()
         )
+        self._repo = repo
+        self._gate = gate
         self._store = (
             summary_store
             if summary_store is not None
@@ -81,12 +85,12 @@ class DocumentCatalog:
         return self._base
 
     @property
-    def summary_store(self: "DocumentCatalog") -> JsonDocumentSummaryStore:
+    def summary_store(self: "DocumentCatalog") -> object:
         """Retorna o store de resumos associado ao catálogo."""
         return self._store
 
     @property
-    def text_store(self: "DocumentCatalog") -> JsonDocumentTextStore:
+    def text_store(self: "DocumentCatalog") -> object:
         """Retorna o store de textos associado ao catálogo."""
         return self._text_store
 
@@ -107,7 +111,50 @@ class DocumentCatalog:
             )
         )
         arquivos = [_enriquecer(arquivo, resumos, self._base) for arquivo in arquivos]
+        self._persistir_metadados(chave, arquivos)
         return montar_catalogo(chave, arquivos)
+
+    def _persistir_metadados(
+        self: "DocumentCatalog", ticker: str, arquivos: list[DocumentoArquivo]
+    ) -> None:
+        """Persistir metadados do catálogo quando a fonte SQLite está ativa."""
+        repo = self._repo
+        gate = self._gate
+        if repo is None or gate is None:
+            return
+        try:
+            from flowscope.domain.persistence import DOMINIO_DOCUMENTOS_NOTICIAS
+            from flowscope.infrastructure.persistence.documents_repository import (
+                escopo_documentos,
+            )
+
+            if gate.active_source(DOMINIO_DOCUMENTOS_NOTICIAS) != "sqlite":  # type: ignore[attr-defined]
+                return
+            escopo = escopo_documentos(ticker)
+            repo.sincronizar_catalogo(  # type: ignore[attr-defined]
+                escopo=escopo,
+                ticker=ticker,
+                documentos=(
+                    {
+                        "chave": chave_documento(
+                            arquivo.caminho, self._base
+                        ),
+                        "categoria": arquivo.categoria,
+                        "ano": arquivo.ano,
+                        "mes": arquivo.mes,
+                        "tipo_arquivo": arquivo.tipo,
+                    }
+                    for arquivo in arquivos
+                ),
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger("flowscope").warning(
+                "Falha ao persistir metadados do catálogo de %s",
+                ticker,
+                exc_info=True,
+            )
 
 
 def _enriquecer(

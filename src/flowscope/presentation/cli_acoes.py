@@ -111,6 +111,7 @@ def atualizar_fundamentos(data: date, nucleo: object | None = None) -> dict:
     fallbacks, grava o histórico e registra o marcador da última carga.
     """
     from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
         montar_nucleo,
         registrar_carga_fundamentos,
     )
@@ -119,6 +120,7 @@ def atualizar_fundamentos(data: date, nucleo: object | None = None) -> dict:
     watchlist = last_tickers()
     if not watchlist:
         raise AcaoError("watchlist_ausente", "last_tickers vazio ou ausente")
+    executar_migracao_automatica(nucleo)
     data, resolucao = _resolver_referencia(nucleo, data)
     progresso_stderr(f"Análise de mercado para {data.isoformat()}...")
     resultado = nucleo.analyze.execute(data, watchlist, config=SamplingConfig())
@@ -150,12 +152,16 @@ def atualizar_performance(data: date, nucleo: object | None = None) -> dict:
     de benchmark ou de gravação do snapshot são recuperáveis: o comando conclui
     com o que foi possível calcular e registra o desfecho.
     """
-    from flowscope.presentation.composicao import montar_nucleo
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
     nucleo = nucleo or montar_nucleo()
     watchlist = last_tickers()
     if not watchlist:
         raise AcaoError("watchlist_ausente", "last_tickers vazio ou ausente")
+    executar_migracao_automatica(nucleo)
     data, resolucao = _resolver_referencia(nucleo, data)
     config = SamplingConfig()
     logger.info(
@@ -328,9 +334,14 @@ def _resposta_performance(
 def atualizar_feriados(anos: list[int] | None = None) -> dict:
     """Revalida anos do calendário na ANBIMA e devolve o estado de cada um."""
     from flowscope.application.calendar.service import ESTADO_INDISPONIVEL
-    from flowscope.infrastructure.calendar import build_calendar_services
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
-    service = build_calendar_services().service
+    nucleo = montar_nucleo()
+    executar_migracao_automatica(nucleo)
+    service = nucleo.calendar.service
     alvos = sorted(set(anos or [date.today().year]))
     resultados: dict[str, object] = {}
     falha = False
@@ -354,11 +365,15 @@ def _desfecho_documentos(resultado: object) -> str:
 
 def atualizar_documentos(data: date, ticker: str | None = None) -> dict:
     """Adquire os documentos da data para um ticker ou para a watchlist inteira."""
-    from flowscope.presentation.composicao import montar_nucleo
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
     nucleo = montar_nucleo()
     watchlist = last_tickers()
     alvos = _resolver_alvos(watchlist, ticker)
+    executar_migracao_automatica(nucleo)
     data, resolucao = _resolver_referencia(nucleo, data)
     resultados = _adquirir_por_ticker(nucleo, alvos, data)
     resposta: dict = {
@@ -406,9 +421,13 @@ def _adquirir_por_ticker(
 
 def atualizar_noticias(data: date) -> dict:
     """Executa a aquisição incremental das notícias do Plantão B3."""
-    from flowscope.presentation.composicao import montar_nucleo
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
     nucleo = montar_nucleo()
+    executar_migracao_automatica(nucleo)
     data, resolucao = _resolver_referencia(nucleo, data)
     progresso_stderr(f"Notícias para {data.isoformat()}...")
     aquisicao: AquisicaoNoticias = nucleo.aquisicao_noticias

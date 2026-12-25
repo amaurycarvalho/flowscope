@@ -36,9 +36,12 @@ class _FakeUseCase:
 def test_exportar_vwap_usa_data_local_resolvida(tmp_path, monkeypatch):
     _FakeUseCase.captured = []
     monkeypatch.setattr(cli_consultas, "date", _FakeDate)
+    import flowscope.presentation.composicao as comp
+
     monkeypatch.setattr(
-        "flowscope.infrastructure.calendar.build_calendar_services",
-        lambda: _FakeCalendar(),
+        comp,
+        "montar_nucleo",
+        lambda: SimpleNamespace(calendar=_FakeCalendar()),
     )
     monkeypatch.setattr(client_module, "B3Client", lambda **kwargs: object())
     monkeypatch.setattr(

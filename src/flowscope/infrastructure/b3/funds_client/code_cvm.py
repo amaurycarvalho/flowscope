@@ -1,6 +1,7 @@
 """Resolução API-only do codeCVM e do nome de negociação de um ticker na B3."""
 
 import logging
+from datetime import UTC, datetime
 
 import requests
 
@@ -150,6 +151,25 @@ def _identidade_de(dados: dict) -> dict[str, object]:
     return resultado
 
 
+def _identidade_das_aliases(aliases: object) -> dict[str, object]:
+    """Reconstrói a identidade da empresa listada a partir dos aliases."""
+    mapa: dict[str, str] = {}
+    for alias in aliases:  # type: ignore[union-attr]
+        if getattr(alias, "vigente_ate", None) is None:
+            mapa.setdefault(str(alias.tipo), str(alias.valor))
+    resultado = {
+        "codeCVM": mapa.get("code_cvm"),
+        "nome": mapa.get("nome_exibicao"),
+        "typeBDR": mapa.get("tipo_bdr"),
+        "cnpj": mapa.get("cnpj"),
+        "segmento": mapa.get("segmento"),
+        "isin": mapa.get("isin"),
+        "disponivel": True,
+        "encontrado": bool(mapa),
+    }
+    return resultado
+
+
 class FundosCodeCvmMixin:
     """Mixin com resolução de ticker→codeCVM e nome, exclusivamente via API."""
 
@@ -204,6 +224,8 @@ class FundosCodeCvmMixin:
         persistido, ele é servido como fallback sem nova gravação.
         """
         key = self._chave_cache("codecvm", ticker.strip().upper())
+        if self._mercado_sqlite() and self._identity_port is not None:
+            return self._identidade_empresa_sqlite(ticker, key)
 
         def _fetch() -> dict[str, object]:
             return self._consultar_empresa_por_api(ticker)
@@ -227,6 +249,65 @@ class FundosCodeCvmMixin:
             )
             return _identidade_item(None, disponivel=False)
         return _identidade_de(payload)
+
+    def _identidade_empresa_sqlite(
+        self: "FundosCodeCvmMixin", ticker: str, key: str
+    ) -> dict[str, object]:
+        """Pós-cutover: aliases no banco e apenas frescor no cache."""
+        persistida = _identidade_das_aliases(
+            self._identity_port.obter_aliases(ticker)
+        )
+        if self._frescor_valido(key, TTL_CODIGO_CVM_DIAS) and persistida[
+            "encontrado"
+        ]:
+            return persistida
+        try:
+            identidade = self._consultar_empresa_por_api(ticker)
+        except requests.RequestException:
+            if persistida["encontrado"]:
+                return persistida
+            logger.warning(
+                "Falha ao resolver identidade do ticker %s", ticker, exc_info=True
+            )
+            return _identidade_item(None, disponivel=False)
+        if identidade.get("encontrado"):
+            self._salvar_identidade_aliases(ticker, identidade)
+            self._cache.write_meta(
+                key,
+                {
+                    "cached_at": datetime.now(UTC).isoformat(),
+                    "ticker": ticker.strip().upper(),
+                },
+            )
+        return identidade
+
+    def _salvar_identidade_aliases(
+        self: "FundosCodeCvmMixin",
+        ticker: str,
+        identidade: dict[str, object],
+    ) -> None:
+        """Grava aliases da empresa listada no registro de instrumentos."""
+        aliases = {
+            "code_cvm": identidade.get("codeCVM"),
+            "nome_exibicao": identidade.get("nome"),
+            "tipo_bdr": identidade.get("typeBDR"),
+            "cnpj": identidade.get("cnpj"),
+            "isin": identidade.get("isin"),
+            "segmento": identidade.get("segmento"),
+        }
+        filtrados = {
+            tipo: str(valor)
+            for tipo, valor in aliases.items()
+            if valor is not None and str(valor).strip()
+        }
+        if not filtrados:
+            return
+        self._identity_port.salvar_aliases(
+            ticker.strip().upper(),
+            filtrados,
+            fonte="B3",
+            observado_em=datetime.now(UTC).isoformat(),
+        )
 
     def _consultar_empresa_por_api(
         self: "FundosCodeCvmMixin", ticker: str

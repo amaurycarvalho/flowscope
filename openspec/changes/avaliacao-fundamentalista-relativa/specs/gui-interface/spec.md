@@ -4,7 +4,7 @@
 
 ### Requirement: Colunas da tabela fundamentalista
 
-A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, Graham, Buffett, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas. Quando o perfil ativo for `GB_RELATIVE_V1`, as colunas `Graham` e `Buffett` DEVEM ser substituídas por `Qualidade Relativa` e `Preço Relativo`, seguidas de `Confiança Relativa` antes de `VP (VP/Cota)`, com células de qualidade/preço exibindo classificação, percentil e universo, e `N/A` quando não houver avaliação.
+A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, Graham, Buffett, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. As colunas `Graham` e `Buffett` DEVEM ficar ocultas por padrão no perfil absoluto, podendo ser reexibidas pela seleção de colunas do diálogo `Filtrar Fundamentos`. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas. Quando o perfil ativo for `GB_RELATIVE_V1`, as colunas `Graham` e `Buffett` DEVEM ser substituídas por `Qualidade Relativa` e `Preço Relativo`, seguidas de `Confiança Relativa` antes de `VP (VP/Cota)`, com células de qualidade/preço exibindo classificação, percentil e universo, e `N/A` quando não houver avaliação; essas colunas relativas de resultado DEVEM ficar ocultas por padrão, podendo ser reexibidas pela seleção de colunas do diálogo.
 
 #### Scenario: Colunas de identidade preenchidas
 - **WHEN** a tabela é renderizada para um ticker conhecido
@@ -76,7 +76,11 @@ A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tip
 
 #### Scenario: Graham e Buffett posicionadas entre P / PT e VP
 - **WHEN** a tabela é renderizada
-- **THEN** as colunas `Graham` e `Buffett` DEVEM ser exibidas imediatamente após `P / PT` e imediatamente antes de `VP (VP/Cota)`, nesta ordem
+- **THEN** as colunas `Graham` e `Buffett` DEVEM ocupar essa ordem imediatamente após `P / PT` e imediatamente antes de `VP (VP/Cota)`, ficando ocultas por padrão no perfil absoluto até serem marcadas no diálogo
+
+#### Scenario: Colunas de resultado ocultas por padrão
+- **WHEN** a tabela é renderizada com dados para os tickers e o usuário não configurou colunas manualmente
+- **THEN** no perfil absoluto, `Graham` e `Buffett` NÃO DEVEM ser exibidas por padrão, e no perfil relativo, `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` NÃO DEVEM ser exibidas por padrão, podendo ser reexibidas pela seleção de colunas do diálogo `Filtrar Fundamentos`
 
 #### Scenario: Recomendações conclusivas exibem recomendação e confiança
 - **WHEN** existem avaliações conclusivas Graham ou Buffett no perfil simplificado para o ticker
@@ -92,7 +96,7 @@ A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tip
 
 #### Scenario: Perfil relativo substitui colunas absolutas
 - **WHEN** a tabela é renderizada com `GB_RELATIVE_V1` ativo
-- **THEN** as colunas `Graham` e `Buffett` NÃO DEVEM existir, e `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` DEVEM ocupar seu lugar antes de `VP (VP/Cota)`
+- **THEN** as colunas `Graham` e `Buffett` NÃO DEVEM existir, e `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` DEVEM ocupar seu lugar antes de `VP (VP/Cota)`, ocultas por padrão até serem marcadas no diálogo
 
 #### Scenario: Célula relativa com classificação, percentil e universo
 - **WHEN** existe avaliação relativa concluída para o ticker

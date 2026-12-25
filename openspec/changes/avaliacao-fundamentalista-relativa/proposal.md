@@ -2,6 +2,8 @@
 
 **Estado de planejamento:** esta change é uma proposta e REQUER revisão e aprovação explícita antes de qualquer implementação.
 
+**Persistência reconciliada pela Etapa 4:** esta change usa o repositório SQLite de motores analíticos (`persistencia-motores-analiticos`). Os snapshots de universo são persistidos como `snapshot_analitico` imutáveis endereçados por hash e as avaliações relativas em `analise_resultado` (`tipo_analise='relativa'`, perfil `gb_relative_v1`, versão, data, fingerprint, status e `snapshot_hash` com integridade referencial), sem store nem arquivo próprio de resultados.
+
 ## Why
 
 O FlowScope já avalia ativos em termos absolutos por Graham e Buffett, mas não responde como um ativo se posiciona em relação aos seus pares de mercado. Um perfil relativo permite comparar ações e FIIs de tijolo dentro de universos compatíveis, sem transformar posição relativa em recomendação absoluta e sem expor avaliações históricas a viés de sobrevivência.
@@ -12,13 +14,13 @@ A entrega é necessária agora porque o mecanismo de perfis, o adaptador de mét
 
 - Adicionar o perfil opcional `GB_RELATIVE_V1`, selecionável apenas por `config.json` no campo `fundamental_profile` com valor normalizado `gb_relative_v1`; `GB_SIMPLE_V1` (`gb_simple_v1`) permanece o padrão e instalações existentes não mudam automaticamente.
 - Rejeitar explicitamente valor presente e desconhecido de `fundamental_profile` no módulo fundamentalista, sem fallback silencioso para outro perfil; chave ausente ou vazia continua usando o padrão.
-- Criar domínio, aplicação, adaptador, resultado, codec e stores próprios do perfil relativo, sem reutilizar `Recomendacao`, `Filosofia` nem alterar critérios, resultados ou históricos de Graham/Buffett.
+- Criar domínio, aplicação, adaptador, resultado e codec próprios do perfil relativo, persistidos pelo repositório de motores analíticos, sem reutilizar `Recomendacao`, `Filosofia` nem alterar critérios, resultados ou históricos de Graham/Buffett.
 - Implementar universos configuráveis iniciais para ações (IBOV) e FIIs (IFIX), com compatibilidade de classe, segmento e natureza econômica, status explícito para ativo fora do universo e tratamento inconclusivo das classes sem indicadores comparáveis.
-- Capturar snapshots imutáveis de composição e métricas dos constituintes, com data de referência, fonte, versão da composição e hash; avaliações referenciam o snapshot e não podem ser alteradas por mudanças posteriores do índice.
+- Capturar snapshots imutáveis de composição e métricas dos constituintes em `snapshot_analitico`, com data de referência, fonte, versão da composição e hash; avaliações referenciam `snapshot_hash` e não podem ser alteradas por mudanças posteriores do índice.
 - Implementar motor de percentis determinístico com orientação por indicador, tratamento de empates, winsorização configurável, regras de validade, exclusões registradas, cobertura separada da pontuação, amostra mínima por indicador e confiança global.
 - Produzir Qualidade Relativa e Preço Relativo em escala 0 a 100 com faixas de posição relativa, cobertura, confiança, universo, data de referência, amostra e limitações, sem produzir `Oportunidade`, `Evitar` ou outra recomendação absoluta.
 - Adaptar tabela de Fundamentos, filtro, ordenação, CSV, detalhamento e seção do Mapa Mental ao perfil ativo, usando rótulos relativos no perfil relativo e preservando a apresentação Graham/Buffett nos demais perfis, sem seletor de perfil na interface.
-- Persistir avaliações relativas append-only com parâmetros efetivos, indicadores, pesos, percentis, cobertura, confiança, exclusões e referência ao snapshot, permitindo reprodução histórica.
+- Persistir avaliações relativas no histórico append-only do repositório de motores analíticos com parâmetros efetivos, indicadores, pesos, percentis, cobertura, confiança, exclusões e referência ao snapshot, permitindo reprodução histórica.
 - Exigir revisão e aprovação desta proposta, do design e das specs antes de iniciar a implementação.
 
 ## Capabilities
@@ -36,8 +38,8 @@ A entrega é necessária agora porque o mecanismo de perfis, o adaptador de mét
 
 ## Impact
 
-- Novo domínio, aplicação, infraestrutura, apresentação e stores próprios do perfil relativo; generalização do registro de perfis e do despacho de resultado.
-- Novo subsistema de captura e armazenamento imutável de snapshots de universo, com ingestão em background dos constituintes e dados de mercado no escopo do universo.
+- Novo domínio, aplicação, infraestrutura e apresentação do perfil relativo, usando o repositório SQLite de motores analíticos; generalização do registro de perfis e do despacho de resultado.
+- Novo subsistema de captura e persistência imutável de snapshots de universo em `snapshot_analitico`, com ingestão em background dos constituintes e dados de mercado no escopo do universo.
 - Extração/preservação de segmento e subtipo de FII para classificação compatível.
 - Adaptação da tabela de Fundamentos, filtro global, ordenação, CSV, orientação, detalhamento e Mapa Mental ao perfil ativo.
 - Documentação de configuração, metodologia, limitações históricas e operação; testes unitários, de integração e de apresentação.

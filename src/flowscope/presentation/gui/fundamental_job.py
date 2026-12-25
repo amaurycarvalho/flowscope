@@ -57,8 +57,9 @@ def executar_fundamental(
 
     dados = {resultado.ticker: resultado for resultado in resultados}
     houve_falha = bool(getattr(caso, "houve_falha_recuperavel", False))
+    desfecho = getattr(caso, "desfecho", None)
     _registrar_marcador(reference_date)
-    ctx.resultado(valor=dados, falhou=houve_falha)
+    ctx.resultado(valor=dados, falhou=houve_falha, dados=desfecho)
 
 
 def _registrar_marcador(reference_date: date) -> None:

@@ -412,3 +412,88 @@ class TestConsultaPorData:
     def test_ticker_sem_observacoes(self, tmp_path):
         store = _store(tmp_path)
         assert store.obter_em_ou_antes("VALE3", date(2026, 9, 1)) is None
+
+
+class TestMetadadosEDatasValidas:
+    def test_obter_com_metadados_preserva_fetched_at_completude_e_versao(
+        self, tmp_path
+    ):
+        store = _store(tmp_path)
+        store.registrar("HGBS11", REFERENCIA, _analise_completa())
+        armazenada = store.obter_com_metadados("HGBS11", REFERENCIA)
+        assert armazenada is not None
+        assert armazenada.analise == _analise_completa()
+        assert armazenada.fetched_at == AGORA.isoformat()
+        assert armazenada.completa is True
+        assert armazenada.schema_version == SCHEMA_VERSION_FUNDAMENTOS
+        assert store.obter("HGBS11", REFERENCIA) == armazenada.analise
+
+    def test_obter_com_metadados_tolera_fetched_at_ausente_e_invalido(
+        self, tmp_path
+    ):
+        store = _store(tmp_path)
+        store.registrar("HGBS11", REFERENCIA, _analise_completa())
+        caminho = tmp_path / "fundamentos" / "HGBS11.json"
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        registro = dados["observacoes"][REFERENCIA.isoformat()]
+        registro.pop("fetched_at")
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        sem_instante = store.obter_com_metadados("HGBS11", REFERENCIA)
+        assert sem_instante is not None
+        assert sem_instante.fetched_at is None
+        registro["fetched_at"] = "invalido"
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        invalido = store.obter_com_metadados("HGBS11", REFERENCIA)
+        assert invalido is not None
+        assert invalido.fetched_at == "invalido"
+
+    def test_datas_validas_fazem_intersecao_completa(self, tmp_path):
+        store = _store(tmp_path)
+        dia_a = date(2026, 9, 1)
+        dia_b = date(2026, 9, 2)
+        dia_parcial = date(2026, 9, 3)
+        store.registrar("HGBS11", dia_a, _analise_completa())
+        store.registrar("HGLG11", dia_a, replace(_analise_completa(), ticker="HGLG11"))
+        store.registrar("HGBS11", dia_b, _analise_completa())
+        store.registrar(
+            "HGLG11", dia_b, replace(_analise_completa(), ticker="HGLG11")
+        )
+        store.registrar(
+            "HGBS11",
+            dia_parcial,
+            replace(_analise_parcial(), ticker="HGBS11"),
+        )
+        store.registrar(
+            "HGLG11",
+            dia_parcial,
+            replace(_analise_completa(), ticker="HGLG11"),
+        )
+        assert store.datas_com_cache_valido(["HGBS11", "HGLG11"]) == [dia_a, dia_b]
+        assert store.datas_com_cache_valido(["HGBS11", "VALE3"]) == []
+        assert store.datas_com_cache_valido([]) == []
+
+    def test_datas_validas_ignoram_schema_antigo_retencao_futuro_e_corrupcao(
+        self, tmp_path
+    ):
+        store = _store(tmp_path)
+        valida = date(2026, 9, 1)
+        expirada = AGORA.date() - timedelta(days=366)
+        futura = AGORA.date() + timedelta(days=1)
+        antiga = date(2026, 9, 2)
+        store.registrar("HGBS11", valida, _analise_completa())
+        store.registrar("HGBS11", expirada, _analise_completa())
+        store.registrar("HGBS11", futura, _analise_completa())
+        _store(tmp_path, schema_version=SCHEMA_VERSION_FUNDAMENTOS - 1).registrar(
+            "HGBS11", antiga, _analise_completa()
+        )
+        assert store.datas_com_cache_valido(["HGBS11"]) == [valida]
+
+        caminho = tmp_path / "fundamentos" / "HGBS11.json"
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        dados["observacoes"][valida.isoformat()]["analise"] = {"invalido": True}
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        assert store.datas_com_cache_valido(["HGBS11"]) == []
+
+        corrompido = tmp_path / "fundamentos" / "ZZZZ11.json"
+        corrompido.write_text("{invalido", encoding="utf-8")
+        assert store.datas_com_cache_valido(["ZZZZ11"]) == []

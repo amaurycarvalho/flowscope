@@ -101,6 +101,28 @@ CATALOGO_NAV: tuple[Tool, ...] = (
         },
     ),
     Tool(
+        nome="nav_buscar_textual",
+        operacao="buscar_textual",
+        titulo="Buscar textualmente",
+        descricao="Busca lexical no índice FTS5 por relevância, com escopo e paginação.",
+        schema={
+            "type": "object",
+            "properties": {
+                "caminho": _CAMINHO,
+                "consulta": {"type": "string", "description": "Texto da consulta."},
+                "max": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "default": 10,
+                },
+                "cursor": _CURSOR,
+            },
+            "required": ["caminho", "consulta"],
+            "additionalProperties": False,
+        },
+    ),
+    Tool(
         nome="nav_buscar_semantico",
         operacao="buscar_semantico",
         titulo="Buscar semanticamente",

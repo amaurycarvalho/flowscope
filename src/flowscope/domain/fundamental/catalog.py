@@ -399,5 +399,5 @@ def mudar_parametro_em_nova_versao(
     base: ParametrosGB, **mudancas: object
 ) -> ParametrosGB:
     """Deriva sufixo de versão e aplica mudanças de parâmetros."""
-    versao = f"{base.versao}_CALIBRADA_{hashlib.sha1(repr(sorted(mudancas.items())).encode()).hexdigest()[:8]}"
+    versao = f"{base.versao}_CALIBRADA_{hashlib.sha256(repr(sorted(mudancas.items())).encode()).hexdigest()[:8]}"
     return calibrar_parametros(base, versao, **mudancas)

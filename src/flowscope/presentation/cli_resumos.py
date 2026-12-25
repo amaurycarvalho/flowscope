@@ -192,9 +192,13 @@ def resumir_documentos(ticker: str | None = None) -> dict:
         alvos = _normalizar_tickers(watchlist)
         if not alvos:
             raise AcaoError("watchlist_ausente", "last_tickers vazio ou ausente")
-    from flowscope.presentation.composicao import montar_nucleo
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
     nucleo = montar_nucleo()
+    executar_migracao_automatica(nucleo)
     _exigir_llm(nucleo.documentos.llm_available())
     painel = PainelDocumentosHeadless(
         nucleo.documentos.summary_service,
@@ -219,9 +223,13 @@ def resumir_documentos(ticker: str | None = None) -> dict:
 
 def resumir_noticias() -> dict:
     """Processa as notícias pendentes de resumo em lote."""
-    from flowscope.presentation.composicao import montar_nucleo
+    from flowscope.presentation.composicao import (
+        executar_migracao_automatica,
+        montar_nucleo,
+    )
 
     nucleo = montar_nucleo()
+    executar_migracao_automatica(nucleo)
     _exigir_llm(nucleo.noticias.llm_available())
     arquivos = list(nucleo.noticias.catalogo.arquivos())
     textos = _textos_noticias(nucleo)

@@ -42,9 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     _adicionar_subcomando_mcp(subcomandos)
     from flowscope.presentation.cli_acoes import adicionar_subcomandos_acao
     from flowscope.presentation.cli_consultas import adicionar_subcomandos_consulta
+    from flowscope.presentation.cli_persistencia import (
+        adicionar_subcomando_persistencia,
+    )
 
     adicionar_subcomandos_acao(subcomandos)
     adicionar_subcomandos_consulta(subcomandos)
+    adicionar_subcomando_persistencia(subcomandos)
     return parser
 
 
@@ -97,6 +101,10 @@ def _adicionar_subcomandos_nav(subcomandos: argparse._SubParsersAction) -> None:
     semantico.add_argument("--consulta", type=str, required=True, help="Texto da consulta")
     semantico.add_argument("--max", type=int, metavar="N", help="Máximo de resultados")
     semantico.add_argument("--cursor", type=str, metavar="TOKEN", help="Continuar a paginação")
+    textual = _subparser_nav(operacoes, "buscar-textual")
+    textual.add_argument("--consulta", type=str, required=True, help="Texto da consulta")
+    textual.add_argument("--max", type=int, metavar="N", help="Máximo de resultados")
+    textual.add_argument("--cursor", type=str, metavar="TOKEN", help="Continuar a paginação")
     data_referencia = operacoes.add_parser(
         "data-referencia", help="Ler a data de referência resolvida"
     )
@@ -174,6 +182,8 @@ def _operacao_nav(operacao: str | None) -> str:
     """Traduz o nome do subcomando para a operação canônica do núcleo."""
     if operacao == "buscar-semantico":
         return "buscar_semantico"
+    if operacao == "buscar-textual":
+        return "buscar_textual"
     if operacao == "data-referencia":
         return "data_referencia"
     return operacao or ""
@@ -230,7 +240,6 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
     from flowscope.application.chat.noticias import FonteNoticias
     from flowscope.application.chat.performance import FontePerformance
     from flowscope.application.navegacao.core import NavegacaoCore
-    from flowscope.infrastructure.performance import JsonPerformanceSnapshotStore
     from flowscope.presentation.composicao import (
         montar_nucleo,
         resolver_data_referencia,
@@ -263,7 +272,9 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
             subabas=subabas,
         ),
         FonteFundamentos(
-            _carregar_fundamentos(watchlist, referencia),
+            _carregar_fundamentos(
+                watchlist, referencia, store=nucleo.history_store
+            ),
             watchlist=watchlist,
             data_referencia=referencia,
         ),
@@ -277,9 +288,7 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         ),
         FonteNoticias(catalog=noticias.catalogo),
         FonteGuidance(watchlist, documentos.guidance_service, documentos.catalogo),
-        FontePerformance(
-            JsonPerformanceSnapshotStore(cache_dir=nucleo.base).ler()
-        ),
+        FontePerformance(_ler_performance_snapshot(nucleo)),
         FonteMapaMental(mapa_mental.store),
     ]
     caminhos = [
@@ -287,8 +296,24 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         *_titulos_paths(renda_fixa, watchlist),
         *mapa_mental.paths(),
     ]
-    arvore = MontarArvore(fontes).montar(caminhos=caminhos, watchlist=watchlist)
-    return NavegacaoCore(arvore)
+    store_mapa = getattr(mapa_mental, "store", None)
+    tokens = FonteMapaMental(store_mapa).tokens_estado()
+    arvore = MontarArvore(
+        fontes, backend_lexical=getattr(nucleo, "busca_textual", None)
+    ).montar(
+        caminhos=caminhos, watchlist=watchlist, tokens_estado=tokens
+    )
+    core = NavegacaoCore(arvore)
+    core.calendar_service = nucleo.calendar.service
+    return core
+
+
+def _ler_performance_snapshot(nucleo: object) -> dict | None:
+    """Lê o snapshot de Performance pela fonte ativa do domínio."""
+    store = getattr(nucleo, "performance_snapshot_store", None)
+    if store is None:
+        return None
+    return store.ler()
 
 
 def _watchlist_config() -> list[str]:
@@ -306,7 +331,10 @@ def _watchlist_config() -> list[str]:
 
 
 def _carregar_fundamentos(
-    watchlist: list[str], reference_date: date | None = None
+    watchlist: list[str],
+    reference_date: date | None = None,
+    *,
+    store: object | None = None,
 ) -> dict:
     """Lê a observação de cada ticker na data de referência resolvida.
 
@@ -314,11 +342,12 @@ def _carregar_fundamentos(
     ausência, a mais recente anterior ou igual. Sem ``reference_date``, usa a
     observação mais recente de cada ticker.
     """
-    from flowscope.infrastructure.fii.fundamental_history_store import (
-        JsonFundamentalHistoryStore,
-    )
+    if store is None:
+        from flowscope.infrastructure.fii.fundamental_history_store import (
+            JsonFundamentalHistoryStore,
+        )
 
-    store = JsonFundamentalHistoryStore()
+        store = JsonFundamentalHistoryStore()
     dados: dict = {}
     for ticker in watchlist:
         try:
@@ -387,16 +416,14 @@ def iniciar_mcp(
     watchlist`` e ``atualizar fundamentos`` sob o lock global (liberado antes de
     servir). A árvore é montada refletindo a data de referência resolvida.
     """
-    from flowscope.infrastructure.calendar import build_calendar_services
     from flowscope.presentation.navegacao import executar_servidor
 
     referencia = data
     if watchlist or data:
         referencia = _preparar_mcp(watchlist, data) or data
-    executar_servidor(
-        montar_core_navegacao(reference_date=referencia),
-        calendar=build_calendar_services().service,
-    )
+    core = montar_core_navegacao(reference_date=referencia)
+    calendar = getattr(core, "calendar_service", None)
+    executar_servidor(core, calendar=calendar)
 
 
 def _preparar_mcp(watchlist: str | None, data: date | None) -> date | None:

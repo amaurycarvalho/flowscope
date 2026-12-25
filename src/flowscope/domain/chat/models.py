@@ -5,12 +5,12 @@ de histórico. A aba "Chat AI" mantém a sua própria :class:`ChatSession`.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def _agora() -> datetime:
     """Retorna o instante atual em UTC para o carimbo da mensagem."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)

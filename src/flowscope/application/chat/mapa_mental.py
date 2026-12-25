@@ -42,6 +42,21 @@ class FonteMapaMental:
             raiz.filho(self._ramo_ticker(mapa))
         return raiz if raiz.filhos else None
 
+    def tokens_estado(self: FonteMapaMental) -> list[tuple[str, str]]:
+        """Retorna tokens determinísticos de estado dos mapas, tolerando falhas."""
+        if self._store is None:
+            return []
+        obter = getattr(self._store, "tokens_estado", None)
+        if not callable(obter):
+            return []
+        try:
+            return list(obter())
+        except Exception:
+            logger.warning(
+                "Falha ao obter tokens de estado do mapa mental", exc_info=True
+            )
+            return []
+
     def _obter(self: FonteMapaMental, ticker: str) -> MapaMental | None:
         """Lê um mapa tolerando falhas, omitindo o ticker quando inválido."""
         try:
@@ -200,10 +215,16 @@ def caminhos_mapa(provider: object | None) -> list:
 
 
 def anexar_mapa_mental(
-    fontes: list[object], caminhos: list, adaptadores: object | None
+    fontes: list[object],
+    caminhos: list,
+    adaptadores: object | None,
+    tokens: list[tuple[str, str]] | None = None,
 ) -> None:
-    """Anexa a fonte e os caminhos do mapa mental às listas da árvore."""
+    """Anexa fonte, caminhos e tokens de estado do mapa às listas da árvore."""
     store = getattr(adaptadores, "store", None)
-    fontes.append(FonteMapaMental(store))
+    fonte = FonteMapaMental(store)
+    fontes.append(fonte)
     provider = getattr(adaptadores, "paths", None)
     caminhos.extend(caminhos_mapa(provider))
+    if tokens is not None:
+        tokens.extend(fonte.tokens_estado())

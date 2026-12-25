@@ -1,5 +1,7 @@
 # Proposal
 
+**Persistência reconciliada pela Etapa 4:** esta change usa o repositório SQLite de motores analíticos (`persistencia-motores-analiticos`), com o resultado técnico persistido em `analise_resultado` (`tipo_analise='tecnica'`, perfil, versão de cálculo, data de referência, fingerprint, status e payload versionado), sem store próprio nem arquivo de resultados. A leitura/read-through e a invalidação por fingerprint ficam no repositório e no serviço de background; snapshots analíticos não são usados pela análise técnica.
+
 ## Why
 
 O FlowScope já reúne fundamentos, evolução histórica e um mapa mental determinístico do ticker, mas não responde como o ativo se comporta tecnicamente no mercado de forma reproduzível e auditável. A análise técnica precisa existir como dimensão independente, alimentada pela série real já disponível no cache de mercado, sem se confundir com Graham/Buffett nem depender de IA ou de aquisição nova de dados.
@@ -11,7 +13,7 @@ O FlowScope já reúne fundamentos, evolução histórica e um mapa mental deter
 - Classificar movimentos técnicos por regras quantitativas versionadas e não mutuamente exclusivas (tendência de alta/baixa, lateralização, rompimentos, pullback, correção, reversão, exaustão, divergências), distinguindo movimento predominante, movimentos secundários e sinal consolidado em cinco categorias (`favorable`, `moderately_favorable`, `neutral`, `moderately_unfavorable`, `unfavorable`) sem média aritmética simples.
 - Adicionar configuração exclusiva em `config.json` no bloco `technical_analysis` (`enabled` e `calculation_profile`), sem seletor na interface, com validação estrita e erro explícito para perfil inválido.
 - Separar identidades de versionamento: perfil de cálculo (`standard_v1`), versão de cálculo controlada pelo código, versão do schema de cache e fingerprint canônico das entradas efetivamente usadas.
-- Persistir o resultado estruturado em cache persistente próprio sob o diretório de cache existente, com chave lógica por ticker, perfil, versão de cálculo, versão de schema, data de referência e fingerprint, escrita atômica, proteção contra cálculo redundante concorrente e invalidação por mudança de dados.
+- Persistir o resultado estruturado no repositório SQLite de motores analíticos com chave lógica por ticker, tipo `tecnica`, perfil, versão de cálculo, versão de schema, data de referência e fingerprint, escrita transacional/append-only, proteção contra cálculo redundante concorrente e invalidação por mudança de dados.
 - Exibir a coluna `Análise técnica` imediatamente após `Buffett` no grid de Fundamentos, com apenas a classificação consolidada, sem cálculo na renderização.
 - Exibir o resultado textual da análise técnica abaixo da figura da sub-aba `Evolução > Fundamentos`, com classificação, movimento predominante, descrição, evidências, movimentos secundários, ressalvas e data de referência.
 - Adicionar o nó `Análise técnica` imediatamente após `Análise fundamentalista` no Mapa Mental, com uma folha por movimento técnico relevante contendo nome, descrição, racional, sinal, significado e confiança.
@@ -21,7 +23,7 @@ O FlowScope já reúne fundamentos, evolução histórica e um mapa mental deter
 ## Capabilities
 
 ### New Capabilities
-- `analise-tecnica-ativos`: motor determinístico de análise técnica, configuração e versionamento, contrato de dados, cache persistente e validação de independência em relação à análise fundamentalista.
+- `analise-tecnica-ativos`: motor determinístico de análise técnica, configuração e versionamento, contrato de dados, persistência/read-through no repositório de motores analíticos e validação de independência em relação à análise fundamentalista.
 
 ### Modified Capabilities
 - `gui-interface`: incluir a coluna `Análise técnica` após `Buffett` e o estado de apresentação associado na tabela de Fundamentos.
@@ -32,7 +34,7 @@ O FlowScope já reúne fundamentos, evolução histórica e um mapa mental deter
 
 ## Impact
 
-- Novo domínio, aplicação, infraestrutura, store e codec próprios de análise técnica; nenhuma alteração nos cálculos ou históricos de Graham/Buffett.
+- Novo domínio, aplicação e codec próprios de análise técnica, persistidos pelo repositório SQLite de motores analíticos; nenhuma alteração nos cálculos ou históricos de Graham/Buffett.
 - Leitura da série diária de mercado já disponível no cache da B3, sem nova fonte nem serviço externo.
 - Nova seção `technical_analysis` no `config.json` e validação no carregamento.
 - Integração de leitura nos três pontos de apresentação (grid, evolução e mapa mental), todos consumindo o mesmo resultado persistido.

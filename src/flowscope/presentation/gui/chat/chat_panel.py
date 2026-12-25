@@ -28,21 +28,13 @@ from PIL import Image, ImageTk
 from flowscope import __release_date__, __version__
 from flowscope.application.chat import (
     ArvoreConhecimento,
-    MontarArvore,
     ParNavegacao,
     RespostaChat,
 )
-from flowscope.application.chat import performance as performance_chat
 from flowscope.application.chat.conhecimento import (
     FonteConhecimento,
     estrutura_conhecimento,
 )
-from flowscope.application.chat.direitos_obrigacoes import FonteDireitosObrigacoes
-from flowscope.application.chat.documentos import FonteDocumentos
-from flowscope.application.chat.fundamentos import FonteFundamentos
-from flowscope.application.chat.guidance import FonteGuidance
-from flowscope.application.chat.mapa_mental import anexar_mapa_mental
-from flowscope.application.chat.noticias import FonteNoticias
 from flowscope.application.documentos.catalogo import (
     CatalogoDocumentos,
     chave_documento,
@@ -116,6 +108,7 @@ class ChatPanel(EnvioMixin, tk.Frame):
         cache_support_provider: Callable[[], bool] | None = None,
         context_window_provider: Callable[[], int] | None = None,
         reference_date_provider: Callable[[], date | None] | None = None,
+        backend_lexical: object | None = None,
         confirmation_timeout: float = 300.0,
     ) -> None:
         """Constrói o painel, a sessão e os controles de envio e cópia."""
@@ -141,6 +134,7 @@ class ChatPanel(EnvioMixin, tk.Frame):
         self._cache_support_provider = cache_support_provider
         self._context_window_provider = context_window_provider
         self._reference_date_provider = reference_date_provider
+        self._backend_lexical = backend_lexical
         self._confirmation_timeout = confirmation_timeout
         self._fonte_conhecimento = self._montar_fonte_conhecimento()
         self._navegacao: list[ParNavegacao] = []
@@ -345,38 +339,9 @@ class ChatPanel(EnvioMixin, tk.Frame):
 
     def montar_arvore(self: "ChatPanel", fundamentos: dict, watchlist: list[str]) -> ArvoreConhecimento:
         """Monta a árvore de conhecimento a partir dos snapshots do envio."""
-        fontes = [
-            self._fonte_conhecimento,
-            # O ramo de fundamentos expõe o nó /fundamentos/data-referencia.
-            FonteFundamentos(
-                fundamentos,
-                watchlist=watchlist,
-                data_referencia=self._data_referencia(),
-            ),
-            FonteDocumentos(catalog=self._catalogo, rg_chaves=self._rg_chaves),
-            FonteDireitosObrigacoes(
-                getattr(self, "_titulos", None), watchlist,
-                inferencias=getattr(self, "_inferencias", None),
-            ),
-        ]
-        if self._noticias_catalog is not None:
-            fontes.append(FonteNoticias(catalog=self._noticias_catalog))
-        if self._guidance_service is not None:
-            fontes.append(
-                FonteGuidance(
-                    watchlist, self._guidance_service, self._catalogo
-                )
-            )
-        # O snapshot é opcional: ausente, o ramo de Performance não é montado.
-        fontes.append(performance_chat.FontePerformance(
-            performance_chat.carregar_snapshot_performance(
-                getattr(self, "_performance_snapshot_provider", None))))
-        caminhos = [
-            *self._caminhos_guidance(watchlist),
-            *self._caminhos_titulos(watchlist),
-        ]
-        anexar_mapa_mental(fontes, caminhos, getattr(self, "_mapa_mental", None))
-        return MontarArvore(fontes).montar(caminhos=caminhos, watchlist=watchlist)
+        from flowscope.presentation.gui.chat.arvore_chat import montar_arvore_chat
+
+        return montar_arvore_chat(self, fundamentos, watchlist)
 
     def _rg_chaves(self: "ChatPanel", ticker: str) -> set[str]:
         """Resolve as chaves dos RGs mensais avaliados (ledger de guidance).

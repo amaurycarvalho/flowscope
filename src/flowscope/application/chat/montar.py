@@ -32,15 +32,18 @@ class MontarArvore:
         self: MontarArvore,
         fontes: Iterable[FonteArvore],
         backend_semantico: object | None = None,
+        backend_lexical: object | None = None,
     ) -> None:
-        """Guarda as fontes e o backend de busca semântica opcional."""
+        """Guarda as fontes e os backends de busca opcionais."""
         self._fontes = list(fontes)
         self._backend = backend_semantico
+        self._backend_lexical = backend_lexical
 
     def montar(
         self: MontarArvore,
         caminhos: Iterable = (),
         watchlist: Iterable[str] = (),
+        tokens_estado: Iterable[tuple[str, str]] = (),
     ) -> ArvoreConhecimento:
         """Monta a árvore agregando os ramos das fontes disponíveis."""
         raiz = no_interno("/", "/")
@@ -56,6 +59,9 @@ class MontarArvore:
                 raiz.filho(no)
         return ArvoreConhecimento(
             raiz,
-            assinatura=assinatura_estado(caminhos, watchlist),
+            assinatura=assinatura_estado(
+                caminhos, watchlist, tokens_estado=tokens_estado
+            ),
             backend_semantico=self._backend,
+            backend_lexical=self._backend_lexical,
         )

@@ -18,6 +18,7 @@ from flowscope.domain.fii import (
     ClassificacaoAtivo,
     ClassificacaoExibicao,
     FonteClassificacao,
+    Guidance,
     MargensFii,
     MetricasFii,
     MetricasShort,
@@ -161,6 +162,41 @@ def _ultimo_dividendo_de_dict(dados: Mapping) -> UltimoDividendo:
         valor_anterior=_decimal_de(dados.get("valor_anterior")),
         tendencia=_enum_de(TendenciaDividendo, dados.get("tendencia"))
         or TendenciaDividendo.N_A,
+    )
+
+
+def _guidance_para_dict(guidance: Guidance | None) -> dict | None:
+    """Serializa o guidance de distribuição por cota."""
+    if guidance is None:
+        return None
+    return {
+        "valor_min": _decimal(guidance.valor_min),
+        "valor_max": _decimal(guidance.valor_max),
+        "periodo": guidance.periodo,
+        "data_relatorio": _data(guidance.data_relatorio),
+        "caminho_pdf": guidance.caminho_pdf,
+    }
+
+
+def _guidance_de_dict(dados: object) -> Guidance | None:
+    """Reconstrói o guidance, tolerando ausência em registros antigos."""
+    if not isinstance(dados, Mapping):
+        return None
+    valor_min = _decimal_de(dados.get("valor_min"))
+    valor_max = _decimal_de(dados.get("valor_max"))
+    data_relatorio = _data_de(dados.get("data_relatorio"))
+    if valor_min is None or valor_max is None or data_relatorio is None:
+        return None
+    return Guidance(
+        valor_min=valor_min,
+        valor_max=valor_max,
+        periodo=str(dados.get("periodo", "")),
+        data_relatorio=data_relatorio,
+        caminho_pdf=(
+            str(dados["caminho_pdf"])
+            if dados.get("caminho_pdf") is not None
+            else None
+        ),
     )
 
 
@@ -391,6 +427,7 @@ def analise_para_dict(analise: AnaliseFundamental) -> dict:
         "setor": analise.setor,
         "situacao_cadastral": analise.situacao_cadastral,
         "auditor": analise.auditor,
+        "guidance": _guidance_para_dict(analise.guidance),
         "avisos": list(analise.avisos),
         "erro": analise.erro,
     }
@@ -453,6 +490,7 @@ def analise_de_dict(dados: Mapping) -> AnaliseFundamental:
         setor=dados.get("setor"),
         situacao_cadastral=dados.get("situacao_cadastral"),
         auditor=dados.get("auditor"),
+        guidance=_guidance_de_dict(dados.get("guidance")),
         avisos=tuple(str(aviso) for aviso in (dados.get("avisos") or [])),
         erro=dados.get("erro"),
     )

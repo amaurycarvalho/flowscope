@@ -38,13 +38,20 @@ class AboutPanel:
         icon: object | None = None,
         on_open_repository: Callable[[], None] | None = None,
         on_open_log: Callable[[], None] | None = None,
+        on_open_backups: Callable[[], None] | None = None,
+        on_check_integrity: Callable[[], None] | None = None,
+        diagnostic_provider: Callable[[], object] | None = None,
     ) -> None:
         """Constrói o painel rolável e os seus controles."""
         self._icon = icon
         self._on_open_repository = on_open_repository
         self._on_open_log = on_open_log
+        self._on_open_backups = on_open_backups
+        self._on_check_integrity = on_check_integrity
+        self._diagnostic_provider = diagnostic_provider
         self._presentation_label: tk.Label | None = None
         self._update_area: tk.Frame | None = None
+        self._diagnostics_area: tk.Frame | None = None
 
         self.frame = tk.Frame(parent)
         self._canvas = tk.Canvas(self.frame, highlightthickness=0)
@@ -109,6 +116,10 @@ class AboutPanel:
         )
         self._presentation_label.pack(fill=tk.X, pady=(0, PAD_LARGE))
 
+        self._diagnostics_area = tk.Frame(container)
+        self._diagnostics_area.pack(fill=tk.X, pady=(0, PAD_LARGE))
+        self.refresh_diagnostics()
+
         botoes = tk.Frame(container)
         botoes.pack(anchor=tk.CENTER)
         repo_btn = tk.Button(
@@ -124,12 +135,58 @@ class AboutPanel:
             command=self._on_open_log,
             cursor="hand2",
         )
-        log_btn.pack(side=tk.LEFT)
+        log_btn.pack(side=tk.LEFT, padx=(0, PAD))
+        backups_btn = tk.Button(
+            botoes,
+            text="Abrir pasta de backups",
+            command=self._on_open_backups,
+            cursor="hand2",
+        )
+        backups_btn.pack(side=tk.LEFT, padx=(0, PAD))
+        integrity_btn = tk.Button(
+            botoes,
+            text="Verificar integridade",
+            command=self._on_check_integrity,
+            cursor="hand2",
+        )
+        integrity_btn.pack(side=tk.LEFT)
         ToolTip(repo_btn, "Abrir o repositório do projeto no GitHub")
         ToolTip(log_btn, "Abrir a pasta de logs da aplicação")
+        ToolTip(backups_btn, "Abrir a pasta de backups da persistência")
+        ToolTip(integrity_btn, "Verificar a integridade do banco em background")
 
         self._update_area = tk.Frame(container)
         self._update_area.pack(fill=tk.X, pady=(PAD_LARGE, 0))
+
+    def refresh_diagnostics(self: "AboutPanel") -> None:
+        """Recarrega e exibe a seção read-only de diagnóstico."""
+        if self._diagnostics_area is None:
+            return
+        for filho in self._diagnostics_area.winfo_children():
+            filho.destroy()
+        relatorio = self._obter_diagnostico()
+        tk.Label(
+            self._diagnostics_area,
+            text="Diagnóstico da persistência",
+            font=("TkDefaultFont", 10, "bold"),
+        ).pack(anchor=tk.W, pady=(0, PAD_SMALL))
+        for linha in linhas_diagnostico(relatorio):
+            tk.Label(
+                self._diagnostics_area,
+                text=linha,
+                justify=tk.LEFT,
+                anchor=tk.W,
+            ).pack(anchor=tk.W)
+
+    def _obter_diagnostico(self: "AboutPanel") -> dict | None:
+        """Obtém o relatório do provedor tolerando indisponibilidade."""
+        if self._diagnostic_provider is None:
+            return None
+        try:
+            dados = self._diagnostic_provider()
+        except Exception:
+            return None
+        return dados if isinstance(dados, dict) else None
 
     def show_update(
         self: "AboutPanel",
@@ -155,3 +212,92 @@ class AboutPanel:
         )
         release_btn.pack(anchor=tk.CENTER, pady=(PAD_SMALL, 0))
         ToolTip(release_btn, "Abrir a página da nova versão no navegador")
+
+
+def linhas_diagnostico(relatorio: dict | None) -> list[str]:
+    """Formata o relatório operacional em linhas legíveis read-only."""
+    if not isinstance(relatorio, dict):
+        return ["Diagnóstico da persistência indisponível."]
+    runtime = relatorio.get("runtime") or {}
+    arquivos = relatorio.get("arquivos") or {}
+    backup = relatorio.get("backup") or {}
+    linhas = [
+        (
+            f"SQLite {runtime.get('sqlite_version', '?')} | "
+            f"schema v{runtime.get('schema_version', '?')} | "
+            f"aplicação {runtime.get('app_version', '?')}"
+        ),
+        f"Banco: {runtime.get('database_path') or arquivos.get('banco', '?')}",
+        (
+            "Tamanhos: banco "
+            f"{_formatar_bytes(arquivos.get('banco_bytes'))}, WAL "
+            f"{_formatar_bytes(arquivos.get('wal_bytes'))}, SHM "
+            f"{_formatar_bytes(arquivos.get('shm_bytes'))}, backups "
+            f"{_formatar_bytes(arquivos.get('backups_bytes'))}"
+        ),
+        _linha_backups(backup),
+        _linha_integridade(relatorio.get("integridade")),
+        _linha_dominios(relatorio.get("dominios")),
+    ]
+    return linhas
+
+
+def _linha_backups(backup: object) -> str:
+    """Formata o resumo de backups."""
+    if not isinstance(backup, dict):
+        return "Backups: nenhum backup"
+    quantidade = int(backup.get("quantidade", 0) or 0)
+    if quantidade <= 0:
+        return "Backups: 0 | nenhum backup"
+    ultimo = backup.get("ultimo") or {}
+    nome = (
+        ultimo.get("nome")
+        or ultimo.get("path")
+        or "desconhecido"
+    )
+    quando = ultimo.get("modificado_em") or ""
+    sufixo = f" ({quando})" if quando else ""
+    return f"Backups: {quantidade} | último: {nome}{sufixo}"
+
+
+def _linha_integridade(resultado: object) -> str:
+    """Formata o último resultado conhecido de integridade."""
+    if not isinstance(resultado, dict):
+        return "Integridade: nenhuma verificação registrada"
+    detalhes = resultado.get("details") or {}
+    ok = bool(detalhes.get("ok")) and resultado.get("status") == "completed"
+    quando = (
+        resultado.get("finished_at")
+        or resultado.get("started_at")
+        or ""
+    )
+    estado = "íntegro" if ok else "falha"
+    sufixo = f" em {quando}" if quando else ""
+    return f"Integridade: {estado}{sufixo}"
+
+
+def _linha_dominios(dominios: object) -> str:
+    """Formata os domínios ativos em cutover_state."""
+    if not isinstance(dominios, list) or not dominios:
+        return "Domínios ativos: nenhum"
+    itens = [
+        f"{item.get('domain')} ({item.get('active_source')})"
+        for item in dominios
+        if isinstance(item, dict) and item.get("domain")
+    ]
+    if not itens:
+        return "Domínios ativos: nenhum"
+    return "Domínios ativos: " + ", ".join(itens)
+
+
+def _formatar_bytes(valor: object) -> str:
+    """Formata bytes em unidade legível, tolerando valor ausente."""
+    try:
+        numero = int(valor or 0)
+    except (TypeError, ValueError):
+        numero = 0
+    if numero < 1024:
+        return f"{numero} B"
+    if numero < 1024 * 1024:
+        return f"{numero / 1024:.1f} KiB"
+    return f"{numero / (1024 * 1024):.1f} MiB"

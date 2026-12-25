@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -66,6 +67,24 @@ class JsonMindMapStore:
         if not self._cache_dir.is_dir():
             return []
         return sorted(self._cache_dir.glob("*.json"))
+
+    def tokens_estado(self: JsonMindMapStore) -> list[tuple[str, str]]:
+        """Retorna tokens determinísticos ``(ticker, caminho|mtime)`` legados."""
+        if not self._cache_dir.is_dir():
+            return []
+        tokens: list[tuple[str, str]] = []
+        for caminho in sorted(self._cache_dir.glob("*.json")):
+            try:
+                mtime = caminho.stat().st_mtime_ns
+                digest = hashlib.sha256(caminho.read_bytes()).hexdigest()
+            except OSError:
+                mtime = 0
+                digest = ""
+            ticker = caminho.stem.strip().upper()
+            tokens.append(
+                (ticker, f"{caminho.as_posix()}|{mtime}|{digest}")
+            )
+        return tokens
 
     def caminho(self: JsonMindMapStore, ticker: str) -> Path:
         """Resolve o caminho do arquivo de mapa de um ticker."""

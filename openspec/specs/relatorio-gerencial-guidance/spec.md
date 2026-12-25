@@ -8,7 +8,7 @@ Manter, por FII, o guidance de distribuição de rendimentos — valor (ou faixa
 
 ### Requirement: Ledger de avaliação de guidance por RG
 
-O sistema DEVE persistir, por FII, um ledger em `~/.cache/flowscope/guidance/<TICKER>.json` com uma entrada por Relatório Gerencial avaliado, identificada pelo hash SHA-256 do conteúdo do PDF. Cada entrada DEVE registrar o método da avaliação (`ia` ou `deterministico`), a data do relatório de origem, o caminho do PDF, o resultado — um guidance com valor mínimo, valor máximo e período, ou a ausência de guidance — e a proveniência da avaliação: `avaliado_em`, versão do prompt e, quando disponível, o modelo utilizado. A escrita DEVE ser atômica e a leitura DEVE tolerar arquivo ausente, corrompido, sem os campos de proveniência ou no formato v1 (guidance único, sem hash nem origem), tratando o formato v1 como uma entrada `deterministico`. Entrada sem `prompt_version` DEVE ser considerada desatualizada para fins de reavaliação. Documento sem hash disponível DEVE usar o caminho relativo do arquivo como identidade substituta.
+O sistema DEVE persistir, por FII, um ledger de avaliações de Relatório Gerencial. Enquanto a fonte ativa do domínio `documentos_noticias` for o legado, o ledger DEVE permanecer em `~/.cache/flowscope/guidance/<TICKER>.json`; após o cutover, DEVE residir no repositório persistente central, deixando o arquivo legado de ser fonte de verdade. Cada entrada DEVE ser identificada pela chave de conteúdo do RG (hash SHA-256, ou caminho relativo como identidade substituta) reconciliada com a identidade canônica do documento quando persistida, e registrar o método (`ia` ou `deterministico`), a data do relatório, o caminho do PDF, o resultado (guidance com valor mínimo, valor máximo e período, ou ausência) e a proveniência (`avaliado_em`, versão do prompt e, quando disponível, modelo). A escrita DEVE ser atômica/transacional e a leitura tolerar ausência, corrupção, ausência de campos de proveniência ou formato v1 (guidance único, sem hash nem origem), tratando o v1 como entrada `deterministico`. Entrada sem `prompt_version` DEVE ser considerada desatualizada para reavaliação. Documento sem hash disponível DEVE usar o caminho relativo como identidade substituta.
 
 #### Scenario: FII sem guidance conhecido
 - **WHEN** um FII nunca teve nenhuma entrada de guidance avaliada
@@ -23,7 +23,7 @@ O sistema DEVE persistir, por FII, um ledger em `~/.cache/flowscope/guidance/<TI
 - **THEN** o momento da avaliação, a versão do prompt e o modelo utilizado DEVEM ser recuperados da entrada
 
 #### Scenario: Cache corrompido
-- **WHEN** o arquivo de ledger do ticker contém JSON inválido
+- **WHEN** o armazenamento do ledger do ticker contém dado inválido
 - **THEN** a leitura DEVE ser tolerada como ledger vazio, sem erro
 
 #### Scenario: Migração do formato v1
@@ -37,6 +37,10 @@ O sistema DEVE persistir, por FII, um ledger em `~/.cache/flowscope/guidance/<TI
 #### Scenario: Documento sem hash
 - **WHEN** o documento avaliado ainda não possui hash de conteúdo registrado
 - **THEN** o sistema DEVE usar o caminho relativo do arquivo como identidade da entrada
+
+#### Scenario: Persistência segue a fonte ativa
+- **WHEN** o domínio está com fonte ativa `sqlite`
+- **THEN** o ledger DEVE ser lido e gravado no repositório persistido, associado à identidade canônica do documento, sem usar o arquivo legado como fonte de verdade
 
 ### Requirement: Leitura do guidance pela análise fundamentalista sem cálculo
 

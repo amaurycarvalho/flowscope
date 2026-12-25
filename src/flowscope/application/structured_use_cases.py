@@ -1,7 +1,7 @@
 """Casos de uso da camada de aplicação para extração de proventos estruturados."""
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from flowscope.application.structured_ports import (
     ProgressCallback,
@@ -208,7 +208,7 @@ class ExtrairDadosRegulatoriosUseCase:
         )
         return {
             "tipo": "noticias",
-            "dataExtracao": datetime.now(timezone.utc).isoformat(),
+            "dataExtracao": datetime.now(UTC).isoformat(),
             "noticias": [noticia.to_dict() for noticia in noticias],
         }
 
@@ -218,7 +218,7 @@ class ExtrairDadosRegulatoriosUseCase:
         condicoes = self._repository.listar_condicoes_excepcionais()
         return {
             "tipo": "regulacao",
-            "dataExtracao": datetime.now(timezone.utc).isoformat(),
+            "dataExtracao": datetime.now(UTC).isoformat(),
             "censuras": [censura.to_dict() for censura in censuras],
             "condicoes": [condicao.to_dict() for condicao in condicoes],
         }
@@ -228,7 +228,7 @@ def _periodo_padrao(
     data_inicio: date | None, data_fim: date | None
 ) -> tuple[date, date]:
     """Retorna o período informado ou os últimos 30 dias como padrão."""
-    fim = data_fim or datetime.now(timezone.utc).date()
+    fim = data_fim or datetime.now(UTC).date()
     inicio = data_inicio or fim - timedelta(days=30)
     return inicio, fim
 
@@ -253,7 +253,7 @@ def _resposta_fatos(metadados: dict, documentos: list[dict]) -> dict:
     """Monta a resposta de fatos relevantes no formato da RFC-004."""
     return {
         "tipo": "fatos_relevantes",
-        "dataExtracao": datetime.now(timezone.utc).isoformat(),
+        "dataExtracao": datetime.now(UTC).isoformat(),
         "metadados": metadados,
         "documentos": documentos,
     }

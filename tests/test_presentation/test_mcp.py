@@ -164,8 +164,8 @@ class TestToolsList:
         nomes = [tool["name"] for tool in respostas[0]["result"]["tools"]]
         assert nomes == sorted(nomes)
         assert nomes == [tool.nome for tool in CATALOGO]
-        assert len(nomes) == 11
-        assert len([nome for nome in nomes if nome.startswith("nav_")]) == 8
+        assert len(nomes) == 12
+        assert len([nome for nome in nomes if nome.startswith("nav_")]) == 9
 
     def test_annotations_e_title(self) -> None:
         respostas = _executar(_core(), _requisicao("tools/list"))

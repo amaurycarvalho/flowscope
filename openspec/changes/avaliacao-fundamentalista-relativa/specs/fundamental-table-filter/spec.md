@@ -96,3 +96,76 @@ O diálogo `Filtrar Fundamentos` DEVE listar as colunas selecionáveis da tabela
 #### Scenario: Seleção de colunas do perfil relativo
 - **WHEN** o usuário abre o diálogo com `GB_RELATIVE_V1` ativo
 - **THEN** as opções selecionáveis DEVEM corresponder às colunas do perfil relativo, sem `Graham` ou `Buffett`
+
+#### Scenario: Colunas de resultado desmarcadas por padrão no diálogo
+- **WHEN** o usuário abre o diálogo sem ajuste manual de colunas
+- **THEN** as colunas de resultado ocultas por padrão DEVEM aparecer desmarcadas: `Graham` e `Buffett` no perfil absoluto e `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` no perfil relativo
+
+### Requirement: Ocultação padrão de colunas inteiramente N/A
+
+Por padrão, colunas selecionáveis inteiramente `N/A` DEVEM ficar ocultas; colunas com alguma célula preenchida DEVEM ficar visíveis, exceto as de resultado — `Graham`/`Buffett` no perfil absoluto e `Qualidade Relativa`/`Preço Relativo`/`Confiança Relativa` no relativo —, que DEVEM ficar ocultas por padrão. As ocultas PODEM ser reexibidas pelo diálogo e as visíveis ocultadas manualmente; sem linhas, nada é ocultado.
+
+#### Scenario: Coluna toda N/A fica oculta por padrão
+
+- **WHEN** a tabela de Fundamentos é exibida com uma coluna preenchida com `N/A` em todas as linhas e o usuário não configurou colunas manualmente
+- **THEN** essa coluna NÃO DEVE ser exibida no grid
+
+#### Scenario: Coluna com algum conteúdo permanece visível
+
+- **WHEN** uma coluna que não seja de resultado fundamentalista possui ao menos uma célula diferente de `N/A` nas linhas exibidas
+- **THEN** essa coluna DEVE ser exibida por padrão
+
+#### Scenario: Reexibir coluna toda N/A
+
+- **WHEN** o usuário marca no diálogo uma coluna que estava oculta por estar toda em `N/A` e aciona `Aplicar`
+- **THEN** a coluna DEVE voltar a ser exibida no grid
+
+#### Scenario: Ocultar manualmente coluna com conteúdo
+
+- **WHEN** o usuário desmarca no diálogo uma coluna com conteúdo e aciona `Aplicar`
+- **THEN** a coluna DEVE deixar de ser exibida no grid
+
+#### Scenario: Aplicar apenas regras mantém o padrão automático
+
+- **WHEN** o usuário aplica apenas regras de filtro sem alterar as colunas
+- **THEN** o padrão automático DEVE continuar valendo para as colunas não ajustadas nas próximas cargas
+
+#### Scenario: Ajustes manuais preservados em nova atualização
+
+- **WHEN** o usuário marcou manualmente uma coluna oculta por padrão ou desmarcou uma coluna com conteúdo e os dados são atualizados
+- **THEN** essa decisão manual DEVE ser preservada, enquanto as colunas não ajustadas continuam seguindo o padrão automático
+
+#### Scenario: Graham e Buffett ocultas quando todas N/A
+
+- **WHEN** todas as células exibidas das colunas `Graham` e `Buffett` forem `N/A` e o usuário não configurou essas colunas manualmente
+- **THEN** ambas DEVEM ficar ocultas no grid
+
+#### Scenario: Graham e Buffett visíveis com conteúdo
+
+- **WHEN** o usuário marca manualmente `Graham` ou `Buffett` no diálogo após essas colunas terem conteúdo no perfil absoluto
+- **THEN** a coluna correspondente DEVE ficar visível no grid, respeitando o ajuste manual do usuário
+
+#### Scenario: Graham e Buffett ocultas por padrão mesmo com conteúdo
+
+- **WHEN** o perfil ativo é absoluto, ao menos uma linha exibida tem valor diferente de `N/A` em `Graham` ou `Buffett`, e o usuário não configurou essas colunas manualmente
+- **THEN** ambas DEVEM ficar ocultas no grid por padrão
+
+#### Scenario: Colunas relativas ocultas por padrão mesmo com conteúdo
+
+- **WHEN** o perfil ativo é `GB_RELATIVE_V1`, há avaliação relativa preenchida e o usuário não configurou as colunas manualmente
+- **THEN** `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` DEVEM ficar ocultas no grid por padrão
+
+#### Scenario: Reexibir coluna de resultado ocultada por padrão
+
+- **WHEN** o usuário marca no diálogo uma coluna de resultado oculta do perfil ativo e aciona `Aplicar`
+- **THEN** a coluna DEVE voltar a ser exibida no grid
+
+#### Scenario: Regra de ocultação respeita o perfil ativo
+
+- **WHEN** o perfil ativo muda entre absoluto e `GB_RELATIVE_V1`
+- **THEN** o padrão de ocultação DEVE considerar apenas as colunas de resultado do perfil ativo, sem aplicar regra de coluna inexistente no perfil
+
+#### Scenario: Colunas ocultas continuam filtráveis e exportáveis
+
+- **WHEN** o usuário cria regra de filtro, ordena ou copia CSV usando uma coluna de resultado oculta por padrão
+- **THEN** a coluna DEVE continuar disponível nessas operações sem precisar estar visível no grid

@@ -124,7 +124,7 @@ usado o protocolo moderno, um `initialize` posterior recebe `-32601` nomeando
 
 ## 3. Catálogo de tools `nav_*`
 
-`tools/list` devolve as oito tools `nav_*` e as três tools `calendario_*` em
+`tools/list` devolve as nove tools `nav_*` e as três tools `calendario_*` em
 **ordem alfabética determinística**, cada uma com `title`, descrição,
 `inputSchema` e as anotações `readOnlyHint`, `destructiveHint`,
 `idempotentHint` e `openWorldHint` (todas somente-leitura: `true`, `false`,
@@ -138,6 +138,7 @@ usado o protocolo moderno, um `initialize` posterior recebe `-32601` nomeando
 | `nav_existe`           | `existe`           | `caminho`               | —                     |
 | `nav_buscar`           | `buscar`           | `caminho`, `regex`      | `em`, `max`, `cursor` |
 | `nav_buscar_semantico` | `buscar_semantico` | `caminho`, `consulta`   | `max`, `cursor`       |
+| `nav_buscar_textual`   | `buscar_textual`   | `caminho`, `consulta`   | `max`, `cursor`       |
 | `nav_data_referencia`  | `data_referencia`  | —                       | —                     |
 | `nav_manifesto`        | `manifesto`        | —                       | —                     |
 | `calendario_listar`    | `calendario_listar` | `ano`                  | —                     |
@@ -163,7 +164,8 @@ estruturado de validação, sem executar a operação.
 
 ## 4. Paginação por cursor
 
-As tools de listagem (`nav_listar`, `nav_buscar`, `nav_buscar_semantico`) aceitam
+As tools de listagem (`nav_listar`, `nav_buscar`, `nav_buscar_semantico`,
+`nav_buscar_textual`) aceitam
 um argumento `cursor` opcional e devolvem `nextCursor` **apenas quando há mais
 resultados**. O cursor é um token **opaco** (base64url de `{v, op, caminho,
 pos}`): o cliente não o interpreta, apenas o devolve na chamada seguinte. A
@@ -171,7 +173,9 @@ ausência de `nextCursor` significa fim dos resultados.
 
 - `nav_listar` pagina de **100 em 100** itens;
 - `nav_buscar` mantém o limite de **50** resultados por página;
-- `nav_buscar_semantico` mantém o limite de **20** resultados por página.
+- `nav_buscar_semantico` mantém o limite de **20** resultados por página;
+- `nav_buscar_textual` mantém o limite de **20** resultados por página e
+  consulta de até 500 caracteres (sem índice devolve `indice_indisponivel`).
 
 Um cursor malformado, de versão desconhecida ou originado de outra operação ou
 caminho é recusado com erro recuperável `cursor_invalido`.
@@ -230,6 +234,7 @@ flowscope nav contar "/documentos/PETR4/*"
 flowscope nav existe /guidance/PETR4
 flowscope nav buscar /documentos/PETR4 --regex "..." --em titulo,texto --max 50
 flowscope nav buscar-semantico /documentos/PETR4 --consulta "..." --max 10
+flowscope nav buscar-textual /documentos/PETR4 --consulta "guidance" --max 10
 flowscope nav data-referencia
 flowscope nav manifesto --pretty
 ```

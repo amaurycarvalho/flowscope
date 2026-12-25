@@ -5,7 +5,7 @@ import io
 import json
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -112,7 +112,7 @@ class CvmMonthlyDownloader:
         digest = hash_sha256(data)
         (diretorio / "SHA256").write_text(digest, encoding="utf-8")
         anterior = self._ler_metadados(ano)
-        agora = datetime.now(timezone.utc)
+        agora = datetime.now(UTC)
         baixado_em = (
             anterior.get("downloaded_at")
             if anterior and anterior.get("sha256") == digest

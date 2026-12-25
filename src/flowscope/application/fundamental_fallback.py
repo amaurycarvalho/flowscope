@@ -9,6 +9,12 @@ import logging
 from collections.abc import Sequence
 from datetime import date
 
+from flowscope.application.fundamental_aquisicao import (
+    CategoriaFalha,
+    DesfechoAquisicao,
+    FalhaFonte,
+    desfecho_de_campos,
+)
 from flowscope.application.fundamental_ports import (
     CAMPOS_FUNDAMENTAIS,
     CampoFundamental,
@@ -51,58 +57,115 @@ class CompositeFundamentalProvider:
         self: "CompositeFundamentalProvider", ticker: str, reference_date: date
     ) -> dict[str, CampoFundamental]:
         """Compõe os campos consultando as fontes por prioridade."""
-        campos, _ = self.obter_com_resultado(ticker, reference_date)
+        campos, _, _ = self.obter_com_desfecho(ticker, reference_date)
         return campos
 
     def obter_com_resultado(
         self: "CompositeFundamentalProvider", ticker: str, reference_date: date
     ) -> tuple[dict[str, CampoFundamental], OrigemDados]:
         """Compõe os campos e reporta a origem do primeiro contribuinte."""
+        campos, origem, _ = self.obter_com_desfecho(ticker, reference_date)
+        return campos, origem
+
+    def obter_com_desfecho(
+        self: "CompositeFundamentalProvider", ticker: str, reference_date: date
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Compõe os campos e agrega o desfecho neutro das fontes tentadas."""
         resultado: dict[str, CampoFundamental] = {}
         origem = OrigemDados.REDE
+        fontes: list[str] = []
+        falhas: list[FalhaFonte] = []
+        contribuicao = False
         for provider in self._providers:
             if CAMPOS_FUNDAMENTAIS.issubset(resultado):
                 break
-            consulta = self._consultar(provider, ticker, reference_date)
-            if consulta is None:
-                continue
-            campos, origem_fonte = consulta
+            campos, origem_fonte, desfecho = self._consultar(
+                provider, ticker, reference_date
+            )
+            fontes.extend(desfecho.fontes_tentadas)
+            falhas.extend(desfecho.falhas)
+            contribuicao = contribuicao or desfecho.contribuicao_utilizavel
             if campos and not resultado:
                 origem = origem_fonte
-            for chave, campo in campos.items():
-                if chave not in resultado and campo.valor is not None:
-                    resultado[chave] = campo
-        return resultado, origem
+            contribuicao = self._mesclar_campos(
+                resultado, campos
+            ) or contribuicao
+        return (
+            resultado,
+            origem,
+            DesfechoAquisicao(tuple(fontes), tuple(falhas), contribuicao),
+        )
+
+    @staticmethod
+    def _mesclar_campos(
+        resultado: dict[str, CampoFundamental],
+        campos: dict[str, CampoFundamental],
+    ) -> bool:
+        """Mescla campos ainda ausentes e indica se algum valor foi usado."""
+        contribuiu = False
+        for chave, campo in campos.items():
+            if chave not in resultado and campo.valor is not None:
+                resultado[chave] = campo
+                contribuiu = True
+        return contribuiu
 
     @staticmethod
     def _consultar(
         provider: FundamentalDataProvider, ticker: str, reference_date: date
-    ) -> tuple[dict[str, CampoFundamental], OrigemDados] | None:
-        """Consulta uma fonte, tolerando ticker ausente e falhas.
-
-        Retorna ``None`` quando a fonte não contribui: ticker ausente é
-        registrado em nível informativo, e falhas de layout/rede em aviso.
-        """
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Consulta uma fonte, tolerando ticker ausente e falhas."""
+        nome = _nome_fonte(provider)
         try:
+            obter_desfecho = getattr(provider, "obter_com_desfecho", None)
+            if callable(obter_desfecho):
+                campos, origem, desfecho = obter_desfecho(
+                    ticker, reference_date
+                )
+                _logar_falhas(nome, ticker, desfecho)
+                return campos, origem, desfecho
             obter_com_resultado = getattr(provider, "obter_com_resultado", None)
             if callable(obter_com_resultado):
-                return obter_com_resultado(ticker, reference_date)
-            return provider.obter(ticker, reference_date), OrigemDados.REDE
+                campos, origem = obter_com_resultado(ticker, reference_date)
+            else:
+                campos = provider.obter(ticker, reference_date)
+                origem = OrigemDados.REDE
+            return campos, origem, desfecho_de_campos(campos, nome)
         except TickerNaoEncontrado:
-            logger.info(
-                "Ticker sem dados na fonte %s: %s",
-                _nome_fonte(provider),
-                ticker,
+            logger.info("Ticker sem dados na fonte %s: %s", nome, ticker)
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    nome, CategoriaFalha.TICKER_INEXISTENTE
+                ),
             )
-            return None
         except Exception:  # fonte indisponível: segue para o fallback
             logger.warning(
                 "Fonte fundamentalista %s indisponível para %s",
-                _nome_fonte(provider),
+                nome,
                 ticker,
                 exc_info=True,
             )
-            return None
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(nome, CategoriaFalha.OUTRA),
+            )
+
+
+def _logar_falhas(
+    nome: str, ticker: str, desfecho: DesfechoAquisicao
+) -> None:
+    """Registra falhas neutras reportadas por um adaptador."""
+    for falha in desfecho.falhas:
+        if falha.categoria is CategoriaFalha.TICKER_INEXISTENTE:
+            logger.info("Ticker sem dados na fonte %s: %s", nome, ticker)
+        else:
+            logger.warning(
+                "Fonte fundamentalista %s indisponível para %s",
+                nome,
+                ticker,
+            )
 
 
 class CompositeFfoProvider:

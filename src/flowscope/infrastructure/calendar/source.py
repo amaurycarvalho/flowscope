@@ -5,7 +5,7 @@ from __future__ import annotations
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from flowscope.application.calendar.ports import (
     HolidaySourceError,
@@ -62,7 +62,7 @@ class AnbimaHolidaySource:
             holidays=tuple(holidays),
             source="ANBIMA",
             source_url=url,
-            fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            fetched_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )
 
 

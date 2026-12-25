@@ -8,7 +8,7 @@ os demais (RFC-007 §73).
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import TypeVar
 
@@ -17,6 +17,10 @@ from flowscope.application.fundamental_analysis_calculos import (
     _metricas_bdr,
     _montar_margens,
     _recalcular_dividend_yield,
+)
+from flowscope.application.fundamental_aquisicao import DesfechoAquisicao
+from flowscope.application.fundamental_cache_policy import (
+    DesfechoFundamental,
 )
 from flowscope.application.fundamental_fields import (
     _avisos_ffo_ausente,
@@ -28,6 +32,9 @@ from flowscope.application.fundamental_fields import (
     _p_l_do_ativo,
     _sem_dividendo,
     _texto,
+)
+from flowscope.application.fundamental_history_cache import (
+    FundamentalHistoryCacheMixin,
 )
 from flowscope.application.fundamental_metrics import FundamentalMetricsMixin
 from flowscope.application.fundamental_ports import (
@@ -74,7 +81,6 @@ from flowscope.application.fundamental_ports import (
     IndexadoresProvider,
     MarketPricePort,
     ShortInterestProvider,
-    observacao_completa,
 )
 from flowscope.application.fundamental_providers import FundamentalDataMixin
 from flowscope.application.guidance_port import GuidanceStore
@@ -115,7 +121,9 @@ logger = logging.getLogger("flowscope")
 _JANELA_52_SEMANAS = timedelta(weeks=52)
 
 
-class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
+class FundamentalAnalysisUseCase(
+    FundamentalHistoryCacheMixin, FundamentalDataMixin, FundamentalMetricsMixin
+):
     """Analisa tickers da watchlist e produz uma linha por ativo."""
 
     def __init__(
@@ -139,6 +147,7 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         resolver_cnpj: object | None = None,
         resolver_cvm: object | None = None,
         resolver_bdr: object | None = None,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         """Inicializa o caso de uso com as portas de dados."""
         self._repository = repository
@@ -161,8 +170,12 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         )
         self._resolver_cnpj = resolver_cnpj
         self._resolver_cvm = resolver_cvm
+        self._now = now or (lambda: datetime.now(UTC))
         self.houve_atualizacao = False
         self.houve_falha_recuperavel = False
+        self._ultimo_desfecho_aquisicao = DesfechoAquisicao()
+        self._desfecho_ticker = DesfechoFundamental()
+        self.desfecho = DesfechoFundamental()
 
     def _classificar(self: "FundamentalAnalysisUseCase", ticker: str) -> ClassificacaoAtivo:
         """Aplica a classificação determinística com os resolvers configurados."""
@@ -190,9 +203,10 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
         ``on_item``, quando informado, é chamado com o ticker normalizado antes
         de processá-lo, permitindo descrever a atividade corrente no log.
         """
-        referencia = reference_date or datetime.now(timezone.utc).date()
+        referencia = reference_date or self._now().date()
         self.houve_atualizacao = False
         self.houve_falha_recuperavel = False
+        self.desfecho = DesfechoFundamental()
         resultados: list[AnaliseFundamental] = []
         total = len(tickers)
         for indice, ticker in enumerate(tickers, start=1):
@@ -203,8 +217,12 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
                 on_item(normalizado)
             try:
                 resultado, de_cache = self._analisar_ou_cache(
-                    normalizado, referencia, force_refresh
+                    normalizado,
+                    referencia,
+                    force_refresh,
+                    tickers=tickers,
                 )
+                self._mesclar_desfecho(self._desfecho_ticker)
                 if progress_callback is not None:
                     detalhe = f"Fundamentos: {normalizado} ({indice}/{total})"
                     if de_cache:
@@ -229,35 +247,6 @@ class FundamentalAnalysisUseCase(FundamentalDataMixin, FundamentalMetricsMixin):
                     )
                 )
         return resultados
-
-    def _analisar_ou_cache(
-        self: "FundamentalAnalysisUseCase",
-        ticker: str,
-        reference_date: date,
-        force_refresh: bool,
-    ) -> tuple[AnaliseFundamental, bool]:
-        """Serve a observação completa do dia ou analisa e registra no histórico.
-
-        O acerto do dia exige uma observação completa e na versão de schema
-        atual; observações parciais são recomputadas para poderem ser
-        substituídas por uma melhor no mesmo dia. Se a recomputação (inclusive
-        a forçada) falhar e houver observação completa retida, ela é servida no
-        lugar da linha de erro, preservando o preenchimento anterior.
-        """
-        if self._historico_store is not None and not force_refresh:
-            observacao = self._historico_store.obter(ticker, reference_date)
-            if observacao is not None and observacao_completa(observacao):
-                return self._com_guidance(observacao), True
-        try:
-            resultado, de_cache = self._analisar_ticker(ticker, reference_date)
-        except Exception:
-            if self._historico_store is not None:
-                observacao = self._historico_store.obter(ticker, reference_date)
-                if observacao is not None and observacao_completa(observacao):
-                    return self._com_guidance(observacao), True
-            raise
-        self._registrar_observacao(ticker, reference_date, resultado, force_refresh)
-        return resultado, de_cache
 
     def _registrar_observacao(
         self: "FundamentalAnalysisUseCase",
@@ -547,7 +536,7 @@ _T = TypeVar("_T")
 _R = TypeVar("_R")
 
 
-def _classificar_se_presente(
+def _classificar_se_presente(  # noqa: UP047
     valor: _T | None, classificador: Callable[[_T], _R]
 ) -> _R | None:
     """Aplica ``classificador`` apenas quando ``valor`` está presente."""

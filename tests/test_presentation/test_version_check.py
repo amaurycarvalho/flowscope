@@ -144,3 +144,76 @@ class TestAcoesSobre:
             with patch(f"{_MODULO}.abrir_no_aplicativo", side_effect=OSError("sem app")):
                 host._abrir_log_flowscope()
         assert host.status == ["Não foi possível abrir o log da aplicação."]
+
+
+class TestAcoesBackupEIntegridade:
+    def test_abrir_pasta_backups_existente(self, tmp_path):
+        host = _Host()
+        pasta = tmp_path / "backups"
+        pasta.mkdir()
+        host._backups_dir_provider = lambda: pasta
+        with patch(f"{_MODULO}.abrir_no_aplicativo") as abrir:
+            host._abrir_pasta_backups()
+        abrir.assert_called_once_with(pasta)
+
+    def test_abrir_pasta_backups_ausente_informa_status(self, tmp_path):
+        host = _Host()
+        host._backups_dir_provider = lambda: tmp_path / "ausente"
+        with patch(f"{_MODULO}.abrir_no_aplicativo") as abrir:
+            host._abrir_pasta_backups()
+        abrir.assert_not_called()
+        assert host.status == [
+            "A pasta de backups ainda não está disponível."
+        ]
+
+    def test_erro_ao_abrir_pasta_backups_informa_status(self, tmp_path):
+        host = _Host()
+        pasta = tmp_path / "backups"
+        pasta.mkdir()
+        host._backups_dir_provider = lambda: pasta
+        with patch(
+            f"{_MODULO}.abrir_no_aplicativo", side_effect=OSError("sem app")
+        ):
+            host._abrir_pasta_backups()
+        assert host.status == [
+            "Não foi possível abrir a pasta de backups."
+        ]
+
+    def test_verificacao_de_integridade_roda_em_background(self):
+        import threading
+
+        host = _Host()
+        liberar = threading.Event()
+        iniciou = threading.Event()
+
+        def verificar():
+            iniciou.set()
+            liberar.wait(2)
+            return {"sucesso": True, "ok": True}
+
+        host._integrity_check_provider = verificar
+        host._verificar_integridade()
+        assert host.status == ["Verificando integridade do banco..."]
+        assert iniciou.wait(timeout=2)
+        assert host._background.jobs_ativos
+        liberar.set()
+        _drenar(host)
+        assert host.status[-1] == "Integridade verificada: banco íntegro."
+
+    def test_verificacao_de_integridade_falha_atualiza_status(self):
+        host = _Host()
+        host._integrity_check_provider = lambda: {
+            "sucesso": False,
+            "ok": False,
+            "messages": ["corrompido"],
+        }
+        host._verificar_integridade()
+        _drenar(host)
+        assert host.status[-1] == "Falha na verificação de integridade."
+
+    def test_verificacao_de_integridade_sem_provider_falha(self):
+        host = _Host()
+        host._integrity_check_provider = None
+        host._verificar_integridade()
+        _drenar(host)
+        assert host.status[-1] == "Falha na verificação de integridade."

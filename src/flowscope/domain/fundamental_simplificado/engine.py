@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import fields
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
 
 from flowscope.domain.fundamental.models_base import (
     Bloqueio,
@@ -221,7 +221,7 @@ def _data_avaliacao_efetiva(
     if dados.data_referencia is None:
         raise ValueError("data_avaliacao explícita é obrigatória sem referência")
     return datetime.combine(
-        dados.data_referencia, time.min, tzinfo=timezone.utc
+        dados.data_referencia, time.min, tzinfo=UTC
     )
 
 

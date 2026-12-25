@@ -31,3 +31,7 @@ class MindMapStore(Protocol):
     def caminho(self: MindMapStore, ticker: str) -> Path:
         """Retorna o caminho do arquivo de cache de um ticker."""
         ...
+
+    def tokens_estado(self: MindMapStore) -> list[tuple[str, str]]:
+        """Retorna tokens determinísticos de estado dos mapas da fonte ativa."""
+        ...

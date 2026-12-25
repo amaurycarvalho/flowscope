@@ -8,6 +8,10 @@ reutilizando a identidade e o Informe Mensal da B3.
 from datetime import date
 from decimal import Decimal
 
+from flowscope.application.fundamental_aquisicao import (
+    DesfechoAquisicao,
+    desfecho_de_campos,
+)
 from flowscope.application.fundamental_ports import (
     CAMPO_ADMINISTRADOR,
     CAMPO_CLASSIFICACAO_FII,
@@ -21,12 +25,16 @@ from flowscope.application.fundamental_ports import (
     CAMPO_SEGMENTO,
     CAMPO_VP_COTA,
     CampoFundamental,
+    OrigemDados,
 )
 from flowscope.domain.b3 import B3InformeMensal
 from flowscope.domain.fii.analysis import PatrimonioFii
 from flowscope.domain.fii.fundamentus import DISCRIMINADOR_FII
 from flowscope.infrastructure.fii.b3_fundamental_repository import (
     B3FundamentalRepository,
+)
+from flowscope.infrastructure.fundamental_falhas import (
+    classificar_falha_excecao,
 )
 
 #: Fonte registrada nos campos produzidos pelo adaptador.
@@ -59,6 +67,28 @@ class B3FundamentalDataProvider:
         patrimonio = self._obter_patrimonio(ticker, reference_date)
         _adicionar(campos, CAMPO_VP_COTA, _vp_cota(patrimonio))
         return campos
+
+    def obter_com_desfecho(
+        self: "B3FundamentalDataProvider",
+        ticker: str,
+        reference_date: date,
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Obtém campos e desfecho neutro, sem propagar exceções."""
+        try:
+            campos = self.obter(ticker, reference_date)
+        except Exception as exc:  # falhas viram categoria neutra
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    FONTE_B3, classificar_falha_excecao(exc)
+                ),
+            )
+        return (
+            campos,
+            OrigemDados.REDE,
+            desfecho_de_campos(campos, FONTE_B3),
+        )
 
     def _obter_cnpj_persistido(
         self: "B3FundamentalDataProvider", ticker: str

@@ -163,15 +163,15 @@ O sistema DEVE persistir o HTML bruto de cada documento do FundosNet obtido por 
 
 ### Requirement: Cache da identidade do fundo
 
-O sistema DEVE persistir a resposta de `GetListClassFund` usada na resolução de identidade, indexada pelo `id` primário do fundo, de modo que `find_by_ticker` não consulte a B3 novamente dentro do período de validade. A ausência de correspondência NÃO DEVE ser armazenada, para não congelar falhas transitórias.
+O sistema DEVE usar a resposta de `GetListClassFund` para persistir a identidade do fundo no registro de instrumentos em SQLite (aliases idFNET, CNPJ, nome e tipo) e manter um metadado de frescor indexado pelo `id` primário, de modo que `find_by_ticker` não consulte a B3 novamente dentro do período de validade. A ausência de correspondência NÃO DEVE ser armazenada.
 
 #### Scenario: Identidade servida do cache
 - **WHEN** a identidade de um fundo já foi resolvida e é solicitada novamente dentro do período de validade
-- **THEN** o sistema DEVE devolver os registros de classe armazenados sem nova requisição HTTP
+- **THEN** o sistema DEVE devolver os atributos persistidos no registro de instrumentos sem nova requisição HTTP
 
 #### Scenario: Validade vencida reconsulta a fonte
-- **WHEN** o período de validade da identidade armazenada vence
-- **THEN** o sistema DEVE consultar a B3 novamente e substituir o cache
+- **WHEN** o período de validade do metadado de frescor vence
+- **THEN** o sistema DEVE consultar a B3 novamente e atualizar a identidade persistida
 
 #### Scenario: Ticker sem correspondência não é cacheado
 - **WHEN** a resolução de um ticker não encontra correspondência na B3
@@ -179,11 +179,11 @@ O sistema DEVE persistir a resposta de `GetListClassFund` usada na resolução d
 
 ### Requirement: Chaves de cache versionadas e políticas centralizadas
 
-O sistema DEVE versionar as chaves de cache de documentos e de identidade com a versão do parser/aquisição da B3 e DEVE centralizar os prazos de validade e os nomes de chave em constantes do cliente, para que uma mudança de parser invalide os registros anteriores e as políticas de cache evoluam em um único ponto.
+O sistema DEVE versionar as chaves de cache de documentos e os metadados de frescor da aquisição de identidade com a versão do parser/aquisição da B3 e DEVE centralizar os prazos de validade e os nomes de chave em constantes do cliente, para que uma mudança de parser invalide os registros de revalidação anteriores. Os dados de identidade persistidos em SQLite permanecem no registro de instrumentos e são atualizados pela fonte.
 
 #### Scenario: Mudança de versão do parser invalida registros
-- **WHEN** a versão do parser/aquisição difere da versão registrada no cache
-- **THEN** os registros de documento e de identidade anteriores DEVEM ser tratados como ausentes e a fonte DEVE ser consultada novamente
+- **WHEN** a versão do parser/aquisição difere da versão registrada no metadado de frescor
+- **THEN** os metadados de documento e de frescor de identidade anteriores DEVEM ser tratados como expirados e a fonte DEVE ser consultada novamente
 
 #### Scenario: Política de cache em um único ponto
 - **WHEN** um prazo de validade ou nome de chave da aquisição B3 precisa mudar
@@ -215,7 +215,7 @@ O sistema DEVE extrair, por rótulo, o CNPJ do fundo, o administrador (nome e CN
 
 ### Requirement: Uso da identidade persistida de idFNET e CNPJ como fallback fiscal
 
-O sistema DEVE reutilizar a identidade persistida por ticker (`idFNET` e CNPJ, gravada pela resolução de fundos) na leitura do Informe Mensal e como fallback do CNPJ fiscal, sem criar um segundo cache nem alterar o schema do registro existente. O CNPJ do informe DEVE prevalecer quando disponível.
+O sistema DEVE reutilizar a identidade persistida do instrumento (`idFNET` e CNPJ no registro de instrumentos em SQLite) na leitura do Informe Mensal e como fallback do CNPJ fiscal, sem criar um segundo cadastro de identidade. O CNPJ do informe DEVE prevalecer quando disponível.
 
 #### Scenario: idFNET persistido usado na leitura do informe
 - **WHEN** a listagem de fundos da B3 está incompleta ou indisponível e existe identidade persistida com `idFNET` para o ticker
@@ -259,11 +259,11 @@ O sistema DEVE obter a listagem completa de fundos de um tipo usando o maior `pa
 
 #### Scenario: Lista completa é cacheada
 - **WHEN** a coleta atinge `len(results) == totalRecords`
-- **THEN** o sistema DEVE gravar a listagem no cache por tipo de fundo
+- **THEN** o sistema DEVE persistir o snapshot completo da listagem por tipo de fundo
 
 #### Scenario: Lista parcial não substitui cache completo
 - **WHEN** a coleta termina com menos registros que `totalRecords` após esgotar as repetições
-- **THEN** o sistema NÃO DEVE gravar a lista parcial no cache e DEVE preservar a última listagem completa válida
+- **THEN** o sistema NÃO DEVE persistir a lista parcial e DEVE preservar a última listagem completa válida
 
 #### Scenario: Chave de cache versionada descarta lista parcial antiga
 - **WHEN** existir uma listagem gravada por versão anterior da aquisição
@@ -283,14 +283,14 @@ O sistema DEVE tratar corpo de resposta vazio do `GetListClassFund` como conteú
 
 ### Requirement: Persistência da identidade do fundo por ticker
 
-O sistema DEVE persistir, a cada resolução bem-sucedida, um registro por ticker contendo `idFNET`, CNPJ do fundo, nome e tipo de fundo, com versão de schema, escrita atômica e tolerância a arquivo ausente, corrompido ou de versão antiga.
+O sistema DEVE persistir, a cada resolução bem-sucedida, a identidade do instrumento no registro geral em SQLite contendo a chave substituta, o alias de ticker, `idFNET`, CNPJ do fundo, nome e tipo de fundo, com proveniência e observação, preservando a consulta tolerante quando a identidade está ausente ou incompleta.
 
 #### Scenario: Identidade gravada após resolução
 - **WHEN** um ticker é resolvido com sucesso na B3 e possui CNPJ
-- **THEN** o sistema DEVE gravar `idFNET`, CNPJ, nome e tipo de fundo no registro persistente do ticker
+- **THEN** o sistema DEVE gravar `idFNET`, CNPJ, nome e tipo de fundo no registro do instrumento associado ao alias de ticker
 
 #### Scenario: Registro corrompido ou de versão antiga é ignorado
-- **WHEN** o registro persistente de um ticker não puder ser lido ou estiver em versão de schema anterior
+- **WHEN** o registro persistido de um instrumento não puder ser lido, estiver incompleto ou pertencer a versão de schema anterior
 - **THEN** o sistema DEVE tratá-lo como ausente e consultar a B3 novamente
 
 #### Scenario: Resultado negativo não é persistido

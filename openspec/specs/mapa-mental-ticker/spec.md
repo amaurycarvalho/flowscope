@@ -112,19 +112,27 @@ A atualização DEVE processar apenas fontes novas ou alteradas quando modelo e 
 
 ### Requirement: Cache JSON rastreável do mapa mental
 
-O mapa DEVE ser persistido em `~/.cache/flowscope/mind-maps/<TICKER>.json` com versão de schema, versão de prompt, modelo utilizado, datas de geração/atualização, hashes das fontes processadas, mapa consolidado, relações e evidências. A leitura DEVE tolerar arquivo ausente ou corrompido sem derrubar a aplicação.
+O mapa DEVE ser persistido de forma rastreável com versão de schema, versão de prompt, modelo utilizado, datas de geração/atualização, hashes das fontes processadas, mapa consolidado, relações e evidências. Antes do cutover do domínio `mapa_mental`, a persistência DEVE ser o arquivo `~/.cache/flowscope/mind-maps/<TICKER>.json` gravado de forma atômica; após o cutover, somente o repositório SQLite. A leitura DEVE tolerar ausência ou registro corrompido sem derrubar a aplicação.
 
 #### Scenario: Persistência por ticker
-- **WHEN** um mapa é gerado para PETR4
+- **WHEN** o mapa é gerado para PETR4 com a fonte ativa `legacy`
 - **THEN** o arquivo `~/.cache/flowscope/mind-maps/PETR4.json` DEVE ser gravado de forma atômica
 
+#### Scenario: Persistência por ticker após o cutover
+- **WHEN** o mapa é gerado para PETR4 com a fonte ativa `sqlite`
+- **THEN** o mapa DEVE ser gravado apenas no repositório SQLite, sem escrever o arquivo JSON legado
+
 #### Scenario: Cache corrompido
-- **WHEN** o arquivo de mapa do ticker contém JSON inválido
+- **WHEN** o arquivo de mapa do ticker contém JSON inválido na fonte legada
+- **THEN** o sistema DEVE tratar o ticker como sem mapa gerado, registrar aviso e exibir a orientação de geração
+
+#### Scenario: Registro persistido corrompido
+- **WHEN** o payload persistido do mapa de um ticker é inválido na fonte SQLite
 - **THEN** o sistema DEVE tratar o ticker como sem mapa gerado, registrar aviso e exibir a orientação de geração
 
 ### Requirement: Coleta de fontes do ticker
 
-A geração DEVE considerar documentos em cache do ticker e notícias relacionadas ao ticker. Notícias candidatas DEVEM passar por pré-filtro determinístico pelo ticker e por triagem de relevância com IA, cacheada por hash do item; apenas fontes relevantes DEVEM alimentar os analistas.
+A geração DEVE considerar documentos em cache do ticker e notícias relacionadas ao ticker. Notícias candidatas DEVEM passar por pré-filtro determinístico pelo ticker — usando o índice lexical persistido quando a fonte persistida estiver ativa e a varredura legada como fallback — e por triagem de relevância com IA, cacheada por hash do item; apenas fontes relevantes DEVEM alimentar os analistas. O pré-filtro DEVE preservar a ordem determinística, os tetos atuais de candidatas e a validação exata da menção ao ticker, carregando texto apenas para os candidatos.
 
 #### Scenario: Notícia sem relação com o ticker
 - **WHEN** uma notícia em cache não menciona o ticker e a triagem a classifica como irrelevante
@@ -137,6 +145,14 @@ A geração DEVE considerar documentos em cache do ticker e notícias relacionad
 #### Scenario: Sem fontes elegíveis
 - **WHEN** o ticker não possui documentos nem notícias relevantes em cache
 - **THEN** o sistema DEVE informar a ausência de fontes e não gerar mapa vazio
+
+#### Scenario: Pré-filtro lexical preserva candidatos
+- **WHEN** o mapa mental coleta notícias com a fonte persistida e o índice lexical ativos
+- **THEN** os candidatos obtidos pelo índice DEVEM manter a ordem do catálogo, respeitar o teto atual e passar pela validação exata de menção ao ticker
+
+#### Scenario: Fallback legado sem índice
+- **WHEN** o índice lexical está indisponível ou a fonte ativa é o legado
+- **THEN** a coleta DEVE usar a varredura legada pelo ticker sem interromper a geração do mapa mental
 
 ### Requirement: Pipeline dos três analistas financeiros
 
@@ -267,12 +283,12 @@ O Mapa Mental DEVE exibir a seção `## Análise fundamentalista` com dois núcl
 - **THEN** a seção DEVE ser exibida e navegável normalmente
 
 #### Scenario: Mapa de IA ausente
-- **WHEN** o ticker possui avaliação fundamentalista e não possui mapa mental de IA em cache
-- **THEN** a seção DEVE ser exibida sem criar elementos de IA nem alterar o arquivo de mapa
+- **WHEN** o ticker possui avaliação fundamentalista e não possui mapa mental de IA persistido
+- **THEN** a seção DEVE ser exibida sem criar elementos de IA nem alterar o registro persistido do mapa
 
 #### Scenario: Cache do mapa de IA preservado
 - **WHEN** a seção determinística é atualizada
-- **THEN** o arquivo `~/.cache/flowscope/mind-maps/<TICKER>.json` DEVE permanecer inalterado
+- **THEN** o registro persistido do mapa mental de IA na fonte ativa DEVE permanecer inalterado
 
 ### Requirement: Conteúdo de cada núcleo da avaliação fundamentalista
 

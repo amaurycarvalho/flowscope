@@ -7,6 +7,10 @@ consumidos pela análise, registrando o Fundamentus como origem de cada valor.
 from datetime import date
 from decimal import Decimal
 
+from flowscope.application.fundamental_aquisicao import (
+    DesfechoAquisicao,
+    desfecho_de_campos,
+)
 from flowscope.application.fundamental_ports import (
     CAMPO_CAP_RATE,
     CAMPO_COTACAO,
@@ -58,6 +62,7 @@ from flowscope.application.fundamental_ports import (
 from flowscope.domain.fii.classification import TipoAtivo, classificar_ticker
 from flowscope.domain.fii.fundamentus import AtivoFundamental
 from flowscope.infrastructure.conditional_cache import CacheOutcome
+from flowscope.infrastructure.fundamental_falhas import classificar_falha_excecao
 
 from .provider import FONTE_FUNDAMENTUS, FundamentusProvider
 
@@ -124,8 +129,38 @@ class FundamentusFundamentalDataProvider:
         BDRs não são consultados no Fundamentus: o portal não cobre esses
         ativos, então a fonte devolve vazio sem requisição de rede.
         """
+        campos, origem, _ = self.obter_com_desfecho(ticker, reference_date)
+        return campos, origem
+
+    def obter_com_desfecho(
+        self: "FundamentusFundamentalDataProvider",
+        ticker: str,
+        reference_date: date,
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Obtém campos, origem e desfecho neutro, sem propagar exceções."""
         if classificar_ticker(ticker).tipo is TipoAtivo.BDR:
-            return {}, OrigemDados.REDE
+            return {}, OrigemDados.REDE, DesfechoAquisicao()
+        try:
+            campos, origem = self._obter_campos(ticker)
+        except Exception as exc:  # falhas viram categoria neutra
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    FONTE_FUNDAMENTUS,
+                    classificar_falha_excecao(exc),
+                ),
+            )
+        return (
+            campos,
+            origem,
+            desfecho_de_campos(campos, FONTE_FUNDAMENTUS),
+        )
+
+    def _obter_campos(
+        self: "FundamentusFundamentalDataProvider", ticker: str
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados]:
+        """Consulta o provider e converte o snapshot em campos normalizados."""
         get_with_outcome = getattr(self._provider, "get_with_outcome", None)
         if callable(get_with_outcome):
             ativo, outcome = get_with_outcome(ticker)

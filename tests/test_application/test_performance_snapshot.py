@@ -7,7 +7,10 @@ from flowscope.application.performance import (
     SOURCE_GUI,
     PerformanceBenchmark,
     PerformanceTicker,
+    benchmark_para_dict,
     chave_cache,
+    gravar_cache,
+    ler_cache,
     montar_payload,
     montar_snapshot,
     snapshot_de_dict,
@@ -147,3 +150,29 @@ class TestChaveCache:
         )
         assert chave.tickers == ("PETR4",)
         assert chave.return_basis == "price"
+
+
+class TestCacheDisponibilidade:
+    def test_nao_grava_nem_reutiliza_benchmark_indisponivel(self):
+        class Cache:
+            def __init__(self):
+                self.dados = {}
+
+            def obter(self, chave):
+                return self.dados.get(chave.identidade())
+
+            def registrar(self, chave, resultado):
+                self.dados[chave.identidade()] = resultado
+
+        cache = Cache()
+        indisponivel = _benchmark("IFIX", disponivel=False)
+        gravar_cache(cache, {"IFIX": indisponivel}, CLASSIFICACAO, REF, 30, "fibonacci")
+        assert cache.dados == {}
+        chave = chave_cache("IFIX", CLASSIFICACAO, REF, 30, "fibonacci")
+        cache.registrar(chave, benchmark_para_dict(indisponivel))
+        assert ler_cache(cache, ["IFIX"], CLASSIFICACAO, REF, 30, "fibonacci") == {}
+        disponivel = _benchmark("IFIX", disponivel=True)
+        cache.registrar(chave, benchmark_para_dict(disponivel))
+        assert "IFIX" in ler_cache(
+            cache, ["IFIX"], CLASSIFICACAO, REF, 30, "fibonacci"
+        )

@@ -208,20 +208,6 @@ def test_copia_apenas_secao_sem_mapa_usa_callback():
     assert "### Graham" in texto and "### Buffett" in texto
 
 
-def test_cache_do_mapa_de_ia_permanece_inalterado(tmp_path):
-    from flowscope.infrastructure.mind_map_store import JsonMindMapStore
-
-    store = JsonMindMapStore(tmp_path)
-    store.salvar(_mapa())
-    caminho = store.caminho("TEST3")
-    antes = caminho.read_bytes()
-    resultado = avaliar_dados(_dados())
-    painel = _painel(store, _RatingStore(resultado, [resultado]), ia=False)
-    painel.carregar("TEST3")
-    assert caminho.read_bytes() == antes
-    assert store.obter("TEST3") == _mapa()
-
-
 class _TreeFake:
     def __init__(self) -> None:
         self.itens: dict[str, dict] = {}

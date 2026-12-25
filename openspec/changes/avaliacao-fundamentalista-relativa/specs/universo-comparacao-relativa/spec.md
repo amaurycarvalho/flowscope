@@ -86,7 +86,7 @@ O universo efetivo de ações DEVE registrar os filtros de classe, natureza econ
 - **THEN** o resultado DEVE ser inconclusivo, sem usar dívida/EBITDA ou liquidez corrente industrial como substitutos
 
 ### Requirement: Snapshot imutável do universo
-Cada avaliação DEVE referenciar um snapshot imutável contendo identificador do universo, data de referência, constituintes, segmento, fonte, versão da composição quando disponível, indicadores brutos dos pares e hash de conteúdo. O snapshot NÃO DEVE ser alterado após o registro.
+Cada avaliação DEVE referenciar um snapshot analítico imutável persistido em `snapshot_analitico` contendo identificador do universo, data de referência, constituintes, segmento, fonte, versão da composição quando disponível, indicadores brutos dos pares e hash de conteúdo. O snapshot NÃO DEVE ser alterado após o registro e é idempotente pelo mesmo hash.
 
 #### Scenario: Criação de snapshot
 - **WHEN** o universo é capturado para uma data de referência
@@ -94,7 +94,7 @@ Cada avaliação DEVE referenciar um snapshot imutável contendo identificador d
 
 #### Scenario: Avaliação referencia snapshot
 - **WHEN** uma avaliação relativa é persistida
-- **THEN** ela DEVE registrar a referência e o hash do snapshot utilizado para reproduzir os percentis
+- **THEN** ela DEVE registrar o `snapshot_hash` do snapshot utilizado para reproduzir os percentis
 
 #### Scenario: Snapshot imutável
 - **WHEN** uma nova captura é feita para a mesma data ou para data posterior

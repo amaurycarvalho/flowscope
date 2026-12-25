@@ -7,12 +7,16 @@ Ver `proposal.md` para motivação e escopo, e as specs da change para o comport
 - Não existe motor de indicadores técnicos no projeto. O domínio usa `Decimal` em todo lugar; `domain/` não importa `application`, `infrastructure` ou `presentation`; `presentation` só fala com `application`, salvo allowlist de composição.
 - O cache de mercado diário fica em `~/.cache/flowscope/YYYY-MM-DD.csv`, com colunas `MinPric`, `MaxPric`, `TradAvrgPric`, `LastPric`, `TradQty`, `FinInstrmQty` e `NtlFinVol`, parseado por `infrastructure/b3/parser.py` para `TradeDay`. Os arquivos são baixados por data e contêm todos os ativos do pregão. A carga principal usa datas amostradas; o cache pode ter mais ou menos pregões reais.
 - O cache histórico de fundamentos (`fundamentos/<TICKER>.json`) tem retenção de 365 dias, observações esparsas e schema próprio; não é fonte adequada nem deve ser acoplado à análise técnica.
-- A persistência existente usa arquivos JSON/JSONL sob o diretório do `CacheManager`, com escrita atômica via `_atomic_write_bytes` e locks por arquivo em processo (`infrastructure/fundamental/rating_store.py`, `infrastructure/fii/fundamental_history_store.py`).
+- A persistência dos resultados analíticos foi reconciliada pela change `persistencia-motores-analiticos`: o domínio `motores_analiticos` mantém o repositório SQLite append-only de resultados (`analise_resultado`) e snapshots imutáveis (`snapshot_analitico`), com gate por `cutover_state`.
 - A tabela de Fundamentos monta linhas posicionais a partir de `_COLUNAS` em `application/fundamental/linhas.py`; ordenação (`ordenacao.py`), filtro (`filtros.py`), seleção de colunas (`colunas.py`) e CSV derivam dessa lista. A tabela é `ttk.Treeview`, sem cor por célula (tags coloririam a linha inteira).
 - O painel de evolução (`presentation/gui/charts/fundamental_evolution_panel.py`) é uma figura de small multiples embutida em um frame Tk, atualizada em `app_actions.py:226` com leitura do cache histórico em background.
 - O Mapa Mental recebe a seção determinística por `presentation/gui/charts/mapa_mental_carregamento.py`, que chama os construtores de `application/fundamental/mapa_mental.py` (perfil completo) e `application/fundamental_simplificado/mapa_mental.py` (simplificado); o Markdown copiado é composto pelas mesmas funções.
 - `config.json` é lido por módulos distintos (`presentation/gui/app.py` para preferências, `infrastructure/referencia.py` para data de referência, `infrastructure/feature_flags.py` para flags pontuadas, `infrastructure/llm/config.py` para LLM). Não há validação centralizada de perfil técnico.
 - A change `avaliacao-fundamentalista-relativa` está ativa na mesma branch e também altera colunas, filtro, ordenação e Mapa Mental.
+
+## Persistência reconciliada (Etapa 4)
+
+A persistência desta change foi reconciliada com `persistencia-motores-analiticos`. Os resultados técnicos são gravados e lidos pelo repositório SQLite de motores analíticos (`analise_resultado`, `tipo_analise='tecnica'`) e pelo serviço de read-through por fingerprint; não há store nem arquivo próprio de resultados. A análise técnica não cria snapshots analíticos. Critérios, indicadores, fórmulas e apresentação permanecem inalterados.
 
 ## Goals / Non-Goals
 
@@ -41,8 +45,8 @@ Ver `proposal.md` para motivação e escopo, e as specs da change para o comport
 Criar `domain/analise_tecnica`, `application/analise_tecnica` e `infrastructure/analise_tecnica`, sem imports de `domain/fundamental*` ou `application/fundamental*`.
 
 - `domain/analise_tecnica`: modelos do resultado, perfis/parâmetros versionados, cálculo puro de indicadores, classificadores de movimento, consolidação de sinal, templates de texto determinísticos e codec de domínio.
-- `application/analise_tecnica`: montagem da série a partir de porta de mercado, serviço de cache/read-through, fingerprints, view-models para grid/evolução/mapa mental e orquestração em background.
-- `infrastructure/analise_tecnica`: leitura da série diária real do cache B3, store JSONL persistente, leitura de configuração e adaptador concreto de eventos/gaps de proventos quando aplicável.
+- `application/analise_tecnica`: montagem da série a partir de porta de mercado, adaptador à porta de read-through/fingerprint do domínio `motores_analiticos`, view-models para grid/evolução/mapa mental e orquestração em background.
+- `infrastructure/analise_tecnica`: leitura da série diária real do cache B3, adaptador de persistência pelo repositório SQLite de motores analíticos, leitura de configuração e adaptador concreto de eventos/gaps de proventos quando aplicável.
 
 Alternativa descartada: colocar indicadores/cálculos em `application/fundamental` ou na apresentação. Isso violaria `layer-boundaries` e misturaria duas dimensões independentes. Alternativa descartada: reutilizar o store histórico de fundamentos; ele tem retenção, schema e propósito diferentes e não possui OHLCV contínuo.
 
@@ -114,23 +118,23 @@ A `application` monta view-models prontos:
 
 As superfícies apenas renderizam esses view-models; nenhum formatter de apresentação resume sinal ou interpreta indicadores por conta própria. `calculated_at` é metadado e não participa do fingerprint.
 
-### 7. Identidade, fingerprint e cache persistente
+### 7. Identidade, fingerprint e persistência no repositório comum
 
-O store fica em `~/.cache/flowscope/technical-analysis/<TICKER>.jsonl` (namespace próprio), seguindo o padrão append-only dos stores de avaliação existentes.
+A persistência usa o repositório SQLite de motores analíticos (`persistencia-motores-analiticos`), sem store próprio:
 
-- Chave lógica: `(ticker, profile, calculation_version, cache_schema_version, data_as_of, input_fingerprint)`.
+- Identidade lógica persistida em `analise_resultado`: instrumento/ticker, `tipo_analise='tecnica'`, `perfil` (`standard_v1` etc.), `versao_algoritmo` (versão de cálculo/regras), `data_referencia` (`data_as_of`), `fingerprint_entradas` (`input_fingerprint`), `status` (`available`/`insufficient_data`), `schema_version` do payload e `origem` (`calculo`).
 - `input_fingerprint`: SHA-256 de JSON canônico contendo os pontos efetivamente usados (data + campos OHLCV/volume com valores canônicos em `Decimal`/string), parâmetros efetivos do perfil e versões relevantes. Qualquer correção retroativa altera o hash.
-- Registro inclui `calculated_at` em UTC e o resultado completo. Leitura tolera linha inválida parcialmente (como os stores existentes) e ignora registro com schema/versão incompatível.
-- Para a UI, a leitura busca o resultado mais recente válido do ticker compatível com a data de referência e o perfil/versão configurados, sem recalcular. A validação de fingerprint e eventual novo cálculo ocorrem em background no job de carga (quando os CSVs já são lidos) e em pedidos de atualização; o read-model nunca calcula na renderização.
-- Obsoleto não é substituído no mesmo lugar: novo registro é acrescentado; a seleção usa a chave/versão/data mais recente compatível e nunca promove um `data_as_of` mais antigo sobre um mais novo. Resultados de outros tickers ficam isolados em seus arquivos.
-- Escrita: lock por arquivo em processo + `_atomic_write_bytes` (append montando o novo conteúdo completo, como nos stores atuais); falha não altera o arquivo. Um lock/registro de in-flight por identidade evita cálculo redundante simultâneo no processo. Não há cálculo incremental na v1; recálculo completo é barato para séries de centenas de pontos e garante consistência.
+- O payload versionado usa o codec próprio da análise técnica e é reconstruído sem recalcular; histórico é append-only e versões antigas de payload continuam decodificáveis conforme a política do repositório.
+- Para a UI, a leitura usa o read-model do repositório (último resultado persistido compatível com data de referência e perfil/versão configurados), sem recalcular. A validação de fingerprint e eventual novo cálculo ocorrem em background no job de carga e em pedidos de atualização; o read-model nunca calcula na renderização.
+- Obsoleto não é sobrescrito: novo registro é anexado ao histórico; a seleção corrente usa a identidade/versão/data mais recente compatível e nunca promove um `data_as_of` mais antigo sobre um mais novo. Resultados de outros tickers ficam isolados por instrumento no repositório.
+- A escrita é transacional pelo repositório (append-only, sem escrita parcial em falha) e um lock/registro de in-flight por identidade evita cálculo redundante simultâneo no processo. Não há cálculo incremental na v1; recálculo completo é barato para séries de centenas de pontos e garante consistência.
 - Política de resultado antigo: não exibir como válido; se uma tela exibir último resultado conhecido enquanto o recomputo ocorre, ele deve vir marcado com `data_as_of` claramente identificado como desatualizado.
 
-Alternativa descartada: arquivo JSON único sobrescrito por ticker. Perde histórico/auditoria e permite que uma escrita antiga apague a recente. Alternativa descartada: SQLite. Introduziria segunda infraestrutura de armazenamento sem justificativa, contrariando a spec.
+Alternativa descartada: arquivo único sobrescrito por ticker. Perde histórico/auditoria e permite que uma escrita antiga apague a recente. Alternativa descartada: store próprio em arquivo ou segunda infraestrutura de armazenamento. Duplicaria persistência, migração e gate já centralizados no repositório de motores analíticos.
 
 ### 8. Integração na apresentação
 
-- **Grid**: adicionar `("analise_tecnica", "Análise técnica")` imediatamente após `buffett` em `_COLUNAS`. `_linha_analise`/`_linha_sintetica` recebem o texto da coluna via resolvedor espelhando o padrão de `recomendacoes_tabela.py`, mas em módulo próprio. Ordenação ganha ordem semântica (`Desfavorável`…`Favorável`) com `Indisponível`/`N/A` ao final e empates estáveis; filtro e CSV herdam a coluna de `_COLUNAS`/comparação por texto exibido. Sem cor por célula (limitação do `ttk.Treeview`): classificação é textual, alinhada à esquerda.
+- **Grid**: adicionar `("analise_tecnica", "Análise técnica")` imediatamente após `buffett` em `_COLUNAS`. `_linha_analise`/`_linha_sintetica` recebem o texto da coluna via resolvedor espelhando o padrão de `recomendacoes_tabela.py`, mas em módulo próprio. As colunas de resultado `Graham`, `Buffett` e `Análise técnica` ficam ocultas por padrão, independentemente do conteúdo, e podem ser reexibidas pela seleção de colunas já existente no diálogo `Filtrar Fundamentos` (ajustes manuais preservados); a regra de ocultação padrão de colunas inteiramente `N/A` continua valendo para as demais. Ordenação ganha ordem semântica (`Desfavorável`…`Favorável`) com `Indisponível`/`N/A` ao final e empates estáveis; filtro e CSV herdam a coluna de `_COLUNAS`/comparação por texto exibido. Sem cor por célula (limitação do `ttk.Treeview`): classificação é textual, alinhada à esquerda.
 - **Evolução > Fundamentos**: o frame Tk do painel passa a ter, abaixo do canvas/figura, um widget somente leitura com o texto do view-model técnico. `_update_fundamental_evolution` carrega séries e resultado técnico em background (leitura persistida, sem cálculo), aplicando ambos por evento; a troca de período/amostragem atualiza apenas os gráficos, mantendo o texto técnico. Sem novos gráficos.
 - **Mapa Mental**: criar construtor de seção técnica na `application/analise_tecnica` que devolve `NoMapa` e Markdown a partir do resultado persistido. `mapa_mental_carregamento.carregar_conteudo_mapa` compõe a seção técnica depois da seção fundamentalista, tanto no perfil completo quanto no simplificado; o nó `Análise técnica` fica após `Análise fundamentalista` na raiz e as folhas são os movimentos (predominante primeiro). Sem resultado ou desabilitado: nó ausente; `insufficient_data`: nó informativo sem folhas inventadas. O Markdown copiado inclui `## Análise técnica` após a seção fundamentalista.
 
@@ -148,14 +152,14 @@ Ajuste por proventos fica para entrega futura (série ajustada), preservando o c
 
 ### 10. Verificação e qualidade
 
-Testes de lógica pura em `tests/test_domain` e `tests/test_application`, headless: indicadores com valores conhecidos, caudas/degenerações, degradação por histórico, determinismo, conflitos/precedência, fingerprint, configuração inválida, cache read-through, persistência/atomicidade/concorrência, view-models das três superfícies. Em `tests/test_infrastructure`, round-trip do codec/store, linha corrompida, schema incompatível, reinício (nova instância do store lendo o mesmo diretório). Em apresentação, apenas wiring/posição/empty-state mínimos, respeitando o teto de testes de UI; testes arquiteturais de fronteira devem passar. Verificação automática: `make lint`, `make complexity` e testes relacionados/impactados; suíte completa/quality gate completo apenas como task manual do usuário, conforme `engineering-standards`.
+Testes de lógica pura em `tests/test_domain` e `tests/test_application`, headless: indicadores com valores conhecidos, caudas/degenerações, degradação por histórico, determinismo, conflitos/precedência, fingerprint, configuração inválida, read-through por fingerprint, persistência/atomicidade/concorrência, view-models das três superfícies. Em `tests/test_infrastructure`, round-trip do codec no repositório SQLite, payload inválido como ausência, schema antigo e persistência entre instâncias. Em apresentação, apenas wiring/posição/empty-state mínimos, respeitando o teto de testes de UI; testes arquiteturais de fronteira devem passar. Verificação automática: `make lint`, `make complexity` e testes relacionados/impactados; suíte completa/quality gate completo apenas como task manual do usuário, conforme `engineering-standards`.
 
 ## Risks / Trade-offs
 
 - **Histórico curto no cache típico** → o resultado sai com cobertura parcial, indicadores longos omitidos e confiança menor; a UI declara a limitação em vez de esperar/baixar dados.
 - **Preço bruto e proventos** → ressalva explícita de descontinuidade; série ajustada fica registrada como evolução futura. Risco de falso positivo/negativo na detecção de salto é aceito como limitação declarada.
 - **Custo de leitura dos CSVs diários** → validar/calcular só em background no job de carga, filtrar linhas por ticker e usar cache persistente; a renderização lê apenas o resultado persistido.
-- **Crescimento do JSONL** → um registro por cálculo; compactação explícita futura, como nos stores existentes, sem expurgo silencioso.
+- **Crescimento do histórico append-only** → um registro por cálculo no repositório, preservado sem expurgo silencioso; compactação explícita futura se necessária.
 - **Mudança de limiares afeta classificações** → perfis e versão de cálculo versionados; qualquer mudança de regra gera nova versão e invalida cache antigo sem ler registro incompatível.
 - **Conflito com `avaliacao-fundamentalista-relativa`** → ambas tocam colunas/filtro/ordenação/mapa; implementar/arquivar a relativa primeiro e reaplicar a inserção de `Análise técnica` após Buffett, verificando a regra de substituição no perfil relativo por testes de regressão.
 - **Sem cor por célula** → decisão explícita de usar só texto para não alterar a linha inteira no `ttk.Treeview`; se o produto exigir cor, será necessário redesenho do widget em mudança própria.
@@ -163,7 +167,7 @@ Testes de lógica pura em `tests/test_domain` e `tests/test_application`, headle
 
 ## Migration Plan
 
-- Mudança aditiva: novos módulos, novo diretório de cache e nova seção opcional em `config.json`. Sem migração de dados existentes.
+- Mudança aditiva: novos módulos e nova seção opcional em `config.json`, usando o repositório SQLite de motores analíticos já migrado. Sem migração de dados existentes.
 - Sem bloco `technical_analysis`, aplica-se o default formal (`enabled=true`, `standard_v1`); instalações que precisarem desligar usam `enabled=false`.
-- Resultados antigos de perfis/versões/schema incompatíveis são ignorados e substituídos por novos registros; não há leitura cruzada.
-- Rollback: remover a integração de apresentação e o bloco de configuração desativa a funcionalidade; o diretório `technical-analysis` pode ser descartado com segurança e nenhum store fundamentalista é afetado.
+- Resultados antigos de perfis/versões/schema incompatíveis não são reutilizados como válidos; novos resultados são anexados ao histórico sem leitura cruzada.
+- Rollback: remover a integração de apresentação e o bloco de configuração desativa a funcionalidade; resultados técnicos já persistidos permanecem no histórico do repositório e nenhum histórico fundamentalista é afetado.

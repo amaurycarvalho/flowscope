@@ -363,11 +363,22 @@ class FlowScopePresenter:
         self._view.set_progress(current, total, f"⏳ {detalhe}")
 
     def on_fundamental_result(
-        self: "FlowScopePresenter", dados: dict, houve_falha: bool = False
+        self: "FlowScopePresenter",
+        dados: dict,
+        houve_falha: bool = False,
+        desfecho: object | None = None,
     ) -> None:
-        """Armazena os resultados e exibe o desfecho da carga."""
+        """Armazena os resultados e exibe o desfecho da carga.
+
+        O erro de conexão com sugestão de data ou aviso de cache existente
+        prevalece sobre a mensagem genérica de mitigação, sem alterar a data
+        exibida na interface.
+        """
         self._view.set_fundamental_data(dados)
-        if houve_falha:
+        mensagem_conexao = _mensagem_indisponibilidade(desfecho)
+        if mensagem_conexao is not None:
+            self._view.set_status(mensagem_conexao, "⚠")
+        elif houve_falha:
             self._view.set_status(
                 "Dados atualizados com mitigação de falhas.", "⚠"
             )
@@ -390,3 +401,16 @@ class FlowScopePresenter:
     def _gui(self: "FlowScopePresenter") -> GUIView:
         """Retorna a view associada ao apresentador."""
         return self._view
+
+
+def _mensagem_indisponibilidade(desfecho: object | None) -> str | None:
+    """Monta a mensagem de conexão com aviso de cache ou data sugerida."""
+    if desfecho is None or not getattr(desfecho, "erro_conexao", False):
+        return None
+    mensagem = "Erro de conexão ao atualizar fundamentos."
+    if getattr(desfecho, "aviso_cache_existente", False):
+        return mensagem + " Exibindo o cache existente."
+    data_sugerida = getattr(desfecho, "data_sugerida", None)
+    if data_sugerida is not None:
+        return mensagem + f" Data sugerida: {data_sugerida.isoformat()}."
+    return mensagem

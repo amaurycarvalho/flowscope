@@ -4,7 +4,7 @@
 
 ### Requirement: Colunas da tabela fundamentalista
 
-A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, Graham, Buffett, Análise técnica, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. A coluna `Análise técnica` DEVE ser exibida imediatamente após `Buffett` e imediatamente antes de `VP (VP/Cota)`. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas.
+A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tipo (`Papel`/`FII`), Sub-tipo, P (Cotação), Preço Típico, P / PT, Graham, Buffett, Análise técnica, VP (VP/Cota), P/VP, P/L, Dividend Yield, Última data-com, Último dividendo, Dividendo anterior, Tendência do dividendo, Shorts%, Volume de Shorts, Fechamento Shorts, Risco Fechamento, FFO/Receita (12m), FFO/Receita (3m), FFO Trend, Dividendos/Receita (12m), Dividendos/Receita (3m), Dividendos/FFO (12m), Dividendos/FFO (3m), Nº de cotas, Nº de cotistas, Classe de cotistas, Patrimônio, Classe de patrimônio, Data de referência, Informações adicionais e Dados fiscais. A coluna `Análise técnica` DEVE ocupar a posição imediatamente após `Buffett` e imediatamente antes de `VP (VP/Cota)`. As colunas de resultado `Graham`, `Buffett` e `Análise técnica` DEVEM ficar ocultas por padrão, podendo ser reexibidas pela seleção de colunas do diálogo `Filtrar Fundamentos`. A coluna `Nº de cotas` DEVE ser exibida imediatamente antes de `Nº de cotistas`, com a quantidade de cotas/ações emitidas formatada como inteiro com separador de milhar. As colunas `Shorts%`, `Volume de Shorts`, `Fechamento Shorts` e `Risco Fechamento` DEVEM ser exibidas imediatamente após `Tendência do dividendo` e imediatamente antes de `FFO/Receita (12m)`. As colunas `FFO Yield`, `P/FFO` e `Dividend Payout (DY/FFOY)` NÃO DEVEM mais ser exibidas.
 
 #### Scenario: Colunas de identidade preenchidas
 - **WHEN** a tabela é renderizada para um ticker conhecido
@@ -12,7 +12,11 @@ A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tip
 
 #### Scenario: Coluna Análise técnica posicionada após Buffett
 - **WHEN** a tabela é renderizada
-- **THEN** a coluna `Análise técnica` DEVE ser exibida imediatamente após `Buffett` e imediatamente antes de `VP (VP/Cota)`
+- **THEN** a coluna `Análise técnica` DEVE ocupar a posição imediatamente após `Buffett` e imediatamente antes de `VP (VP/Cota)`, ficando oculta por padrão
+
+#### Scenario: Colunas de resultado ocultas por padrão
+- **WHEN** a tabela é renderizada com dados para os tickers e o usuário não configurou colunas manualmente
+- **THEN** as colunas `Graham`, `Buffett` e `Análise técnica` NÃO DEVEM ser exibidas por padrão, mas PODEM ser reexibidas pela seleção de colunas do diálogo `Filtrar Fundamentos`
 
 #### Scenario: Coluna Nº de cotas posicionada antes de Nº de cotistas
 - **WHEN** a tabela é renderizada
@@ -80,7 +84,7 @@ A tabela fundamentalista DEVE exibir, nesta ordem, as colunas: Ticker, Nome, Tip
 
 #### Scenario: Graham e Buffett posicionadas entre P / PT e VP
 - **WHEN** a tabela é renderizada
-- **THEN** as colunas `Graham`, `Buffett` e `Análise técnica` DEVEM ser exibidas imediatamente após `P / PT` e imediatamente antes de `VP (VP/Cota)`, nesta ordem
+- **THEN** as colunas `Graham`, `Buffett` e `Análise técnica` DEVEM ocupar essa ordem imediatamente após `P / PT` e antes de `VP (VP/Cota)`, ocultas por padrão até serem marcadas no diálogo
 
 #### Scenario: Recomendações conclusivas exibem recomendação e confiança
 - **WHEN** existem avaliações conclusivas Graham ou Buffett no perfil simplificado para o ticker
@@ -120,9 +124,9 @@ A coluna `Análise técnica` DEVE exibir somente a classificação consolidada d
 - **WHEN** a classificação técnica é exibida no grid
 - **THEN** a distinção DEVE ser textual, mantendo o padrão visual das demais colunas, sem alterar a cor das demais células da linha
 
-#### Scenario: Coluna oculta quando toda N/A
-- **WHEN** todas as células exibidas da coluna `Análise técnica` forem `N/A`
-- **THEN** a coluna DEVE seguir a regra existente de ocultação padrão de colunas inteiramente `N/A`
+#### Scenario: Coluna oculta por padrão
+- **WHEN** a tabela é renderizada com ou sem resultado técnico e o usuário não configurou a coluna manualmente
+- **THEN** a coluna `Análise técnica` DEVE ficar oculta por padrão, podendo ser reexibida pela seleção de colunas do diálogo `Filtrar Fundamentos`
 
 ### Requirement: Orientação da análise técnica na sub-aba Fundamentos
 

@@ -4,7 +4,7 @@ import itertools
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Protocol
 
 from flowscope.application.fundamental.dados_analise import (
@@ -84,7 +84,7 @@ class AvaliacaoFundamentalService:
         self._catalogo = catalogo
         self._series_provider = series_provider
         self._qualitative_provider = qualitative_provider
-        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._now = now or (lambda: datetime.now(UTC))
 
     @property
     def parametros(self: "AvaliacaoFundamentalService") -> ParametrosGB:

@@ -9,7 +9,7 @@ reuso entre execuções, sem alterar as entidades de leitura existentes.
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -376,7 +376,7 @@ def resolver_data_referencia(documento: dict) -> date:
     entrega = para_data(_texto(documento.get("deliveryDateFormat")))
     if entrega is not None:
         return entrega
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _documento_relevante(
@@ -401,7 +401,7 @@ def _documento_relevante(
         or "",
         url=str(item.get("urlViewerFundosNet") or ""),
         tamanho_bytes=tamanho_bytes,
-        data_extracao=datetime.now(timezone.utc),
+        data_extracao=datetime.now(UTC),
     )
 
 

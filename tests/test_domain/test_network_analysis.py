@@ -351,6 +351,35 @@ class TestAnalyzeNetworkDensidade:
         assert resultado.cointegration_available is True
 
 
+class TestAnalyzeNetworkEsparsos:
+    def test_ticker_esparso_nao_bloqueia_rede(self):
+        rng = np.random.default_rng(17)
+        datas = _business_days(45)
+        series = {
+            "AAA3": list(zip(datas, _random_walk(rng, 45).tolist())),
+            "BBB3": list(zip(datas, _random_walk(rng, 45).tolist())),
+            "CCC3": list(zip(datas, _random_walk(rng, 45).tolist())),
+            "NOVA3": list(
+                zip(datas[:10], _random_walk(rng, 10).tolist())
+            ),
+        }
+        resultado = na.analyze_network(series)
+        assert resultado.correlation_available is True
+        assert "NOVA3" not in resultado.tickers
+        assert set(resultado.graph.nodes()) == {"AAA3", "BBB3", "CCC3"}
+
+    def test_sem_subconjunto_suficiente_mantem_original(self):
+        rng = np.random.default_rng(19)
+        datas = _business_days(20)
+        series = {
+            f"T{i}3": list(zip(datas, _random_walk(rng, 20).tolist()))
+            for i in range(4)
+        }
+        resultado = na.analyze_network(series)
+        assert resultado.correlation_available is False
+        assert len(resultado.tickers) == 4
+
+
 class TestAnalyzeNetworkGrafo:
     def _dados(self) -> dict:
         rng = np.random.default_rng(21)

@@ -234,6 +234,8 @@ class TabsLayoutMixin:
         documentos = self._adaptadores_documentos()
         renda_fixa = self._adaptadores_renda_fixa()
         mapa = self._adaptadores_mapa_mental()
+        obter_nucleo = getattr(self, "_obter_nucleo", None)
+        nucleo = obter_nucleo() if callable(obter_nucleo) else None
         painel = ChatPanel(
             parent,
             fundamental_data_provider=lambda: getattr(self, "_fundamental_data", {}),
@@ -256,6 +258,7 @@ class TabsLayoutMixin:
             token_counter_provider=documentos.token_counter_provider,
             cache_support_provider=documentos.cache_support_provider,
             reference_date_provider=getattr(self, "_reference_date_provider", None),
+            backend_lexical=getattr(nucleo, "busca_textual", None),
             context_window_provider=documentos.context_window_provider,
         )
         painel._performance_snapshot_provider = getattr(
@@ -279,6 +282,11 @@ class TabsLayoutMixin:
             icon=self._load_icon("flowscope.png", size=(72, 72)),
             on_open_repository=self._abrir_repositorio,
             on_open_log=self._abrir_log_flowscope,
+            on_open_backups=getattr(self, "_abrir_pasta_backups", None),
+            on_check_integrity=getattr(self, "_verificar_integridade", None),
+            diagnostic_provider=getattr(
+                self, "_about_diagnostic_provider", None
+            ),
         )
         self._about_panel.frame.pack(fill=tk.BOTH, expand=True)
 

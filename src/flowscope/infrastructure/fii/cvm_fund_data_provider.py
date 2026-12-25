@@ -11,6 +11,10 @@ from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
+from flowscope.application.fundamental_aquisicao import (
+    DesfechoAquisicao,
+    desfecho_de_campos,
+)
 from flowscope.application.fundamental_ports import (
     CAMPO_ADMINISTRADOR,
     CAMPO_CNPJ,
@@ -22,6 +26,7 @@ from flowscope.application.fundamental_ports import (
     CAMPO_PATRIMONIO,
     CAMPO_RAZAO_SOCIAL,
     CampoFundamental,
+    OrigemDados,
 )
 from flowscope.domain.cvm import AnnualReport, FundIdentity, normalizar_cnpj
 from flowscope.infrastructure.cvm.annual import CvmAnnualRepository
@@ -29,6 +34,9 @@ from flowscope.infrastructure.cvm.identity import resolver_identidade
 from flowscope.infrastructure.cvm.quarterly import CvmQuarterlyRepository
 from flowscope.infrastructure.cvm.registro_fundo import (
     CvmRegistroFundoRepository,
+)
+from flowscope.infrastructure.fundamental_falhas import (
+    classificar_falha_excecao,
 )
 
 logger = logging.getLogger("flowscope")
@@ -53,9 +61,28 @@ class CvmAnnualFundDataProvider:
         self: "CvmAnnualFundDataProvider", ticker: str, reference_date: date
     ) -> dict[str, CampoFundamental]:
         """Retorna a identidade fiscal do fundo, ou vazio quando indisponível."""
-        relatorio = self._obter_relatorio(ticker, reference_date)
+        campos, _, _ = self.obter_com_desfecho(ticker, reference_date)
+        return campos
+
+    def obter_com_desfecho(
+        self: "CvmAnnualFundDataProvider", ticker: str, reference_date: date
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Retorna a identidade fiscal e o desfecho neutro da aquisição."""
+        try:
+            relatorio = self._obter_relatorio(ticker, reference_date)
+        except Exception as exc:  # aquisição tolerante por ticker
+            logger.warning(
+                "Falha ao obter informe anual CVM de %s", ticker, exc_info=True
+            )
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    FONTE_CVM, classificar_falha_excecao(exc)
+                ),
+            )
         if relatorio is None:
-            return {}
+            return {}, OrigemDados.REDE, desfecho_de_campos({}, FONTE_CVM)
         campos: dict[str, CampoFundamental] = {}
         _adicionar(campos, CAMPO_CNPJ, relatorio.cnpj_fundo_classe)
         _adicionar(campos, CAMPO_GESTOR, relatorio.nome_gestor)
@@ -64,24 +91,22 @@ class CvmAnnualFundDataProvider:
         _adicionar(
             campos, CAMPO_CNPJ_ADMINISTRADOR, relatorio.cnpj_administrador
         )
-        return campos
+        return (
+            campos,
+            OrigemDados.REDE,
+            desfecho_de_campos(campos, FONTE_CVM),
+        )
 
     def _obter_relatorio(
         self: "CvmAnnualFundDataProvider", ticker: str, reference_date: date
     ) -> AnnualReport | None:
-        """Resolve o CNPJ do fundo e busca o Informe Anual, tolerando falhas."""
-        try:
-            identidade = self._resolver(ticker)
-            if identidade is None:
-                return None
-            return self._repository.get(
-                identidade.cnpj_fundo_classe, reference_date, ticker
-            )
-        except Exception:  # aquisição tolerante por ticker
-            logger.warning(
-                "Falha ao obter informe anual CVM de %s", ticker, exc_info=True
-            )
+        """Resolve o CNPJ do fundo e busca o Informe Anual."""
+        identidade = self._resolver(ticker)
+        if identidade is None:
             return None
+        return self._repository.get(
+            identidade.cnpj_fundo_classe, reference_date, ticker
+        )
 
 
 class CvmPapelCnpjProvider:
@@ -102,17 +127,41 @@ class CvmPapelCnpjProvider:
         self: "CvmPapelCnpjProvider", ticker: str, reference_date: date
     ) -> dict[str, CampoFundamental]:
         """Retorna CNPJ e razão social do Papel, ou vazio quando indisponível."""
+        campos, _, _ = self.obter_com_desfecho(ticker, reference_date)
+        return campos
+
+    def obter_com_desfecho(
+        self: "CvmPapelCnpjProvider", ticker: str, reference_date: date
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Retorna CNPJ/razão social e o desfecho neutro da aquisição."""
+        try:
+            campos = self._obter_campos(ticker, reference_date)
+        except Exception as exc:  # aquisição tolerante por ticker
+            logger.warning(
+                "Falha ao resolver CNPJ CVM de %s", ticker, exc_info=True
+            )
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    FONTE_CVM, classificar_falha_excecao(exc)
+                ),
+            )
+        return (
+            campos,
+            OrigemDados.REDE,
+            desfecho_de_campos(campos, FONTE_CVM),
+        )
+
+    def _obter_campos(
+        self: "CvmPapelCnpjProvider", ticker: str, reference_date: date
+    ) -> dict[str, CampoFundamental]:
+        """Resolve CNPJ e razão social conforme os resolvedores configurados."""
         if self._resolver_identidade is not None:
             return self._obter_identidade(ticker, reference_date)
         if self._resolver is None:
             return {}
-        try:
-            cnpj = self._resolver(ticker, reference_date)
-        except Exception:  # aquisição tolerante por ticker
-            logger.warning(
-                "Falha ao resolver CNPJ CVM de %s", ticker, exc_info=True
-            )
-            return {}
+        cnpj = self._resolver(ticker, reference_date)
         if not cnpj:
             return {}
         return {CAMPO_CNPJ: CampoFundamental(cnpj, FONTE_CVM)}
@@ -121,13 +170,7 @@ class CvmPapelCnpjProvider:
         self: "CvmPapelCnpjProvider", ticker: str, reference_date: date
     ) -> dict[str, CampoFundamental]:
         """Retorna CNPJ e razão social pela identidade de Papel da CVM."""
-        try:
-            cnpj, razao_social = self._resolver_identidade(ticker, reference_date)
-        except Exception:  # aquisição tolerante por ticker
-            logger.warning(
-                "Falha ao resolver identidade CVM de %s", ticker, exc_info=True
-            )
-            return {}
+        cnpj, razao_social = self._resolver_identidade(ticker, reference_date)
         campos: dict[str, CampoFundamental] = {}
         _adicionar(campos, CAMPO_CNPJ, cnpj)
         _adicionar(campos, CAMPO_RAZAO_SOCIAL, razao_social)
@@ -180,19 +223,39 @@ class CvmRegistroFundDataProvider:
         self: "CvmRegistroFundDataProvider", ticker: str, reference_date: date
     ) -> dict[str, CampoFundamental]:
         """Retorna os campos disponíveis no registro CVM, tolerando falhas."""
+        campos, _, _ = self.obter_com_desfecho(ticker, reference_date)
+        return campos
+
+    def obter_com_desfecho(
+        self: "CvmRegistroFundDataProvider",
+        ticker: str,
+        reference_date: date,
+    ) -> tuple[dict[str, CampoFundamental], OrigemDados, DesfechoAquisicao]:
+        """Retorna campos do registro CVM e o desfecho neutro da aquisição."""
         try:
             cnpj = self._resolver_cnpj(ticker)
             if not cnpj:
-                return {}
+                return {}, OrigemDados.REDE, desfecho_de_campos({}, FONTE_CVM)
             registro = self._repository.get(cnpj, reference_date)
             if registro is None or not registro.ativo:
-                return {}
-        except Exception:  # aquisição tolerante por ticker
+                return {}, OrigemDados.REDE, desfecho_de_campos({}, FONTE_CVM)
+        except Exception as exc:  # aquisição tolerante por ticker
             logger.warning(
                 "Falha ao obter registro CVM de %s", ticker, exc_info=True
             )
-            return {}
-        return _campos_do_registro(registro)
+            return (
+                {},
+                OrigemDados.REDE,
+                DesfechoAquisicao.falha(
+                    FONTE_CVM, classificar_falha_excecao(exc)
+                ),
+            )
+        campos = _campos_do_registro(registro)
+        return (
+            campos,
+            OrigemDados.REDE,
+            desfecho_de_campos(campos, FONTE_CVM),
+        )
 
     def _resolver_cnpj(
         self: "CvmRegistroFundDataProvider", ticker: str

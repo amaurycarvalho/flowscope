@@ -6,7 +6,7 @@ import os
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Protocol
@@ -63,7 +63,7 @@ class CacheRecord:
 
     payload: object
     validators: Mapping[str, str] = field(default_factory=dict)
-    fetched_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    fetched_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     parser_version: str = ""
 
 
@@ -131,8 +131,8 @@ def _parse_datetime(valor: object) -> datetime | None:
     except ValueError:
         return None
     if instante.tzinfo is None:
-        instante = instante.replace(tzinfo=timezone.utc)
-    return instante.astimezone(timezone.utc)
+        instante = instante.replace(tzinfo=UTC)
+    return instante.astimezone(UTC)
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:

@@ -162,3 +162,122 @@ class TestSeveridadeLog:
         assert campos[CAMPO_NOME].fonte == "B3"
         assert "FUNDAMENTUS" in caplog.text
         assert "HGBS11" in caplog.text
+
+
+class _FonteDesfecho(_Fonte):
+    def __init__(self, nome, campos=None, desfecho=None, origem=OrigemDados.REDE):
+        super().__init__(nome, campos)
+        self._desfecho = desfecho
+        self._origem = origem
+
+    def obter_com_desfecho(self, ticker, reference_date):
+        from flowscope.application.fundamental_aquisicao import (
+            desfecho_de_campos,
+        )
+
+        self.chamadas += 1
+        desfecho = self._desfecho or desfecho_de_campos(
+            self._campos, self.nome
+        )
+        return self._campos, self._origem, desfecho
+
+
+class TestDesfechoAquisicaoComposto:
+    def _conexao(self, nome):
+        from flowscope.application.fundamental_aquisicao import (
+            CategoriaFalha,
+            DesfechoAquisicao,
+        )
+
+        return DesfechoAquisicao.falha(nome, CategoriaFalha.CONEXAO)
+
+    def test_contribuicao_total(self):
+        fonte = _FonteDesfecho(
+            "FUNDAMENTUS",
+            {CAMPO_NOME: CampoFundamental("Fundo", "FUNDAMENTUS")},
+        )
+        _, _, desfecho = CompositeFundamentalProvider(
+            [fonte]
+        ).obter_com_desfecho("HGBS11", REFERENCIA)
+        assert desfecho.contribuicao_utilizavel is True
+        assert desfecho.falhas == ()
+        assert desfecho.fontes_tentadas == ("FUNDAMENTUS",)
+        assert desfecho.indisponibilidade_total_conexao is False
+
+    def test_contribuicao_parcial_com_primaria_falhando(self):
+        primaria = _FonteDesfecho(
+            "FUNDAMENTUS", desfecho=self._conexao("FUNDAMENTUS")
+        )
+        fallback = _FonteDesfecho(
+            "B3", {CAMPO_NOME: CampoFundamental("Fundo", "B3")}
+        )
+        campos, _, desfecho = CompositeFundamentalProvider(
+            [primaria, fallback]
+        ).obter_com_desfecho("HGBS11", REFERENCIA)
+        assert campos[CAMPO_NOME].fonte == "B3"
+        assert desfecho.contribuicao_utilizavel is True
+        assert desfecho.falhas
+        assert desfecho.indisponibilidade_total_conexao is False
+
+    def test_todas_falham_por_conexao(self):
+        primaria = _FonteDesfecho(
+            "FUNDAMENTUS", desfecho=self._conexao("FUNDAMENTUS")
+        )
+        fallback = _FonteDesfecho("CVM", desfecho=self._conexao("CVM"))
+        _, _, desfecho = CompositeFundamentalProvider(
+            [primaria, fallback]
+        ).obter_com_desfecho("HGBS11", REFERENCIA)
+        assert desfecho.contribuicao_utilizavel is False
+        assert desfecho.indisponibilidade_total_conexao is True
+
+    def test_falhas_nao_conexao_nao_geram_indisponibilidade(self):
+        from flowscope.application.fundamental_aquisicao import (
+            CategoriaFalha,
+            DesfechoAquisicao,
+        )
+
+        primaria = _FonteDesfecho(
+            "FUNDAMENTUS",
+            desfecho=DesfechoAquisicao.falha(
+                "FUNDAMENTUS", CategoriaFalha.TICKER_INEXISTENTE
+            ),
+        )
+        _, _, desfecho = CompositeFundamentalProvider(
+            [primaria]
+        ).obter_com_desfecho("XPTO11", REFERENCIA)
+        assert desfecho.indisponibilidade_total_conexao is False
+
+    def test_causas_mistas_nao_geram_indisponibilidade(self):
+        from flowscope.application.fundamental_aquisicao import (
+            CategoriaFalha,
+            DesfechoAquisicao,
+        )
+
+        primaria = _FonteDesfecho(
+            "FUNDAMENTUS", desfecho=self._conexao("FUNDAMENTUS")
+        )
+        fallback = _FonteDesfecho(
+            "CVM",
+            desfecho=DesfechoAquisicao.falha(
+                "CVM", CategoriaFalha.LAYOUT
+            ),
+        )
+        _, _, desfecho = CompositeFundamentalProvider(
+            [primaria, fallback]
+        ).obter_com_desfecho("HGBS11", REFERENCIA)
+        assert desfecho.indisponibilidade_total_conexao is False
+
+
+class TestFronteiraAplicacao:
+    def test_aplicacao_nao_importa_infraestrutura(self):
+        from pathlib import Path
+
+        raiz = Path(__file__).resolve().parents[2] / "src" / "flowscope"
+        for nome in (
+            "fundamental_aquisicao.py",
+            "fundamental_cache_policy.py",
+            "fundamental_fallback.py",
+            "fundamental_analysis.py",
+        ):
+            fonte = (raiz / "application" / nome).read_text(encoding="utf-8")
+            assert "flowscope.infrastructure" not in fonte

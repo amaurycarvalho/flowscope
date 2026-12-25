@@ -37,15 +37,24 @@ from flowscope.infrastructure.b3.noticias_index import (
 )
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.content_hashes import (
-    deduplicacao_noticias,
+    hash_sha256,
     raiz_cache,
 )
 from flowscope.infrastructure.url_downloads import (
-    JsonUrlStore,
     url_store_noticias,
 )
 
 logger = logging.getLogger("flowscope")
+
+
+def _hash_store_legado(cache_root: Path) -> object:
+    """Monta o registro JSON legado de hashes das notícias."""
+    from flowscope.infrastructure.content_hashes import (
+        JsonHashStore,
+        caminho_hashes_noticias,
+    )
+
+    return JsonHashStore(caminho_hashes_noticias(cache_root))
 
 
 class AquisicaoNoticias:
@@ -56,17 +65,25 @@ class AquisicaoNoticias:
         repository: RegulacaoRepository | None = None,
         cache: CacheManager | None = None,
         baixar: Callable[[str], bytes | None] | None = None,
+        index_store: object | None = None,
+        hash_store: object | None = None,
+        url_store: object | None = None,
     ) -> None:
-        """Inicializa o orquestrador com repositório, cache e download injetável."""
+        """Inicializa o orquestrador com repositório, cache e stores injetáveis."""
         self._repository = repository or B3FundosClient(cache=cache)
         self._cache = NoticiasCache(cache.get_cache_dir() if cache else None)
-        self._index = NoticiasIndexStore(cache_dir=self._cache.base_dir)
+        self._index = index_store or NoticiasIndexStore(
+            cache_dir=self._cache.base_dir
+        )
         self._baixar = baixar or baixar_noticia
         self._root = raiz_cache(self._cache.base_dir)
-        self._deduplicacao: DeduplicacaoConteudo = deduplicacao_noticias(
-            self._root
+        registry = hash_store or _hash_store_legado(self._root)
+        self._deduplicacao: DeduplicacaoConteudo = DeduplicacaoConteudo(
+            registry,  # type: ignore[arg-type]
+            hash_sha256,
+            self._root,
         )
-        self._urls: JsonUrlStore = url_store_noticias(self._root)
+        self._urls = url_store or url_store_noticias(self._root)
 
     @property
     def cache(self: "AquisicaoNoticias") -> NoticiasCache:

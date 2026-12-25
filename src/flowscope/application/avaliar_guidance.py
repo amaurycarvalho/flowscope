@@ -12,7 +12,7 @@ import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 
 from flowscope.application.guidance_port import GuidanceStore
@@ -269,7 +269,7 @@ class AvaliarGuidanceUseCase:
         anterior NÃO é descartada por uma falha em fonte posterior.
         """
         obteve = False
-        momento = datetime.now(timezone.utc)
+        momento = datetime.now(UTC)
         modelo = _modelo_de(llm)
         for fonte in fontes:
             if not _utilizavel(fonte):
@@ -301,7 +301,7 @@ class AvaliarGuidanceUseCase:
         fontes: Sequence[str | None],
     ) -> AvaliacaoGuidance:
         """Avalia as fontes pelo extrator determinístico, em ordem."""
-        momento = datetime.now(timezone.utc)
+        momento = datetime.now(UTC)
         for fonte in fontes:
             if not _utilizavel(fonte):
                 continue

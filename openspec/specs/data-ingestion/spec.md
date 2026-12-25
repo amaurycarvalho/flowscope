@@ -55,26 +55,26 @@ A janela de datas de amostragem DEVE conter apenas dias úteis da B3 (excluindo 
 
 ### Requirement: Cache-only para períodos acima de 30 dias
 
-O sistema DEVE, quando o período selecionado for maior que 30 dias, utilizar apenas dados do cache local para todas as datas, sem realizar requisições HTTP à B3.
+O sistema DEVE, quando o período selecionado for maior que 30 dias, utilizar apenas dados disponíveis localmente (cache legado antes do cutover ou dados persistidos em SQLite após o cutover) para todas as datas, sem realizar requisições HTTP à B3.
 
 #### Scenario: Período 60 dias sem cache não baixa dados
-- **WHEN** período=60 e o cache não contém dados para as datas calculadas
-- **THEN** o sistema DEVE pular as datas sem cache e retornar apenas os dados disponíveis, sem fazer download
+- **WHEN** período=60 e os dados locais não contêm dados para as datas calculadas
+- **THEN** o sistema DEVE pular as datas sem dados e retornar apenas os dados disponíveis, sem fazer download
 
 ### Requirement: Ajuste de data para cache disponível
 
-O sistema DEVE, para cada data calculada em modo cache-only (período > 30), buscar no cache a data mais próxima dentro de uma margem de ±7 dias corridos. Se uma data alternativa for encontrada, deve substituir a data original. Se nenhuma data for encontrada dentro da margem, a data DEVE ser pulada.
+O sistema DEVE, para cada data calculada em modo cache-only (período > 30), buscar nos dados locais a data mais próxima dentro de uma margem de ±7 dias corridos. Se uma data alternativa for encontrada, deve substituir a data original. Se nenhuma data for encontrada dentro da margem, a data DEVE ser pulada.
 
 #### Scenario: Data exata encontrada no cache
-- **WHEN** a data calculada ref_date - 55 está presente no cache
+- **WHEN** a data calculada ref_date - 55 está presente nos dados locais
 - **THEN** o sistema DEVE usar ref_date - 55 sem ajustes
 
 #### Scenario: Data aproximada encontrada no cache
-- **WHEN** ref_date - 55 não está no cache, mas ref_date - 52 está (dentro de ±7 dias)
+- **WHEN** ref_date - 55 não está nos dados locais, mas ref_date - 52 está (dentro de ±7 dias)
 - **THEN** o sistema DEVE usar ref_date - 52 como substituta
 
 #### Scenario: Nenhuma data próxima no cache
-- **WHEN** ref_date - 55 não está no cache e nenhuma data dentro de ±7 dias está disponível
+- **WHEN** ref_date - 55 não está nos dados locais e nenhuma data dentro de ±7 dias está disponível
 - **THEN** o sistema DEVE pular esta data e continuar com as demais
 
 ### Requirement: Deduplicação da lista final de datas
@@ -116,15 +116,24 @@ A substituição DEVE ocorrer antes da execução do motor de indicadores, para 
 - **THEN** a busca continua sem bloquear a carga principal
 
 ### Requirement: Cache local de CSVs
-O sistema DEVE manter cache local dos arquivos CSV baixados no diretório apropriado da plataforma: `~/.cache/flowscope/` (Linux), `%LOCALAPPDATA%/flowscope/cache/` (Windows), `~/Library/Caches/flowscope/` (macOS). Os arquivos DEVEM ser nomeados como `YYYY-MM-DD.csv`.
+
+O sistema DEVE manter o CSV bruto baixado no diretório de cache da plataforma, nomeado `YYYY-MM-DD.csv`, como origem/proveniência enquanto retido pelo housekeeping, e DEVE persistir as cotações normalizadas. Após o cutover, a disponibilidade local é decidida pelos dados persistidos e o CSV bruto PODE ser removido após o TTL com importação, equivalência, backup e hash validados.
 
 #### Scenario: Cache hit — arquivo já existe
-- **WHEN** o sistema precisa do CSV da data `2026-06-25` e ele já existe no cache
-- **THEN** o sistema DEVE usar o arquivo cacheado sem fazer nova requisição HTTP
+- **WHEN** o sistema precisa das cotações de `2026-06-25` e os dados persistidos ou o CSV bruto já existem
+- **THEN** o sistema DEVE usar os dados locais sem fazer nova requisição HTTP
 
 #### Scenario: Cache miss — data de referência mudou
 - **WHEN** a data de referência é alterada e arquivos de novas datas são necessários
-- **THEN** o sistema DEVE baixar apenas os arquivos faltantes, mantendo os já existentes no cache
+- **THEN** o sistema DEVE baixar apenas os arquivos faltantes, mantendo os já existentes no cache e persistindo as novas cotações
+
+#### Scenario: CSV bruto removido após o TTL
+- **WHEN** o cutover de mercado está ativo, a importação foi validada, há backup verificado e o TTL venceu
+- **THEN** o housekeeping PODE remover o CSV bruto sem afetar a leitura das cotações persistidas
+
+#### Scenario: CSV bruto dentro do TTL
+- **WHEN** o CSV bruto de uma data foi importado mas o TTL ainda não venceu
+- **THEN** o housekeeping DEVE preservar o arquivo
 
 ### Requirement: Parsing de CSV TradeInformationConsolidated
 O sistema DEVE fazer parsing dos arquivos CSV da B3 utilizando o delimitador `;`, extraindo as colunas: RptDt, TckrSymb, SgmtNm, MinPric, MaxPric, TradAvrgPric, LastPric, TradQty, NtlFinVol, FinInstrmQty.
@@ -155,15 +164,15 @@ O sistema DEVE baixar a composição da carteira teórica de **qualquer índice 
 
 ### Requirement: Cache da carteira por índice com TTL (substitui "Cache da carteira IDIV com TTL")
 
-O sistema DEVE manter um cache local independente para **cada índice** (IBOV, IDIV, IFIX, etc.) com TTL de 7 dias. A chave de cache DEVE ser `portfolio_{index}`. Cada índice DEVE ter seu próprio timestamp de expiração.
+O sistema DEVE manter, por índice (IBOV, IDIV, IFIX, etc.), um snapshot observado da carteira persistido em SQLite e um metadado de frescor com TTL de 7 dias. Cada índice DEVE ter seu próprio timestamp de revalidação. Após o cutover, a carteira corrente DEVE ser o snapshot persistido mais recente e uma nova requisição só DEVE ocorrer quando o frescor expirar.
 
 #### Scenario: Cache válido para IBOV
-- **WHEN** a carteira IBOV foi baixada há menos de 7 dias
-- **THEN** o sistema DEVE retornar os tickers do cache sem fazer nova requisição HTTP
+- **WHEN** a carteira IBOV foi persistida há menos de 7 dias
+- **THEN** o sistema DEVE retornar os tickers do snapshot persistido sem fazer nova requisição HTTP
 
 #### Scenario: Cache expirado para IFIX (mas IDIV ainda válido)
-- **WHEN** a carteira IFIX foi baixada há mais de 7 dias, mas IDIV foi baixada há 2 dias
-- **THEN** o sistema DEVE buscar IFIX novamente da API e usar o cache para IDIV
+- **WHEN** a carteira IFIX foi atualizada há mais de 7 dias, mas IDIV há 2 dias
+- **THEN** o sistema DEVE buscar IFIX novamente da API, persistir novo snapshot quando o conteúdo mudar e usar o snapshot persistido de IDIV
 
 ### Requirement: Filtro por segmento CASH no parser
 
@@ -191,16 +200,32 @@ O sistema DEVE baixar a série diária de fechamento dos índices IBOV, IDIV e I
 
 ### Requirement: Cache da série diária por índice e ano
 
-O sistema DEVE manter cache da série diária por `(índice, ano)`. O ano corrente DEVE ter validade de 1 dia; anos anteriores DEVEM ser tratados como imutáveis. Uma mudança de versão de schema DEVE invalidar séries geradas por versões anteriores.
+O sistema DEVE persistir a série diária de fechamento dos índices por (índice, data), mantendo metadado de frescor por ano: o ano corrente DEVE ser revalidado em 1 dia; anos anteriores DEVEM ser tratados como imutáveis. Uma mudança de versão de schema DEVE invalidar séries geradas por versões anteriores.
 
 #### Scenario: Ano corrente expira em um dia
 - **WHEN** a série do ano corrente foi obtida há menos de 1 dia
-- **THEN** o sistema DEVE usar o cache sem nova requisição
+- **THEN** o sistema DEVE usar os fechamentos persistidos sem nova requisição
 
 #### Scenario: Ano anterior imutável
-- **WHEN** a série de um ano anterior já está em cache
+- **WHEN** a série de um ano anterior já está persistida
 - **THEN** o sistema DEVE reutilizá-la sem nova requisição
 
 #### Scenario: Mudança de schema invalida
 - **WHEN** a versão do parser ou schema muda
 - **THEN** as séries geradas pela versão anterior NÃO DEVEM ser reutilizadas
+
+### Requirement: Leitura de negociações a partir dos dados persistidos
+
+Após o cutover do domínio de mercado, o sistema DEVE obter as negociações (`TradeDay`) e decidir a disponibilidade local das datas a partir dos dados persistidos, mantendo o CSV bruto apenas como arquivo de origem e proveniência.
+
+#### Scenario: Negociações lidas do banco
+- **WHEN** o consumidor solicita negociações de um intervalo após o cutover
+- **THEN** o sistema DEVE reconstruir os modelos a partir das cotações persistidas, sem reparsear os CSVs
+
+#### Scenario: CSV bruto ausente com dados persistidos
+- **WHEN** o CSV bruto de uma data foi removido do cache, mas as cotações normalizadas estão persistidas
+- **THEN** o sistema DEVE continuar servindo as negociações daquela data
+
+#### Scenario: Antes do cutover comportamento legado preservado
+- **WHEN** a fonte ativa do domínio de mercado ainda é o legado
+- **THEN** o sistema DEVE manter a leitura pelos arquivos de cache existentes

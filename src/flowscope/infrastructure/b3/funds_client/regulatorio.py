@@ -1,7 +1,7 @@
 """Listagem de censuras públicas, condições excepcionais e programas da B3."""
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import requests
 
@@ -55,7 +55,7 @@ class FundosRegulatorioMixin:
         reference_date: date | None = None,
     ) -> list:
         """Lista os programas de aquisição de ações em andamento, com cache."""
-        data = (reference_date or datetime.now(timezone.utc).date()).isoformat()
+        data = (reference_date or datetime.now(UTC).date()).isoformat()
         chave = f"programas_aquisicao_{data}"
 
         def _fetch() -> dict[str, object]:

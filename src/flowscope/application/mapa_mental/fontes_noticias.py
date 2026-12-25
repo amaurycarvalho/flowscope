@@ -12,6 +12,9 @@ from flowscope.application.mapa_mental.fontes_comum import (
     hash_fonte,
 )
 from flowscope.application.mapa_mental.modelos import FonteColetada
+from flowscope.application.mapa_mental.prefiltro_lexical import (
+    consultar_indice_lexical,
+)
 from flowscope.application.mapa_mental.progresso import (
     ProgressoCallback,
     escalonar,
@@ -48,12 +51,14 @@ class ColetorNoticiasMapa:
         *,
         noticias_catalogo: NoticiasCatalogo | None = None,
         noticias_text_store: DocumentTextStore | None = None,
+        busca_textual: object | None = None,
         max_candidatas_noticia: int = 30,
         max_caracteres: int = 8000,
     ) -> None:
-        """Guarda o catálogo, o store de texto e os limites de coleta."""
+        """Guarda o catálogo, o store de texto, a busca lexical e os limites."""
         self._noticias = noticias_catalogo
         self._noticias_text = noticias_text_store
+        self._busca_textual = busca_textual
         self._max_candidatas = max(max_candidatas_noticia, 1)
         self._max_caracteres = max(max_caracteres, 1)
 
@@ -78,6 +83,11 @@ class ColetorNoticiasMapa:
         self._reportar(
             progress, f"Filtrando {len(arquivos)} notícias em cache", 4
         )
+        candidatas_indice = self._candidatas_lexicais(ticker)
+        if candidatas_indice is not None:
+            return self._coletar_candidatas_indice(
+                ticker, arquivos, candidatas_indice
+            )
         textos = self._textos_em_lote()
         candidatas: list[FonteColetada] = []
         vistos: set[str] = set()
@@ -91,6 +101,38 @@ class ColetorNoticiasMapa:
                     escalonar(indice, len(arquivos), 4, 5),
                 )
             fonte = self._fonte(ticker, arquivo, textos)
+            if fonte is None or fonte.hash in vistos:
+                continue
+            vistos.add(fonte.hash)
+            candidatas.append(fonte)
+        return candidatas
+
+    def _candidatas_lexicais(self: ColetorNoticiasMapa, ticker: str) -> set[str] | None:
+        """Consulta o pré-filtro lexical; ``None`` indica fallback legado."""
+        return consultar_indice_lexical(
+            self._busca_textual, ticker, self._max_candidatas
+        )
+
+    def _coletar_candidatas_indice(
+        self: ColetorNoticiasMapa,
+        ticker: str,
+        arquivos: list,
+        chaves_indice: set[str],
+    ) -> list[FonteColetada]:
+        """Valida e materializa candidatas do índice na ordem do catálogo."""
+        candidatas: list[FonteColetada] = []
+        vistos: set[str] = set()
+        for arquivo in arquivos:
+            if len(candidatas) >= self._max_candidatas:
+                break
+            try:
+                chave = self._noticias.chave(arquivo)  # type: ignore[union-attr]
+            except Exception:
+                logger.warning("Falha ao resolver chave de notícia", exc_info=True)
+                continue
+            if _chave_curta_noticia(chave) not in chaves_indice:
+                continue
+            fonte = self._fonte(ticker, arquivo, None)
             if fonte is None or fonte.hash in vistos:
                 continue
             vistos.add(fonte.hash)
@@ -174,3 +216,10 @@ class ColetorNoticiasMapa:
                 "Falha ao ler texto da notícia %s", chave, exc_info=True
             )
             return ""
+
+
+def _chave_curta_noticia(chave: str) -> str:
+    """Deriva a chave curta da notícia usada nos caminhos da árvore."""
+    from flowscope.application.noticias.fonte_chat import chave_curta
+
+    return chave_curta(chave)

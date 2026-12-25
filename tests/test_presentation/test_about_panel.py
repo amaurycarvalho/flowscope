@@ -98,6 +98,89 @@ class TestConteudo:
         ]
         assert grupos and grupos[0].pack_info()["anchor"] == "center"
 
+    def test_exibe_diagnostico_read_only(self, root):
+        relatorio = {
+            "runtime": {
+                "sqlite_version": "3.45.1",
+                "schema_version": 18,
+                "app_version": "1.2.3",
+                "database_path": "/tmp/db.sqlite",
+            },
+            "arquivos": {
+                "banco_bytes": 2048,
+                "wal_bytes": 0,
+                "shm_bytes": 0,
+                "backups_bytes": 1024,
+            },
+            "backup": {
+                "quantidade": 1,
+                "ultimo": {
+                    "nome": "flowscope-1.db",
+                    "modificado_em": "2026-01-01",
+                },
+            },
+            "integridade": {
+                "status": "completed",
+                "finished_at": "2026-01-02T00:00:00+00:00",
+                "details": {"ok": True},
+            },
+            "dominios": [
+                {"domain": "mercado", "active_source": "sqlite"}
+            ],
+        }
+        panel = AboutPanel(root, diagnostic_provider=lambda: relatorio)
+        texto = "\n".join(_textos(panel))
+        assert "Diagnóstico da persistência" in texto
+        assert "SQLite 3.45.1" in texto
+        assert "schema v18" in texto
+        assert "aplicação 1.2.3" in texto
+        assert "/tmp/db.sqlite" in texto
+        assert "Backups: 1" in texto
+        assert "flowscope-1.db" in texto
+        assert "Integridade: íntegro" in texto
+        assert "Domínios ativos: mercado (sqlite)" in texto
+
+    def test_ausencia_de_backup_e_integridade_sem_falhar(self, root):
+        relatorio = {
+            "runtime": {
+                "sqlite_version": "3.45.1",
+                "schema_version": 18,
+                "app_version": "1.2.3",
+                "database_path": "/tmp/db.sqlite",
+            },
+            "arquivos": {},
+            "backup": {"quantidade": 0, "ultimo": None},
+            "integridade": None,
+            "dominios": [],
+        }
+        panel = AboutPanel(root, diagnostic_provider=lambda: relatorio)
+        texto = "\n".join(_textos(panel))
+        assert "nenhum backup" in texto
+        assert "nenhuma verificação registrada" in texto
+        assert "Domínios ativos: nenhum" in texto
+
+    def test_botoes_backup_e_integridade_acionam_callbacks(self, root):
+        backups = MagicMock()
+        integridade = MagicMock()
+        panel = AboutPanel(
+            root,
+            on_open_backups=backups,
+            on_check_integrity=integridade,
+        )
+        por_texto = {b.cget("text"): b for b in _botoes(panel)}
+        por_texto["Abrir pasta de backups"].invoke()
+        por_texto["Verificar integridade"].invoke()
+        backups.assert_called_once()
+        integridade.assert_called_once()
+
+    def test_sem_controles_destrutivos_na_aba_sobre(self, root):
+        panel = AboutPanel(root)
+        botoes = [b.cget("text").lower() for b in _botoes(panel)]
+        rotulos = [t.lower() for t in _textos(panel)]
+        proibidos = ("restaurar", "vacuum", "retenção", "retencao", "sql")
+        for rotulo in (*botoes, *rotulos):
+            assert not any(p in rotulo for p in proibidos)
+
 
 @needs_display
 class TestAvisoDeNovaVersao:

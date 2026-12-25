@@ -125,6 +125,13 @@ class JsonHashStore:
         """Retorna uma cópia do mapa ``hash -> caminho relativo``."""
         return dict(self._registrados())
 
+    def hash_de_relativo(self: "JsonHashStore", relativo: str) -> str | None:
+        """Retorna o hash registrado para o caminho relativo, ou ``None``."""
+        for digest, alvo in self._registrados().items():
+            if alvo == relativo:
+                return digest
+        return None
+
     def registrar(
         self: "JsonHashStore", digest: str, relativo: str
     ) -> None:

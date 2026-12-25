@@ -7,6 +7,7 @@ Não há aquisição de rede: a origem é exclusivamente o cache local.
 
 from datetime import date
 
+from flowscope.application.analytics_read_model import ReadModelEvolucao
 from flowscope.application.fundamental.evolucao import (
     METODO_FIBONACCI,
     SerieEvolucao,
@@ -39,13 +40,14 @@ def preparar_series(
     """
     if not ticker or store is None:
         return ()
-    datas: list[date] = store.datas(ticker)
+    leitura = ReadModelEvolucao(store)
+    datas: list[date] = leitura.datas(ticker)
     selecionadas = _selecionadas_na_janela(
         ticker, datas, ancora, periodo_dias, metodo
     )
     if not selecionadas:
         return ()
-    observacoes = store.historico(
+    observacoes = leitura.observacoes(
         ticker, min(selecionadas), max(selecionadas)
     )
     filtradas = [

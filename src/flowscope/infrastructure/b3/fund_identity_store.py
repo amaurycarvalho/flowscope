@@ -11,7 +11,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from flowscope.infrastructure.cache import CacheManager
@@ -96,7 +96,7 @@ class JsonFundIdentityStore:
             "trading_name": trading_name,
             "cnpj": cnpj,
             "type_fund": type_fund,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         }
         payload = json.dumps(registro, ensure_ascii=False).encode("utf-8")
         with self._lock:

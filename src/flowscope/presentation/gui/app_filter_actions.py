@@ -88,16 +88,15 @@ class FilterActionsMixin:
         self: "FilterActionsMixin", store: object
     ) -> dict[str, object]:
         """Lê a execução mais recente de cada ticker no store informado."""
+        from flowscope.application.analytics_read_model import (
+            listar_resultados_persistidos,
+        )
+
         dados = getattr(self, "_fundamental_data", {}) or {}
-        resultado: dict[str, object] = {}
-        for ticker in dados:
-            try:
-                avaliacao = store.obter(ticker)  # type: ignore[attr-defined]
-            except Exception:
-                avaliacao = None
-            if avaliacao is not None:
-                resultado[ticker] = avaliacao
-        return resultado
+        try:
+            return listar_resultados_persistidos(store, dados.keys())
+        except Exception:
+            return {}
 
     def _colunas_fundamentais_visiveis(
         self: "FilterActionsMixin", dados: Mapping[str, object]

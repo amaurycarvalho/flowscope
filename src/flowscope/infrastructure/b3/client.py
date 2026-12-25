@@ -11,9 +11,15 @@ from flowscope.application.calendar.ports import (
     BusinessDayLookup,
     WeekendBusinessDayLookup,
 )
+from flowscope.application.market_ports import (
+    MarketIndexPort,
+    MarketSourceGate,
+)
 from flowscope.domain.index_history import IndexClose
+from flowscope.infrastructure.b3.client_portfolio import (
+    B3ClientPortfolioMixin,
+)
 from flowscope.infrastructure.b3.parser import (
-    parse_index_csv,
     parse_index_history,
 )
 from flowscope.infrastructure.cache import CacheManager
@@ -22,7 +28,7 @@ from flowscope.infrastructure.http_retry import executar_com_retry
 logger = logging.getLogger(__name__)
 
 
-class B3Client:
+class B3Client(B3ClientPortfolioMixin):
     """Baixa e armazena em cache arquivos de negociação e carteiras da B3."""
 
     _BASE_URL = "https://arquivos.b3.com.br"
@@ -39,10 +45,15 @@ class B3Client:
         self: "B3Client",
         cache: CacheManager | None = None,
         business_day: BusinessDayLookup | None = None,
+        *,
+        index_port: MarketIndexPort | None = None,
+        gate: MarketSourceGate | None = None,
     ) -> None:
-        """Inicializa o cliente com cache e o lookup de dia útil."""
+        """Inicializa o cliente com cache, lookup e portas opcionais."""
         self._cache = cache or CacheManager()
         self._business_day = business_day or WeekendBusinessDayLookup()
+        self._index_port = index_port
+        self._gate = gate
         self._bust_stale_portfolio_cache()
 
     def _bust_stale_portfolio_cache(self: "B3Client") -> None:
@@ -52,8 +63,8 @@ class B3Client:
             if meta_path.exists():
                 try:
                     data = json.loads(meta_path.read_text(encoding="utf-8"))
-                    tickers = data.get("tickers", [])
-                    if not tickers:
+                    tickers = data.get("tickers")
+                    if isinstance(tickers, list) and not tickers:
                         logger.info("Busting stale empty cache for %s", key)
                         meta_path.unlink()
                 except (json.JSONDecodeError, KeyError, OSError):
@@ -194,44 +205,8 @@ class B3Client:
     def fetch_portfolio(self: "B3Client", index: str, language: str = "pt-br",
                         progress_callback: Callable[[str, bool], None] | None = None) -> list[str]:
         """Baixa e retorna a lista de tickers do índice, usando o cache com validade de 7 dias."""
-        def _fetch() -> dict[str, object]:
-            import requests
-
-            url = self._build_portfolio_url(index, language)
-            logger.info("Fetching portfolio %s via %s", index, url)
-
-            def _fazer() -> requests.Response:
-                resp = requests.get(url, timeout=30)
-                resp.raise_for_status()
-                return resp
-
-            resp = executar_com_retry(_fazer, metodo="GET")
-            raw = resp.text.strip()
-            logger.info("Response for %s: %d bytes", index, len(raw))
-            if not raw:
-                raise RuntimeError(f"Empty response for portfolio {index}")
-            try:
-                decoded = base64.b64decode(raw).decode("latin-1")
-            except (ValueError, TypeError):
-                decoded = raw
-            tickers = parse_index_csv(decoded)
-            logger.info("Parsed %d tickers from %s", len(tickers), index)
-            if not tickers:
-                raise RuntimeError(f"No tickers parsed for {index}")
-            return {"tickers": tickers, "index": index}
-
-        try:
-            key = f"portfolio_{index}"
-            data = self._cache.get_or_fetch(key, ttl_days=7, fetch_fn=_fetch)
-            result = data["tickers"]
-            if not result:
-                self._cache.invalidate(key)
-                raise RuntimeError(f"Cached empty result for {index}")
-            if progress_callback:
-                progress_callback(f"Portfólio {index}: {len(result)} ativos", False)
-            return result
-        except Exception:
-            logger.exception("Failed to fetch portfolio %s", index)
-            if progress_callback:
-                progress_callback(f"Falha ao baixar portfólio {index}", True)
-            return []
+        if self._sqlite_ativo():
+            return self._fetch_portfolio_sqlite(
+                index, language, progress_callback
+            )
+        return self._fetch_portfolio_legado(index, language, progress_callback)

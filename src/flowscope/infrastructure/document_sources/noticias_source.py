@@ -1,7 +1,7 @@
 """Fonte de notícias do Plantão B3 para o VectorStore do llm-chat."""
 
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from flowscope.application.structured_ports import RegulacaoRepository
 from flowscope.domain.chat import DocumentoIndexavel, DocumentSource
@@ -19,7 +19,7 @@ class NoticiasSource(DocumentSource):
         """Inicializa a fonte com o repositório, o período e o relógio (UTC)."""
         self._repository = repository
         self._dias = dias
-        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._now = now or (lambda: datetime.now(UTC))
 
     @property
     def categoria(self: "NoticiasSource") -> str:

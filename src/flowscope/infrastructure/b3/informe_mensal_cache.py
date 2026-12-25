@@ -9,7 +9,7 @@ execuções, sem alterar as entidades de leitura já existentes.
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -267,7 +267,7 @@ def resolver_data_referencia(documento: dict) -> date:
     entrega = para_data(_texto(documento.get("deliveryDateFormat")))
     if entrega is not None:
         return entrega
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _para_arquivo(pasta: Path, caminho: Path) -> InformeMensalArquivo | None:
