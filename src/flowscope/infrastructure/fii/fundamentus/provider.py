@@ -11,6 +11,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from flowscope.application.fundamental_cache_policy import (
+    TTL_SEGURANCA_FUNDAMENTOS,
+)
 from flowscope.domain.fii.fundamentus import AtivoFundamental
 from flowscope.infrastructure.cache import CacheManager
 from flowscope.infrastructure.conditional_cache import (
@@ -38,7 +41,7 @@ PARSER_VERSION = "fundamentus-v2"
 #: Políticas de cache condicional do Fundamentus.
 _FRESHNESS = timedelta(hours=1)
 _REVALIDATE_AFTER = timedelta(hours=1)
-_SAFETY_TTL = timedelta(hours=24)
+_SAFETY_TTL = TTL_SEGURANCA_FUNDAMENTOS
 _RETENTION = timedelta(days=30)
 
 

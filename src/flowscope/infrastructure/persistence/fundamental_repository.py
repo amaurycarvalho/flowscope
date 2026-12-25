@@ -10,12 +10,13 @@ arquivamento sem expurgo automático.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from flowscope.application.fundamental_ports import (
     SCHEMA_VERSION_FUNDAMENTOS,
+    ObservacaoArmazenada,
     ObservacaoFundamental,
 )
 from flowscope.domain.fii import AnaliseFundamental
@@ -34,6 +35,10 @@ from flowscope.infrastructure.persistence.fundamental_codecs import (
     registro_de_analise,
     registro_de_payload,
     versao_bdr_valida,
+)
+from flowscope.infrastructure.persistence.fundamental_dates import (
+    consultar_datas_validas,
+    consultar_metadados,
 )
 from flowscope.infrastructure.persistence.fundamental_decimals import (
     FUNDAMENTAL_PROJECTION_FIELDS,
@@ -111,19 +116,37 @@ class FundamentalHistoryRepository:
         self: FundamentalHistoryRepository, ticker: str, data: date
     ) -> AnaliseFundamental | None:
         """Retorna a observação da data na versão atual e janela de 365 dias."""
-        if self._expirada(data):
-            return None
-        linha = self._linha_obter(ticker, data)
-        if linha is None or linha[0] != self._schema_version:
-            return None
-        registro = self._decodificar(linha[1], ticker, data)
-        if registro is None:
-            return None
-        if registro.schema_version != self._schema_version:
-            return None
-        if not versao_bdr_valida(registro, self._bdr_parser_version):
-            return None
-        return registro.analise
+        armazenada = self.obter_com_metadados(ticker, data)
+        return armazenada.analise if armazenada is not None else None
+
+    def obter_com_metadados(
+        self: FundamentalHistoryRepository, ticker: str, data: date
+    ) -> ObservacaoArmazenada | None:
+        """Retorna a observação com frescor, completude e versão do schema."""
+        return consultar_metadados(
+            self._manager,
+            ticker,
+            data,
+            schema_version=self._schema_version,
+            retention=self._retention,
+            now=self._now,
+            bdr_parser_version=self._bdr_parser_version,
+            decodificar=self._decodificar,
+        )
+
+    def datas_com_cache_valido(
+        self: FundamentalHistoryRepository, tickers: Sequence[str]
+    ) -> list[date]:
+        """Lista datas com cache válido para todos os tickers informados."""
+        return consultar_datas_validas(
+            self._manager,
+            tickers,
+            schema_version=self._schema_version,
+            retention=self._retention,
+            now=self._now,
+            bdr_parser_version=self._bdr_parser_version,
+            decodificar=self._decodificar,
+        )
 
     def historico(
         self: FundamentalHistoryRepository,
@@ -278,24 +301,6 @@ class FundamentalHistoryRepository:
             )
             for linha in linhas
         ]
-
-    def _linha_obter(
-        self: FundamentalHistoryRepository, ticker: str, data: date
-    ) -> tuple[int, str] | None:
-        """Obtém a versão de schema e o payload persistidos da observação."""
-        instrumento_id = self.resolver_instrumento(ticker)
-        if instrumento_id is None:
-            return None
-        with self._manager.connection() as conn:
-            linha = conn.execute(
-                "SELECT schema_version, payload_json "
-                "FROM fundamento_observacao "
-                "WHERE instrumento_id = ? AND data = ?",
-                (instrumento_id, data.isoformat()),
-            ).fetchone()
-        if linha is None:
-            return None
-        return int(linha[0]), str(linha[1])
 
     def _observacoes_das_linhas(
         self: FundamentalHistoryRepository,

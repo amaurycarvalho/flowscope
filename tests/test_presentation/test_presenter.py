@@ -420,3 +420,93 @@ class TestDesfechoAgregado:
         presenter.exit(Outcome.SUCESSO)
 
         view.set_status.assert_not_called()
+
+
+class TestMensagensIndisponibilidade:
+    def _resultado(self, desfecho, houve_falha=False):
+        from unittest.mock import MagicMock
+
+        from flowscope.presentation.gui.presenter import FlowScopePresenter
+
+        view = MagicMock()
+        presenter = FlowScopePresenter(view)
+        presenter.on_fundamental_result(
+            {"X": 1}, houve_falha=houve_falha, desfecho=desfecho
+        )
+        return view, view.set_status.call_args
+
+    def test_erro_com_sugestao_exibe_conexao_e_data_iso(self):
+        from datetime import date
+
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+
+        view, args = self._resultado(
+            DesfechoFundamental(
+                erro_conexao=True,
+                data_sugerida=date(2026, 9, 14),
+            )
+        )
+        assert "conexão" in args[0][0]
+        assert "2026-09-14" in args[0][0]
+        assert args[0][1] == "⚠"
+        view.set_date_label.assert_not_called()
+        view._date_entry.set_date.assert_not_called()
+
+    def test_aviso_de_cache_existente_prevalece_sobre_mitigacao(self):
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+
+        _, args = self._resultado(
+            DesfechoFundamental(
+                erro_conexao=True, aviso_cache_existente=True
+            ),
+            houve_falha=True,
+        )
+        assert "conexão" in args[0][0]
+        assert "cache existente" in args[0][0]
+        assert "mitigação" not in args[0][0]
+        assert "Data sugerida" not in args[0][0]
+
+    def test_erro_de_conexao_sem_sugestao_nem_cache(self):
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+
+        _, args = self._resultado(DesfechoFundamental(erro_conexao=True))
+        assert "conexão" in args[0][0]
+        assert "Data sugerida" not in args[0][0]
+        assert "cache existente" not in args[0][0]
+
+    def test_sucesso_parcial_sem_sugestao(self):
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+
+        _, args = self._resultado(DesfechoFundamental())
+        assert args[0][0] == "Dados atualizados com sucesso."
+        assert "Data sugerida" not in args[0][0]
+
+    def test_sugestao_nao_altera_data_e_leitura_segue_fluxo(self):
+        from datetime import date
+        from unittest.mock import MagicMock
+
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+        from flowscope.presentation.gui.presenter import FlowScopePresenter
+
+        view = MagicMock()
+        view.get_reference_date.return_value = date(2026, 9, 17)
+        presenter = FlowScopePresenter(view)
+        presenter.on_fundamental_result(
+            {"X": 1},
+            desfecho=DesfechoFundamental(
+                erro_conexao=True,
+                data_sugerida=date(2026, 9, 14),
+            ),
+        )
+        assert presenter.get_reference_date() == date(2026, 9, 17)
+        view._date_entry.set_date.assert_not_called()

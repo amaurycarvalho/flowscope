@@ -337,3 +337,47 @@ class TestAtualizarFundamentosFeriado:
 
         assert iniciar.call_args.args[1] == date(2026, 10, 30)
         presenter._gui._date_entry.set_date.assert_called_with(date(2026, 10, 30))
+
+
+class TestDesfechoFundamentalNoController:
+    def test_controller_repassa_desfecho_ao_presenter(self):
+        from flowscope.presentation.gui.background.events import Resultado
+
+        presenter = MagicMock()
+        presenter.get_current_tickers.return_value = []
+        controller = _make_controller(
+            presenter=presenter, fundamental_repo=object()
+        )
+        desfecho = object()
+        controller._ao_resultado_fundamental(
+            Resultado(valor={"HGBS11": object()}, falhou=False, dados=desfecho)
+        )
+        presenter.on_fundamental_result.assert_called_once()
+        args = presenter.on_fundamental_result.call_args.args
+        assert args[0] == {"HGBS11": args[0]["HGBS11"]}
+        assert args[1] is False
+        assert args[2] is desfecho
+
+    def test_selecao_manual_segue_fluxo_existente_de_carga(self):
+        from flowscope.application.fundamental_cache_policy import (
+            DesfechoFundamental,
+        )
+
+        view = MagicMock()
+        view.get_reference_date.return_value = date(2026, 9, 14)
+        view.get_current_tickers.return_value = ["PETR4"]
+        view.get_sampling_config.return_value = MagicMock()
+        presenter = FlowScopePresenter(view)
+        presenter.on_fundamental_result(
+            {"PETR4": object()},
+            desfecho=DesfechoFundamental(
+                erro_conexao=True,
+                data_sugerida=date(2026, 9, 14),
+            ),
+        )
+        controller = _make_controller(presenter=presenter)
+        with patch.object(controller, "_submeter_carga") as submeter:
+            controller.on_load_data()
+        submeter.assert_called_once()
+        instrucao = submeter.call_args.args[0]
+        assert instrucao.ref_date == date(2026, 9, 14)

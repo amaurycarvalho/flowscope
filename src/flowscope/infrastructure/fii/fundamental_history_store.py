@@ -8,12 +8,14 @@ read-through do caso de uso e a recuperação da evolução do ticker.
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from flowscope.application.fundamental_cache_policy import hoje_local
 from flowscope.application.fundamental_ports import (
     SCHEMA_VERSION_FUNDAMENTOS,
+    ObservacaoArmazenada,
     ObservacaoFundamental,
     observacao_completa,
 )
@@ -59,17 +61,78 @@ class JsonFundamentalHistoryStore:
         self: "JsonFundamentalHistoryStore", ticker: str, data: date
     ) -> AnaliseFundamental | None:
         """Retorna a observação da data, apenas na versão de schema atual."""
+        armazenada = self.obter_com_metadados(ticker, data)
+        return armazenada.analise if armazenada is not None else None
+
+    def obter_com_metadados(
+        self: "JsonFundamentalHistoryStore", ticker: str, data: date
+    ) -> ObservacaoArmazenada | None:
+        """Retorna a observação com frescor, completude e versão do schema."""
         if self._expirada(data):
             return None
         registro = self._carregar(ticker).get(data.isoformat())
-        if registro is None:
+        if not isinstance(registro, dict):
             return None
         if registro.get("schema_version") != self._schema_version:
             return None
         analise = self._analise_do_registro(registro)
         if analise is None or not self._versao_bdr_valida(registro, analise):
             return None
-        return analise
+        return ObservacaoArmazenada(
+            analise=analise,
+            fetched_at=registro.get("fetched_at"),
+            completa=bool(registro.get("completa"))
+            and observacao_completa(analise),
+            schema_version=self._schema_version,
+        )
+
+    def datas_com_cache_valido(
+        self: "JsonFundamentalHistoryStore", tickers: Sequence[str]
+    ) -> list[date]:
+        """Lista datas com cache válido para todos os tickers informados."""
+        normalizados = list(
+            dict.fromkeys(
+                ticker.strip().upper()
+                for ticker in tickers
+                if isinstance(ticker, str) and ticker.strip()
+            )
+        )
+        if not normalizados:
+            return []
+        conjuntos = [
+            self._datas_validas_do_ticker(ticker) for ticker in normalizados
+        ]
+        return sorted(set.intersection(*conjuntos))
+
+    def _datas_validas_do_ticker(
+        self: "JsonFundamentalHistoryStore", ticker: str
+    ) -> set[date]:
+        """Retorna as datas do ticker que satisfazem o critério de cache válido."""
+        limite = self._limite()
+        hoje = hoje_local(self._now())
+        validas: set[date] = set()
+        for chave, registro in self._carregar(ticker).items():
+            momento = _data_de_chave(chave)
+            if momento is None or not limite <= momento <= hoje:
+                continue
+            if self._registro_valido_para_data(registro):
+                validas.add(momento)
+        return validas
+
+    def _registro_valido_para_data(
+        self: "JsonFundamentalHistoryStore", registro: object
+    ) -> bool:
+        """Indica se o registro é completo, atual e decodificável."""
+        if not isinstance(registro, dict):
+            return False
+        if registro.get("schema_version") != self._schema_version:
+            return False
+        if not bool(registro.get("completa")):
+            return False
+        analise = self._analise_do_registro(registro)
+        if analise is None or not observacao_completa(analise):
+            return False
+        return self._versao_bdr_valida(registro, analise)
 
     def historico(
         self: "JsonFundamentalHistoryStore", ticker: str, inicio: date, fim: date

@@ -1290,3 +1290,131 @@ class TestInterfaceImportador:
         )
         assert len(direitos) == 1
         assert direitos[0].natural_key == "HGBS11"
+
+
+class TestMetadadosEDatasValidasFundamental:
+    def _repo(self, runtime, **kwargs):
+        base = {"now": lambda: _AGORA}
+        base.update(kwargs)
+        return FundamentalHistoryRepository(runtime.manager, **base)
+
+    def _completa(self, ticker: str = "HGBS11") -> AnaliseFundamental:
+        return replace(_analise_completa(), ticker=ticker)
+
+    def test_obter_com_metadados_e_compatibilidade_com_obter(self, runtime):
+        repo = self._repo(runtime)
+        repo.registrar("HGBS11", date(2026, 9, 4), _analise_completa())
+        armazenada = repo.obter_com_metadados("HGBS11", date(2026, 9, 4))
+        assert armazenada is not None
+        assert armazenada.analise == _analise_completa()
+        assert armazenada.fetched_at == _AGORA.isoformat()
+        assert armazenada.completa is True
+        assert armazenada.schema_version == SCHEMA_VERSION_FUNDAMENTOS
+        assert repo.obter("HGBS11", date(2026, 9, 4)) == armazenada.analise
+        assert repo.obter("HGBS11", date(2026, 9, 3)) is None
+        assert repo.obter_com_metadados("HGBS11", date(2026, 9, 3)) is None
+
+    def test_obter_com_metadados_fetched_at_ausente_e_invalido(self, runtime):
+        repo = self._repo(runtime)
+        repo.registrar("HGBS11", date(2026, 9, 4), _analise_completa())
+        with runtime.manager.write_transaction() as conn:
+            conn.execute(
+                "UPDATE fundamento_observacao SET fetched_at = NULL"
+            )
+        ausente = repo.obter_com_metadados("HGBS11", date(2026, 9, 4))
+        assert ausente is not None
+        assert ausente.fetched_at is None
+        with runtime.manager.write_transaction() as conn:
+            conn.execute(
+                "UPDATE fundamento_observacao SET fetched_at = 'invalido'"
+            )
+        invalido = repo.obter_com_metadados("HGBS11", date(2026, 9, 4))
+        assert invalido is not None
+        assert invalido.fetched_at == "invalido"
+
+    def test_datas_validas_intersecao_completa_parcial_e_ausente(self, runtime):
+        repo = self._repo(runtime)
+        dia_a = date(2026, 9, 1)
+        dia_b = date(2026, 9, 2)
+        dia_parcial = date(2026, 9, 3)
+        repo.registrar("HGBS11", dia_a, self._completa("HGBS11"))
+        repo.registrar("HGLG11", dia_a, self._completa("HGLG11"))
+        repo.registrar("HGBS11", dia_b, self._completa("HGBS11"))
+        repo.registrar("HGLG11", dia_b, self._completa("HGLG11"))
+        repo.registrar("HGBS11", dia_parcial, _analise_parcial())
+        repo.registrar("HGLG11", dia_parcial, self._completa("HGLG11"))
+        assert repo.datas_com_cache_valido(["HGBS11", "HGLG11"]) == [
+            dia_a,
+            dia_b,
+        ]
+        assert repo.datas_com_cache_valido(["HGBS11", "VALE3"]) == []
+        assert repo.datas_com_cache_valido([]) == []
+
+    def test_datas_validas_ignoram_schema_retencao_futuro_corrupcao(self, runtime):
+        repo = self._repo(runtime)
+        valida = date(2026, 9, 1)
+        corrompida = date(2026, 9, 2)
+        antiga = date(2026, 9, 3)
+        expirada = _AGORA.date() - timedelta(days=366)
+        futura = _AGORA.date() + timedelta(days=1)
+        repo.registrar("HGBS11", valida, self._completa("HGBS11"))
+        repo.registrar("HGBS11", corrompida, self._completa("HGBS11"))
+        with runtime.manager.write_transaction() as conn:
+            conn.execute(
+                "UPDATE fundamento_observacao SET payload_json = '{invalido' "
+                "WHERE data = ?",
+                (corrompida.isoformat(),),
+            )
+        self._repo(runtime, schema_version=SCHEMA_VERSION_FUNDAMENTOS - 1).registrar(
+            "HGBS11", antiga, self._completa("HGBS11")
+        )
+        repo.registrar("HGBS11", expirada, self._completa("HGBS11"))
+        repo.registrar("HGBS11", futura, self._completa("HGBS11"))
+        assert repo.datas_com_cache_valido(["HGBS11"]) == [valida]
+
+    def test_consulta_de_datas_validas_usa_indice_da_tabela(self, runtime):
+        consulta = (
+            "SELECT data FROM fundamento_observacao "
+            "WHERE completa = 1 AND schema_version = ? "
+            "AND data >= ? AND data <= ? "
+            "AND instrumento_id IN (?, ?) "
+            "GROUP BY data HAVING COUNT(DISTINCT instrumento_id) = ? "
+            "ORDER BY data"
+        )
+        with runtime.manager.connection() as conn:
+            detalhes = " ".join(
+                str(linha[3])
+                for linha in conn.execute(
+                    "EXPLAIN QUERY PLAN " + consulta,
+                    (3, "2025-09-15", "2026-09-15", 1, 2, 2),
+                ).fetchall()
+            )
+        assert "SEARCH fundamento_observacao USING INDEX" in detalhes
+        assert "SCAN fundamento_observacao" not in detalhes
+
+    def test_gate_delega_metadados_e_datas_validas(self, tmp_path: Path):
+        gate = _Gate("legacy")
+        legacy = JsonFundamentalHistoryStore(
+            cache_dir=tmp_path, now=lambda: _AGORA
+        )
+        paths = DataPaths.for_injected_cache(tmp_path)
+        runtime = initialize_persistence(paths, app_version="test")
+        sqlite = FundamentalHistoryRepository(
+            runtime.manager, now=lambda: _AGORA
+        )
+        store = GatedFundamentalHistoryStore(
+            gate=gate, legacy=legacy, sqlite=sqlite
+        )
+        store.registrar("HGBS11", date(2026, 9, 4), _analise_completa())
+        assert store.datas_com_cache_valido(["HGBS11"]) == [date(2026, 9, 4)]
+        assert store.obter_com_metadados(
+            "HGBS11", date(2026, 9, 4)
+        ).fetched_at == _AGORA.isoformat()
+        gate.fonte = "sqlite"
+        assert store.datas_com_cache_valido(["HGBS11"]) == []
+        assert store.obter_com_metadados("HGBS11", date(2026, 9, 4)) is None
+        store.registrar("HGBS11", date(2026, 9, 4), _analise_completa())
+        assert store.datas_com_cache_valido(["HGBS11"]) == [date(2026, 9, 4)]
+        assert store.obter_com_metadados(
+            "HGBS11", date(2026, 9, 4)
+        ).fetched_at == _AGORA.isoformat()

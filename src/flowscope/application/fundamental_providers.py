@@ -4,6 +4,11 @@ import logging
 from datetime import date
 from decimal import Decimal
 
+from flowscope.application.fundamental_aquisicao import (
+    CategoriaFalha,
+    DesfechoAquisicao,
+    desfecho_de_campos,
+)
 from flowscope.application.fundamental_fields import _decimal_campo
 from flowscope.application.fundamental_ports import (
     CAMPO_COTAS_EMITIDAS,
@@ -35,21 +40,45 @@ class FundamentalDataMixin:
     ) -> tuple[dict[str, CampoFundamental], bool]:
         """Obtém os campos fundamentalistas compostos, tolerando falhas.
 
-        Retorna os campos e se a origem foi o cache.
+        Retorna os campos e se a origem foi o cache, registrando o desfecho
+        neutro da aquisição para a política de cache do caso de uso.
         """
+        self._ultimo_desfecho_aquisicao = DesfechoAquisicao()
         if self._fundamental_provider is None:
             return {}, False
+        obter_desfecho = getattr(
+            self._fundamental_provider, "obter_com_desfecho", None
+        )
         obter_com_resultado = getattr(
             self._fundamental_provider, "obter_com_resultado", None
         )
         try:
-            if callable(obter_com_resultado):
+            if callable(obter_desfecho):
+                campos, origem, desfecho = obter_desfecho(
+                    ticker, reference_date
+                )
+                self._ultimo_desfecho_aquisicao = desfecho
+            elif callable(obter_com_resultado):
                 campos, origem = obter_com_resultado(ticker, reference_date)
-                if origem is OrigemDados.REDE:
-                    self.houve_atualizacao = True
-                return campos, origem is OrigemDados.CACHE
-            return self._fundamental_provider.obter(ticker, reference_date), False
+                self._ultimo_desfecho_aquisicao = desfecho_de_campos(
+                    campos, _nome_fonte(self._fundamental_provider)
+                )
+            else:
+                campos = self._fundamental_provider.obter(
+                    ticker, reference_date
+                )
+                origem = OrigemDados.REDE
+                self._ultimo_desfecho_aquisicao = desfecho_de_campos(
+                    campos, _nome_fonte(self._fundamental_provider)
+                )
+            if origem is OrigemDados.REDE:
+                self.houve_atualizacao = True
+            return campos, origem is OrigemDados.CACHE
         except Exception:  # aquisição tolerante por ticker
+            nome = _nome_fonte(self._fundamental_provider)
+            self._ultimo_desfecho_aquisicao = DesfechoAquisicao.falha(
+                nome, CategoriaFalha.OUTRA
+            )
             logger.warning(
                 "Falha ao obter dados fundamentalistas de %s",
                 ticker,
@@ -256,3 +285,11 @@ class FundamentalDataMixin:
             else None
         )
         return repo if repo is not None else fundamentus
+
+
+def _nome_fonte(provider: object) -> str:
+    """Retorna o nome estável da fonte, preferindo um atributo ``nome``."""
+    nome = getattr(provider, "nome", None)
+    if isinstance(nome, str) and nome.strip():
+        return nome
+    return type(provider).__name__

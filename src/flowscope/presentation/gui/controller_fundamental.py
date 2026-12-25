@@ -94,7 +94,9 @@ class FundamentalMixin:
     def _ao_resultado_fundamental(self: "FundamentalMixin", evento: Resultado) -> None:
         """Aplica o resultado do job no presenter e reexecuta a performance."""
         self._avaliar_fundamentalistas_persistidas(evento.valor)
-        self._presenter.on_fundamental_result(evento.valor, evento.falhou)
+        self._presenter.on_fundamental_result(
+            evento.valor, evento.falhou, evento.dados
+        )
         iniciar = getattr(self, "_iniciar_analise_performance", None)
         if iniciar is None:
             return

@@ -140,3 +140,24 @@ class TestExecutarFundamental:
         handle.token = token
         ctx = JobContext(handle, lambda evento: None)
         assert ctx.cancelled is False
+
+
+class TestDesfechoNoEvento:
+    def test_transporta_desfecho_agregado_em_dados(self):
+        desfecho = object()
+
+        class _CasoComDesfecho(_CasoFake):
+            pass
+
+        caso = _CasoComDesfecho()
+        caso.desfecho = desfecho
+        ctx, eventos = _contexto()
+        executar_fundamental(ctx, caso, ["HGBS11"], REFERENCIA)
+        resultado = [e for e in eventos if isinstance(e, Resultado)][0]
+        assert resultado.dados is desfecho
+
+    def test_sem_atributo_desfecho_transporta_none(self):
+        ctx, eventos = _contexto()
+        executar_fundamental(ctx, _CasoFake(), ["HGBS11"], REFERENCIA)
+        resultado = [e for e in eventos if isinstance(e, Resultado)][0]
+        assert resultado.dados is None

@@ -6,8 +6,9 @@ vêm de ``FiiFundamentalRepository`` (que consome ``structured-earnings`` e
 fechamento de dados de mercado já existentes.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from typing import Protocol, runtime_checkable
@@ -298,6 +299,16 @@ class ObservacaoFundamental:
     schema_version: int
 
 
+@dataclass(frozen=True)
+class ObservacaoArmazenada:
+    """Observação com metadados de frescor, completude e schema."""
+
+    analise: AnaliseFundamental
+    fetched_at: datetime | str | None
+    completa: bool
+    schema_version: int
+
+
 def observacao_completa(analise: AnaliseFundamental) -> bool:
     """Indica se a análise possui a identidade do Fundamentus (nome ou cotação).
 
@@ -315,6 +326,18 @@ class FundamentalHistoryStore(Protocol):
         self: "FundamentalHistoryStore", ticker: str, data: date
     ) -> AnaliseFundamental | None:
         """Retorna a observação da data, apenas na versão de schema atual."""
+        ...
+
+    def obter_com_metadados(
+        self: "FundamentalHistoryStore", ticker: str, data: date
+    ) -> ObservacaoArmazenada | None:
+        """Retorna a observação com ``fetched_at``, completude e versão."""
+        ...
+
+    def datas_com_cache_valido(
+        self: "FundamentalHistoryStore", tickers: Sequence[str]
+    ) -> list[date]:
+        """Lista datas com cache válido para todos os tickers informados."""
         ...
 
     def historico(

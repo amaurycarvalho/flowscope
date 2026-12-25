@@ -7,9 +7,13 @@ SQLite.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
-from flowscope.application.fundamental_ports import FundamentalHistoryStore
+from flowscope.application.fundamental_ports import (
+    FundamentalHistoryStore,
+    ObservacaoArmazenada,
+)
 from flowscope.application.market_ports import MarketSourceGate
 from flowscope.domain.fii import AnaliseFundamental
 from flowscope.domain.persistence import DOMINIO_FUNDAMENTOS
@@ -35,6 +39,18 @@ class GatedFundamentalHistoryStore:
     ) -> AnaliseFundamental | None:
         """Consulta a observação exata na fonte ativa."""
         return self._ativo().obter(ticker, data)
+
+    def obter_com_metadados(
+        self: GatedFundamentalHistoryStore, ticker: str, data: date
+    ) -> ObservacaoArmazenada | None:
+        """Consulta a observação com metadados na fonte ativa."""
+        return self._ativo().obter_com_metadados(ticker, data)
+
+    def datas_com_cache_valido(
+        self: GatedFundamentalHistoryStore, tickers: Sequence[str]
+    ) -> list[date]:
+        """Lista datas com cache válido na fonte ativa."""
+        return self._ativo().datas_com_cache_valido(tickers)
 
     def historico(
         self: GatedFundamentalHistoryStore,

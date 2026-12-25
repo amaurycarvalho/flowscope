@@ -8,6 +8,7 @@ são movidos ou alterados.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,6 +22,10 @@ from flowscope.infrastructure.persistence.errors import (
     PersistenceValidationError,
 )
 from flowscope.infrastructure.persistence.paths import DataPaths
+
+#: Cache em memória da fonte ativa, compartilhado por banco e domínio.
+_ACTIVE_SOURCE_CACHE: dict[tuple[str, str], str] = {}
+_ACTIVE_SOURCE_LOCK = threading.Lock()
 
 _DDL_CUTOVER = """
 CREATE TABLE IF NOT EXISTS cutover_state (
@@ -94,7 +99,6 @@ class CutoverService:
         self._paths = paths
         self._backup = backup_service
         self._state_table_ready = False
-        self._active_cache: dict[str, str] = {}
 
     def validate_domain(
         self: CutoverService, domain: str, checks: Iterable[EquivalenceCheck]
@@ -146,7 +150,7 @@ class CutoverService:
                 "backup_path = ?, updated_at = ? WHERE domain = ?",
                 (origem_legada, str(info.path), _now(), domain),
             )
-        self._active_cache[domain] = "sqlite"
+        self._registrar_fonte_ativa(domain, "sqlite")
         return CutoverResult(
             domain=domain,
             active_source="sqlite",
@@ -194,19 +198,35 @@ class CutoverService:
                 "equivalence_validated = 1, updated_at = ? WHERE domain = ?",
                 (_now(), domain),
             )
-        self._active_cache[domain] = "sqlite"
+        self._registrar_fonte_ativa(domain, "sqlite")
         return Path(caminho)
 
     def active_source(self: CutoverService, domain: str) -> str:
         """Retorna a fonte de verdade ativa do domínio (``legacy``/``sqlite``)."""
         _validate_domain_name(domain)
-        if domain in self._active_cache:
-            return self._active_cache[domain]
+        chave = self._cache_key(domain)
+        with _ACTIVE_SOURCE_LOCK:
+            if chave in _ACTIVE_SOURCE_CACHE:
+                return _ACTIVE_SOURCE_CACHE[chave]
         self._ensure_state_table()
         row = self._state(domain)
         valor = str(row["active_source"]) if row is not None else "legacy"
-        self._active_cache[domain] = valor
+        with _ACTIVE_SOURCE_LOCK:
+            _ACTIVE_SOURCE_CACHE[chave] = valor
         return valor
+
+    def _cache_key(self: CutoverService, domain: str) -> tuple[str, str]:
+        """Retorna a chave compartilhada de cache para banco e domínio."""
+        banco = str(self._manager.db_path.resolve())
+        return (banco, domain)
+
+    def _registrar_fonte_ativa(
+        self: CutoverService, domain: str, fonte: str
+    ) -> None:
+        """Atualiza o cache compartilhado da fonte ativa do domínio."""
+        chave = self._cache_key(domain)
+        with _ACTIVE_SOURCE_LOCK:
+            _ACTIVE_SOURCE_CACHE[chave] = fonte
 
     def legacy_reference(self: CutoverService, path: Path | str) -> str:
         """Retorna referência relativa à raiz lógica para um caminho legado."""

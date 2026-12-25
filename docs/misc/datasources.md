@@ -842,6 +842,25 @@ dias (inclusive no painel de evolução), enquanto o banco arquiva observações
 expiradas sem expurgo automático; a observação é chaveada por
 `(instrumento_id, data)` e mantém `data_referencia` separada.
 
+**Política de cache e sugestão de data:** é considerada cache válido a
+observação completa (com identidade do Fundamentus), na versão de schema atual,
+dentro da retenção de 365 dias e com data igual ou anterior à data local de
+hoje. Para data passada, o cache válido é servido sem rede; para hoje, o cache
+só é servido dentro do TTL de segurança de 24h compartilhado com o provider do
+Fundamentus (`application/fundamental_cache_policy.py`), e valores ausentes ou
+inválidos de `fetched_at` contam como expirados. Após o TTL, a recomputação de
+hoje bem-sucedida substitui a observação completa do mesmo dia; em falha de
+conexão com observação completa existente, o cache é exibido com erro e aviso.
+Sem cache aplicável, a indisponibilidade total de conexão (sem contribuição
+utilizável de nenhuma fonte) sugere a data válida mais próxima — por distância
+absoluta e desempate pela mais antiga na data passada, ou a mais recente
+anterior a hoje — exibida apenas para seleção manual, sem troca automática; a
+sugestão exige cache válido para todos os tickers carregados (interseção) e é
+consultada no repositório SQLite por agregação com `COUNT(DISTINCT
+instrumento_id)` sobre os índices existentes, mantendo o store JSON enquanto o
+gate/legado existir. Sucesso parcial de fallback e falhas de ticker
+inexistente/layout não sugerem data.
+
 ### 4.2 Censuras públicas e condições excepcionais
 
 **Módulos:** `infrastructure/b3/funds_client/regulatorio.py`,
@@ -1226,7 +1245,11 @@ rate-limit padrão de 1 segundo entre requisições.
 
 **Cache:** condicional com frescor de 1 hora, revalidação a cada 1 hora,
 TTL de segurança de 24 horas e retenção de 30 dias. O validador primário é a
-`Data últ cot`; os HTTP (`ETag`/`Last-Modified`) são secundários.
+`Data últ cot`; os HTTP (`ETag`/`Last-Modified`) são secundários. O TTL de
+segurança é a constante compartilhada
+`TTL_SEGURANCA_FUNDAMENTOS` de `application/fundamental_cache_policy.py`, também
+usada pelo histórico de fundamentos para decidir se a observação de hoje pode
+ser servida sem rede.
 
 ### 6.2 Proventos de ações e FIIs
 
