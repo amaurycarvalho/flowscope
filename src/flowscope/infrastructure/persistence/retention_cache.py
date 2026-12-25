@@ -8,6 +8,7 @@ from datetime import datetime
 from flowscope.infrastructure.persistence.database import DatabaseManager
 from flowscope.infrastructure.persistence.housekeeping_config import parse_dt
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.sql import executemany
 
 
 class CacheEstadoRetention:
@@ -94,11 +95,11 @@ class CacheEstadoRetention:
     ) -> None:
         """Remove um lote de chaves em transação curta."""
         chaves = [chave for chave, _ in lote]
-        placeholders = ",".join("?" for _ in chaves)
         with self._manager.write_transaction() as conn:
-            conn.execute(
-                f"DELETE FROM cache_estado WHERE chave IN ({placeholders})",
-                chaves,
+            executemany(
+                conn,
+                "DELETE FROM cache_estado WHERE chave = ?",
+                ((chave,) for chave in chaves),
             )
 
     def _limpar_orfaos(

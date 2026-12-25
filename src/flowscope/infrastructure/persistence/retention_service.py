@@ -16,6 +16,11 @@ from flowscope.infrastructure.persistence.paths import DataPaths
 from flowscope.infrastructure.persistence.retention_cache import (
     CacheEstadoRetention,
 )
+from flowscope.infrastructure.persistence.sql import (
+    executemany,
+    fetch_all,
+    fetch_one,
+)
 
 _LOGGER = logging.getLogger("flowscope")
 
@@ -235,7 +240,7 @@ class RetentionService:
         """Conta candidatos de um alvo SQL."""
         sql = f"SELECT COUNT(*) FROM {alvo.tabela} WHERE {alvo.condicao}"
         with self._manager.connection() as conn:
-            linha = conn.execute(sql, (corte,)).fetchone()
+            linha = fetch_one(conn, sql, (corte,))
         return int(linha[0]) if linha is not None else 0
 
     def _remover_lotes(
@@ -260,17 +265,16 @@ class RetentionService:
         with self._manager.write_transaction() as conn:
             ids = [
                 linha[0]
-                for linha in conn.execute(
-                    select_sql, (corte, self._batch_size)
-                ).fetchall()
+                for linha in fetch_all(
+                    conn, select_sql, (corte, self._batch_size)
+                )
             ]
             if not ids:
                 return 0
-            placeholders = ",".join("?" for _ in ids)
-            conn.execute(
-                f"DELETE FROM {alvo.tabela} "
-                f"WHERE {alvo.pk} IN ({placeholders})",
-                ids,
+            executemany(
+                conn,
+                f"DELETE FROM {alvo.tabela} WHERE {alvo.pk} = ?",
+                ((id_,) for id_ in ids),
             )
         return len(ids)
 

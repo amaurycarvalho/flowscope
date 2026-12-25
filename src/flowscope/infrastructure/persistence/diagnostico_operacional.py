@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from flowscope.infrastructure.persistence.maintenance_journal import (
     JournalManutencao,
 )
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 _LOGGER = logging.getLogger("flowscope")
 
@@ -330,13 +332,13 @@ def _consultar(
         return []
 
 
-def _contagens_operacionais(conn: object) -> dict[str, int]:
+def _contagens_operacionais(conn: sqlite3.Connection) -> dict[str, int]:
     """Retorna contagens baratas das tabelas operacionais existentes."""
     contagens: dict[str, int] = {}
     for tabela in _TABELAS_OPERACIONAIS:
         try:
-            linha = conn.execute(  # type: ignore[attr-defined]
-                f"SELECT COUNT(*) FROM {tabela}"
+            linha = execute_sql(
+                conn, f"SELECT COUNT(*) FROM {tabela}"
             ).fetchone()
         except Exception:
             _LOGGER.debug(

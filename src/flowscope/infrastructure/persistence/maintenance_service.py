@@ -24,8 +24,16 @@ from flowscope.infrastructure.persistence.maintenance_journal import (
     JournalManutencao,
 )
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 _LOGGER = logging.getLogger("flowscope")
+
+_PRAGMAS_CHECKPOINT = {
+    "PASSIVE": "PRAGMA wal_checkpoint(PASSIVE)",
+    "FULL": "PRAGMA wal_checkpoint(FULL)",
+    "RESTART": "PRAGMA wal_checkpoint(RESTART)",
+    "TRUNCATE": "PRAGMA wal_checkpoint(TRUNCATE)",
+}
 
 
 class MaintenanceService:
@@ -259,14 +267,13 @@ class MaintenanceService:
 
     def _checkpoint(self: MaintenanceService, modo: str) -> dict[str, object]:
         """Executa o PRAGMA de checkpoint e devolve contadores."""
-        if modo not in ("PASSIVE", "FULL", "RESTART", "TRUNCATE"):
+        sql = _PRAGMAS_CHECKPOINT.get(modo)
+        if sql is None:
             raise PersistenceValidationError(
                 f"Modo de checkpoint inválido: {modo}"
             )
         with self._manager.connection() as conn:
-            linha = conn.execute(
-                f"PRAGMA wal_checkpoint({modo})"
-            ).fetchone()
+            linha = execute_sql(conn, sql).fetchone()
         return {
             "modo": modo,
             "busy": int(linha[0]) if linha else 0,

@@ -131,11 +131,13 @@ class DatabaseManager:
         execute_sql(connection, f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
         self._ensure_wal_mode(connection)
         connection.execute("PRAGMA synchronous = NORMAL")
-        connection.execute(
-            f"PRAGMA wal_autocheckpoint = {self._wal_autocheckpoint}"
+        execute_sql(
+            connection,
+            f"PRAGMA wal_autocheckpoint = {self._wal_autocheckpoint}",
         )
-        connection.execute(
-            f"PRAGMA journal_size_limit = {self._journal_size_limit}"
+        execute_sql(
+            connection,
+            f"PRAGMA journal_size_limit = {self._journal_size_limit}",
         )
         return result
 

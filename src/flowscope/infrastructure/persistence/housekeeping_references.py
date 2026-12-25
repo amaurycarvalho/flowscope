@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 
 from flowscope.infrastructure.persistence.database import DatabaseManager
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 #: Tabelas/colunas que podem referenciar um caminho relativo do acervo.
 REFERENCIAS: tuple[tuple[str, str], ...] = (
@@ -36,7 +38,7 @@ def referenciado_no_banco(
 
 
 def _existe(
-    conn: object,
+    conn: sqlite3.Connection,
     log: logging.Logger,
     tabela: str,
     coluna: str,
@@ -44,7 +46,8 @@ def _existe(
 ) -> bool:
     """Consulta uma tabela/coluna de referência, tolerando ausência."""
     try:
-        row = conn.execute(  # type: ignore[attr-defined]
+        row = execute_sql(
+            conn,
             f"SELECT 1 FROM {tabela} WHERE {coluna} = ? LIMIT 1",
             (relativo,),
         ).fetchone()

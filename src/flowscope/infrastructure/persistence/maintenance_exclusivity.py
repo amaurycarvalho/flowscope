@@ -14,8 +14,12 @@ from flowscope.infrastructure.action_lock import (
     caminho_lock_global,
 )
 from flowscope.infrastructure.persistence.database import DatabaseManager
-from flowscope.infrastructure.persistence.errors import PersistenceError
+from flowscope.infrastructure.persistence.errors import (
+    PersistenceError,
+    PersistenceValidationError,
+)
 from flowscope.infrastructure.persistence.paths import DataPaths
+from flowscope.infrastructure.persistence.sql import execute as execute_sql
 
 #: Margem mínima de espaço livre exigida antes do VACUUM.
 MARGEM_VACUUM_MINIMA_BYTES = 1024 * 1024
@@ -136,9 +140,19 @@ def detalhes_vacuum(
     }
 
 
-def pragma_int(conn: object, pragma: str) -> int:
-    """Lê um PRAGMA inteiro da conexão."""
-    linha = conn.execute(f"PRAGMA {pragma}").fetchone()  # type: ignore[attr-defined]
+_PRAGMAS_INT = {
+    "page_count": "PRAGMA page_count",
+    "page_size": "PRAGMA page_size",
+    "freelist_count": "PRAGMA freelist_count",
+}
+
+
+def pragma_int(conn: sqlite3.Connection, pragma: str) -> int:
+    """Lê um PRAGMA inteiro permitido da conexão."""
+    sql = _PRAGMAS_INT.get(pragma)
+    if sql is None:
+        raise PersistenceValidationError(f"PRAGMA inválido: {pragma!r}")
+    linha = execute_sql(conn, sql).fetchone()
     return int(linha[0]) if linha is not None else 0
 
 
