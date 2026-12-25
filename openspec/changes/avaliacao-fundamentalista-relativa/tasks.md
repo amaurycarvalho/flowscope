@@ -46,17 +46,18 @@
 ## 6. Apresentação e integração na interface
 
 - [ ] 6.1 Generalizar o provedor de perfis e o despacho de resultado para os três perfis, sem fallback entre perfis e sem misturar históricos; verificar com testes de seleção de perfil/tipo, leitura de resultado e compatibilidade com perfis existentes
-- [ ] 6.2 Adaptar a tabela de Fundamentos para exibir, no perfil relativo, `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` no lugar de `Graham`/`Buffett`, com classificação, percentil, universo, estados sem ranking e `N/A`; verificar com testes de células, cabeçalhos, CSV e regressão do perfil simplificado
+- [ ] 6.2 Adaptar a tabela de Fundamentos para exibir, no perfil relativo, `Qualidade Relativa`, `Preço Relativo` e `Confiança Relativa` no lugar de `Graham`/`Buffett`, com classificação, percentil, universo, estados sem ranking e `N/A`, e manter essas colunas relativas ocultas por padrão; verificar com testes de células, cabeçalhos, CSV, visibilidade padrão e regressão do perfil simplificado
 - [ ] 6.3 Adaptar filtro, seleção de colunas e ordenação ao conjunto de colunas do perfil ativo, incluindo filtro por texto/confiança relativa e ordenação semântica com estados sem ranking ao final; verificar com testes de regras, seleção, empates, CSV e regressão do perfil absoluto
 - [ ] 6.4 Adaptar o Mapa Mental e o detalhamento à seção relativa com Qualidade/Preço Relativos, universo, data, amostra, indicadores, percentis, pesos, cobertura, confiança, exclusões e limitações, sem Graham/Buffett nem recomendação absoluta; verificar com testes de árvore, conteúdo Markdown, cópia e histórico separado
 - [ ] 6.5 Atualizar a orientação da sub-aba Fundamentos e a documentação para explicar o perfil relativo, seus rótulos, percentis, cobertura, confiança, universo e limitações, sem seletor nem identificador de perfil; verificar que os textos exibidos correspondem ao perfil ativo
+- [ ] 6.6 Garantir que as colunas de resultado fundamentalista fiquem ocultas por padrão mesmo com conteúdo (`Graham`/`Buffett` no perfil absoluto e `Qualidade Relativa`/`Preço Relativo`/`Confiança Relativa` no perfil relativo), possam ser reexibidas pela seleção de colunas do diálogo `Filtrar Fundamentos` e preservem ajustes manuais; verificar com testes de visibilidade padrão, diálogo, reexibição, regra de coluna toda `N/A` e preservação de ajuste manual
 
 ## 7. Persistência, reprodução e integração
 
 - [ ] 7.1 Persistir a avaliação relativa no repositório de motores analíticos (`analise_resultado`, `tipo_analise='relativa'`) com `snapshot_hash`, parâmetros efetivos, entradas, percentis, pesos, cobertura, amostra, confiança, exclusões e limitações; verificar auditoria, histórico append-only e recuperação por ticker/data
 - [ ] 7.2 Implementar testes de reprodução histórica contra `snapshot_analitico` imutável e verificar que nova captura ou mudança da composição corrente não altera avaliações anteriores
 - [ ] 7.3 Implementar testes de integração de ponta a ponta com snapshots sintéticos para ações e FIIs, cobrindo empates, negativos, nulos, outliers, amostra insuficiente, cobertura parcial, fora do universo, segmentos e ordem de entrada
-- [ ] 7.4 Verificar em testes de regressão que nenhuma avaliação relativa altera resultados, históricos ou exibição padrão de Graham/Buffett e que o perfil simplificado continua padrão sem configuração
+- [ ] 7.4 Verificar em testes de regressão que nenhuma avaliação relativa altera resultados, históricos ou o conteúdo de Graham/Buffett no perfil simplificado (fora a ocultação padrão definida nesta change) e que o perfil simplificado continua padrão sem configuração
 - [ ] 7.5 Executar os testes relacionados/impactados, `make lint` e `make complexity`, corrigindo falhas sem alterar escopo; verificar saída limpa antes de encerrar a implementação
 - [ ] 7.6 (Manual, usuário) Executar a suíte completa ou quality gate apenas se desejar ou se a mudança for considerada ampla o suficiente; registrar o resultado sem torná-lo pré-requisito automático
 
