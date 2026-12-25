@@ -240,7 +240,6 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
     from flowscope.application.chat.noticias import FonteNoticias
     from flowscope.application.chat.performance import FontePerformance
     from flowscope.application.navegacao.core import NavegacaoCore
-    from flowscope.infrastructure.performance import JsonPerformanceSnapshotStore
     from flowscope.presentation.composicao import (
         montar_nucleo,
         resolver_data_referencia,
@@ -289,9 +288,7 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
         ),
         FonteNoticias(catalog=noticias.catalogo),
         FonteGuidance(watchlist, documentos.guidance_service, documentos.catalogo),
-        FontePerformance(
-            JsonPerformanceSnapshotStore(cache_dir=nucleo.base).ler()
-        ),
+        FontePerformance(_ler_performance_snapshot(nucleo)),
         FonteMapaMental(mapa_mental.store),
     ]
     caminhos = [
@@ -306,7 +303,17 @@ def montar_core_navegacao(reference_date: date | None = None) -> object:
     ).montar(
         caminhos=caminhos, watchlist=watchlist, tokens_estado=tokens
     )
-    return NavegacaoCore(arvore)
+    core = NavegacaoCore(arvore)
+    core.calendar_service = nucleo.calendar.service
+    return core
+
+
+def _ler_performance_snapshot(nucleo: object) -> dict | None:
+    """Lê o snapshot de Performance pela fonte ativa do domínio."""
+    store = getattr(nucleo, "performance_snapshot_store", None)
+    if store is None:
+        return None
+    return store.ler()
 
 
 def _watchlist_config() -> list[str]:
@@ -409,16 +416,14 @@ def iniciar_mcp(
     watchlist`` e ``atualizar fundamentos`` sob o lock global (liberado antes de
     servir). A árvore é montada refletindo a data de referência resolvida.
     """
-    from flowscope.infrastructure.calendar import build_calendar_services
     from flowscope.presentation.navegacao import executar_servidor
 
     referencia = data
     if watchlist or data:
         referencia = _preparar_mcp(watchlist, data) or data
-    executar_servidor(
-        montar_core_navegacao(reference_date=referencia),
-        calendar=build_calendar_services().service,
-    )
+    core = montar_core_navegacao(reference_date=referencia)
+    calendar = getattr(core, "calendar_service", None)
+    executar_servidor(core, calendar=calendar)
 
 
 def _preparar_mcp(watchlist: str | None, data: date | None) -> date | None:

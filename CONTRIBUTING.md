@@ -124,6 +124,11 @@ Via comando instalado no ambiente virtual ou via módulo:
 .venv/bin/flowscope persistencia migrar-documentos-noticias  # importar/validar/cutover de documentos/notícias
 .venv/bin/flowscope persistencia migrar-mapa-mental  # importar/validar/cutover do mapa mental
 .venv/bin/flowscope persistencia migrar-avaliacoes-qualitativas  # importar/validar/cutover das avaliações qualitativas
+.venv/bin/flowscope persistencia migrar-performance  # importar/validar/cutover de Performance
+.venv/bin/flowscope persistencia migrar-calendario  # importar/validar/cutover do calendário
+.venv/bin/flowscope persistencia migrar-cache-metadados  # importar/validar/cutover dos metadados de frescor
+.venv/bin/flowscope persistencia housekeeping --dry-run  # simular housekeeping com TTL
+.venv/bin/flowscope persistencia housekeeping  # remover arquivos legados elegíveis após o TTL
 .venv/bin/flowscope --help                  # exibir ajuda com todos os parâmetros
 .venv/bin/flowscope --version               # exibir versão
 

@@ -430,6 +430,48 @@ def _analyze_pairs(
     return corr, pairs
 
 
+def _melhor_exclusao(
+    series: Mapping[str, Sequence[tuple[date, object]]],
+    tickers: Sequence[str],
+) -> str:
+    """Escolhe o ticker cuja remoção maximiza a interseção de datas."""
+    melhor = tickers[0]
+    melhor_n = -1
+    for candidato in tickers:
+        restante = {
+            ticker: valores
+            for ticker, valores in series.items()
+            if ticker != candidato
+        }
+        n = align_series(restante).n_observations
+        if n > melhor_n:
+            melhor_n = n
+            melhor = candidato
+    return melhor
+
+
+def _alinhar_series_uteis(
+    series: SeriesMap, min_obs_corr: int
+) -> AlignedPrices:
+    """Remove tickers esparsos que impedem o mínimo global de observações.
+
+    Preserva o alinhamento global por interseção para os tickers restantes;
+    se nenhum subconjunto atingir o mínimo, devolve o alinhamento original.
+    """
+    original = align_series(series)
+    if original.n_observations >= min_obs_corr or len(original.tickers) <= 2:
+        return original
+    filtradas = dict(series)
+    while len(filtradas) > 2:
+        atual = align_series(filtradas)
+        if atual.n_observations >= min_obs_corr:
+            return atual
+        escolhido = _melhor_exclusao(filtradas, atual.tickers)
+        filtradas.pop(escolhido, None)
+    final = align_series(filtradas)
+    return final if final.n_observations >= min_obs_corr else original
+
+
 def analyze_network(
     series: SeriesMap,
     *,
@@ -444,7 +486,7 @@ def analyze_network(
     a correlação fica indisponível; abaixo de ``min_obs_coint``, somente a
     cointegração fica indisponível.
     """
-    aligned = align_series(series)
+    aligned = _alinhar_series_uteis(series, min_obs_corr)
     diagnostics = sampling_diagnostics(aligned.dates)
     n_tickers = len(aligned.tickers)
     has_pair = n_tickers >= 2

@@ -12,6 +12,7 @@ from flowscope.domain.persistence import (
 )
 from flowscope.infrastructure.persistence.cutover import CutoverService
 from flowscope.infrastructure.persistence.database import DatabaseManager
+from flowscope.infrastructure.persistence.legacy_presence import dominio_tem_legado
 from flowscope.infrastructure.persistence.mapa_mental_equivalence import (
     MindMapEquivalenceValidator,
     QualitativeEquivalenceValidator,
@@ -49,6 +50,10 @@ class MapaMentalMigrationService:
         self._cutover = CutoverService(manager, paths, backup_service)
         self._app_version = app_version
         self._batch_size = batch_size
+
+    def possui_legado(self: MapaMentalMigrationService) -> bool:
+        """Indica se há arquivos legados elegíveis para este domínio."""
+        return dominio_tem_legado(DOMINIO_MAPA_MENTAL, self._paths)
 
     def active_source(self: MapaMentalMigrationService) -> str:
         """Retorna a fonte ativa do domínio ``mapa_mental``."""
@@ -129,6 +134,14 @@ class AvaliacoesQualitativasMigrationService:
         self._cutover = CutoverService(manager, paths, backup_service)
         self._app_version = app_version
         self._batch_size = batch_size
+
+    def possui_legado(
+        self: AvaliacoesQualitativasMigrationService,
+    ) -> bool:
+        """Indica se há arquivos legados elegíveis para este domínio."""
+        return dominio_tem_legado(
+            DOMINIO_AVALIACOES_QUALITATIVAS, self._paths
+        )
 
     def active_source(
         self: AvaliacoesQualitativasMigrationService,

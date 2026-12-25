@@ -9,6 +9,7 @@ from flowscope.application.persistence_ports import BackupPort
 from flowscope.domain.market import DOMINIO_MERCADO
 from flowscope.infrastructure.persistence.cutover import CutoverService
 from flowscope.infrastructure.persistence.database import DatabaseManager
+from flowscope.infrastructure.persistence.legacy_presence import dominio_tem_legado
 from flowscope.infrastructure.persistence.market_equivalence import (
     MarketEquivalenceValidator,
 )
@@ -42,6 +43,10 @@ class MarketMigrationService:
         self._cutover = CutoverService(manager, paths, backup_service)
         self._app_version = app_version
         self._proventos_esperados = proventos_esperados
+
+    def possui_legado(self: MarketMigrationService) -> bool:
+        """Indica se há arquivos legados elegíveis para este domínio."""
+        return dominio_tem_legado(DOMINIO_MERCADO, self._paths)
 
     def active_source(self: MarketMigrationService) -> str:
         """Retorna a fonte ativa do domínio de mercado."""

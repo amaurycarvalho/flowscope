@@ -31,7 +31,11 @@ canônica de documento). A Etapa 6 adiciona o mapa mental corrente por ticker
 (`avaliacao_qualitativa` e evidências), com dois domínios de cutover
 independentes (`mapa_mental` e `avaliacoes_qualitativas`), gate de fonte ativa,
 tokens de estado para o Chat AI e importação/equivalência explícitas; o
-`llm-chat-rag` permanece fora.
+`llm-chat-rag` permanece fora. A Etapa 7 (`persistencia-consolidacao-legado`)
+consolida os stores estruturados restantes: snapshot/cache de Performance,
+calendário de feriados e metadados de frescor dos caches condicionais passam ao
+SQLite, a migração/cutover torna-se automática e one-way, e o housekeeping com
+TTL remove arquivos brutos já migrados e validados.
 
 ### Classificação fechada da Etapa 3
 
@@ -352,6 +356,31 @@ Etapa 6 adiciona uma migração para mapa mental e avaliações qualitativas:
     `mapa_mental_evolucao`, `avaliacao_qualitativa` (única por ticker/critério,
     decimais em TEXT canônico) e `avaliacao_qualitativa_evidencia`, com FKs,
     índices e constraints; nenhuma tabela FTS5 nova é criada.
+14. `0014_performance_snapshots` — `performance_snapshot`,
+    `performance_snapshot_benchmark`, `performance_snapshot_ticker`,
+    `performance_cache` e `performance_cache_ticker` (retornos/excessos em
+    `REAL` justificado; observações e flags `INTEGER`);
+15. `0015_calendar` — `calendario_ano` e `calendario_feriado` (FK com
+    `ON DELETE CASCADE`, `published` e marcador negativo);
+16. `0016_cache_estado` — `cache_estado` (metadados de frescor e revalidação);
+17. `0017_housekeeping` — `housekeeping_runs` e `housekeeping_items` (journal
+    auditável e idempotente).
+
+### Índices justificados por consulta real (Etapa 7)
+
+Cada índice novo atende uma consulta recorrente documentada; nenhum índice é
+criado sem consulta de origem.
+
+| Índice | Consulta atendida |
+| --- | --- |
+| `ux_performance_cache_chave_logica` | Busca/upsert do cache pré-calculado pela chave lógica versionada (`schema_version`, `indice`, `ref_date`, `period_days`, `sampling_method`, `tickers_key`, `return_basis`) |
+| `ix_performance_snapshot_ticker_benchmark` | Leitura do snapshot corrente por benchmark/ticker (`WHERE benchmark = ? ORDER BY ticker`) |
+| `ix_performance_cache_ticker_benchmark` | Leitura do cache de Performance por benchmark/ticker |
+| `ix_calendario_feriado_data` | Resolução de dia útil/classificação por data (`WHERE date = ?`) e janela por ano |
+| `ix_cache_estado_dominio_dataset` | Listagem/elegibilidade do housekeeping e leitura de frescor por domínio/dataset |
+| `ix_housekeeping_runs_status` | Relatório da última execução por status/janela (`WHERE status = ? ORDER BY started_at DESC`) |
+| `ix_housekeeping_items_run` | Itens de uma execução do journal |
+| `ux_housekeeping_items_caminho_removido` | Idempotência da remoção/backfill por caminho relativo (evita registrar a mesma remoção duas vezes) |
 
 ## 6. Backup, restauração e integridade
 
@@ -509,7 +538,7 @@ campos têm política de arredondamento `none` e `float` é rejeitado.
 | `fundamento_observacao.lucro_liquido` | FUNDAMENTOS | BRL | `integer_scaled` | 0 | 0 (inteiro observado) | 55551000 / 140421000000 | filtro, ordenação, agregação | sim | não | `none` |
 | `fundamento_observacao.ebit` | FUNDAMENTOS | BRL | `integer_scaled` | 0 | 0 (inteiro observado) | -41918000 / 262571000000 | filtro, ordenação, agregação | sim | não | `none` |
 | `fundamento_observacao.patrimonio` | FUNDAMENTOS | BRL | `integer_scaled` | 2 | 2 | -12236900000 / 504698000000 | filtro, ordenação, agregação | sim | não | `none` |
-| `fundamento_observacao.cotas` | FUNDAMENTOS | quantidade | `integer_scaled` | 4 | até 4 casas observadas | 200000 / 15484700000 | filtro, ordenação, agregação | não | não | `none` |
+| `fundamento_observacao.cotas` | FUNDAMENTOS | quantidade | `integer_scaled` | 7 | até 7 casas observadas | 200000 / 15484700000 | filtro, ordenação, agregação | não | não | `none` |
 | `fundamento_observacao.cotistas` | FUNDAMENTOS | quantidade | `integer_scaled` | 0 | 0 | 86 / 1570595 | filtro, ordenação, agregação | não | não | `none` |
 | `fundamento_observacao.cap_rate` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | 0 / 1.045 | filtro, ordenação | não | não | `none` |
 | `fundamento_observacao.vacancia_media` | FUNDAMENTOS | fração | `text_canonical` | — | variável (até 3 casas) | 0 / 1.0 | filtro, ordenação | não | não | `none` |
@@ -600,6 +629,27 @@ payload qualitativo preserva os decimais em texto canônico exato.
 `default_mapa_mental_inventory()` registra exatamente essa matriz e
 `verificar_campos_obrigatorios` reprova qualquer campo decimal proposto sem
 classificação/estratégia.
+
+### Matriz decimal de Performance (Etapa 7)
+
+A medição do legado de Performance (`performance/latest.json` e
+`performance/<sha256>.json`) não encontrou campos financeiros exatos: retornos,
+retorno do índice e excesso são valores aproximados calculados em ponto
+flutuante pelo próprio domínio de performance. A matriz registra esses campos
+como `REAL` com justificativa explícita de aproximação, unidade e magnitude;
+eles nunca são convertidos para `TEXT`, e `observations`/`suspicious_event`
+permanecem `INTEGER`. A leitura não recalcula nem arredonda os valores. A
+matriz é registrada por `PERFORMANCE_DECIMAL_FIELDS`
+(`performance_decimals.py`) e verificada por `verificar_campos_obrigatorios`.
+
+| `table.field` | Fonte | Unidade | Estratégia | Escala | Precisão | Min/Max | Operações | Negativo | Literal | Arredondamento |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `performance_snapshot_ticker.ticker_return` | performance/B3 | percentual | `real` (aproximado justificado) | — | aproximada (float do domínio) | -100 / 1000 | exibição, ordenação, comparação | sim | não | `none` |
+| `performance_snapshot_ticker.index_return` | performance/índice | percentual | `real` (aproximado justificado) | — | aproximada (float do domínio) | -100 / 1000 | exibição, comparação | sim | não | `none` |
+| `performance_snapshot_ticker.excess_pp` | performance/excesso | pontos percentuais | `real` (aproximado justificado) | — | aproximada (diferença de retornos) | -1000 / 1000 | exibição, ordenação, comparação | sim | não | `none` |
+| `performance_cache_ticker.ticker_return` | performance/B3 | percentual | `real` (aproximado justificado) | — | aproximada (float do domínio) | -100 / 1000 | exibição, ordenação, comparação | sim | não | `none` |
+| `performance_cache_ticker.index_return` | performance/índice | percentual | `real` (aproximado justificado) | — | aproximada (float do domínio) | -100 / 1000 | exibição, comparação | sim | não | `none` |
+| `performance_cache_ticker.excess_pp` | performance/excesso | pontos percentuais | `real` (aproximado justificado) | — | aproximada (diferença de retornos) | -1000 / 1000 | exibição, ordenação, comparação | sim | não | `none` |
 
 ## 8. Importação legada e cutover
 
@@ -987,6 +1037,81 @@ em modo somente leitura e com checkpoint no último arquivo confirmado:
   duplicar dados e o rollback explícito restaura o backup e devolve o domínio a
   `legacy`. O arranque não importa nem altera `cutover_state`.
 
+### Performance, calendário, metadados de frescor e housekeeping (Etapa 7)
+
+- **Performance:** `performance_snapshot` (linha corrente única,
+  `performance_snapshot_benchmark` e `performance_snapshot_ticker` com retornos,
+  retorno do índice e excesso em `REAL` justificado e observações/flags
+  `INTEGER`) e `performance_cache`/`performance_cache_ticker` indexados pela
+  chave lógica versionada (`schema_version`, índice, data de referência,
+  período, amostragem, tickers ordenados e base de retorno). O snapshot e o
+  cache usam o gate do domínio `performance`; ausência, corrupção, schema
+  divergente ou valor `TEXT` em coluna numérica são tratados como ausência sem
+  recálculo. Importadores legados, equivalência (contexto, benchmarks, tickers,
+  valores e flags) e cutover one-way reutilizam o framework existente.
+- **Calendário:** `calendario_ano` (ano, versão de schema, origem, URL,
+  instante, TTL, `published` e atualização) e `calendario_feriado` (data, dia da
+  semana, nome e origem), com FK `ON DELETE CASCADE`. Preserva TTL por recência,
+  anos passados imutáveis por expiração, marcador negativo (`published=0`),
+  retenção `[ano_corrente-3, ano_corrente+1]`, proteção do ano corrente e
+  leitura somente-cache sem escrita.
+- **Metadados de frescor (`cache_estado`):** chave versionada, domínio,
+  dataset, versões de parser/schema, instantes de cache/busca/revalidação/
+  download, TTL, retenção, validadores HTTP/JSON e `payload_relativo` opcional.
+  Payloads permanecem em arquivos atômicos em `<cache>/cache_estado_payloads/`;
+  o banco não guarda HTML/ZIP/PDF. Metadado órfão ou payload ausente é cache
+  miss. O `CacheManager` e os caches condicionais usam um gate
+  (`cache_metadados`) via metadado injetado/registrado na composição, de modo
+  que todos os consumidores leem/gravam frescor na fonte ativa sem JSON legado
+  após o cutover.
+- **Migração e cutover automáticos:** o orquestrador percorre a ordem
+  `mercado → fundamentos → direitos_obrigacoes → motores_analiticos →
+  documentos_noticias → mapa_mental → avaliacoes_qualitativas → performance →
+  calendario → cache_metadados`, pulando domínios já em SQLite ou sem legado
+  elegível. Para cada domínio executa importar → validar equivalência → backup
+  verificado → ativar `active_source='sqlite'`, isolando falhas (o domínio
+  permanece em `legacy` e é retomado na execução seguinte) sob o `ActionLock`.
+  A automação é disparada em pontos de escrita (GUI em background, comandos de
+  ação/atualização e preparação do MCP) e não em leituras puras. Na GUI, quando
+  há domínios pendentes com legado elegível, a migração automática exibe um diálogo modal com barra
+  de progresso determinada por etapas e log passo a passo de importação,
+  validação, cutover e housekeeping, com opção de continuar em segundo plano;
+  execuções sem pendências não abrem o diálogo. O cutover é one-way: nenhuma
+  operação de runtime volta de SQLite para `legacy`.
+- **Backup e restauração:** o cutover gera backup verificado antes da ativação
+  (retenção padrão de 10, configurável) e o runner gera backup `pre-migration`.
+  A restauração é explícita para recuperação de dados no SQLite (mantendo
+  `active_source='sqlite'`), alertando/bloqueando quando o backup é anterior à
+  importação e os arquivos legados já foram removidos pelo housekeeping.
+- **Housekeeping com TTL:** allowlist declarativa
+  (`housekeeping_registry.py`) de stores migrados removíveis. A remoção exige
+  domínio em SQLite, equivalência aprovada, backup verificado existente, TTL
+  vencido (`persistence.raw_ttl_days` em `config.json`, padrão 30, mínimo 1),
+  hash atual igual ao importado, ausência de referências no banco e lock livre.
+  Antes de remover arquivo de domínio suportado ainda não importado, o
+  housekeeping aciona o importador/validador do domínio pelo framework
+  (backfill); falha, divergência ou ausência de domínio bloqueiam a remoção.
+  Originais (PDF/HTML/ZIP/CSV de proveniência fora da allowlist), bases CVM
+  brutas, caches REV de providers, `config.json`, logs, locks e backups são
+  preservados. `housekeeping_runs`/`housekeeping_items` registram journal
+  idempotente (índice único por caminho para remoção/backfill), dry-run e
+  tolerância a falha parcial por item. Execução automática ocorre em background
+  após o cutover/janela configurada (padrão 24h,
+  `persistence.housekeeping_interval_hours`), e o comando explícito
+  `flowscope persistencia housekeeping [--dry-run]` imprime o relatório JSON.
+- **Comandos manuais:** permanecem idempotentes
+  `flowscope persistencia migrar-mercado|fundamentos|direitos-obrigacoes|motores-analiticos|documentos-noticias|mapa-mental|avaliacoes-qualitativas`,
+  além de `persistencia housekeeping [--dry-run]`. Os novos domínios expõem
+  serviços `PerformanceMigrationService`, `CalendarMigrationService` e
+  `CacheMetadataMigrationService` na composição, integráveis ao orquestrador e
+  a `flowscope persistencia migrar-*`.
+- **Decommission e bootstrap:** importadores/parsers/validadores de equivalência
+  são a única camada autorizada a ler arquivos legados; o runtime gateado só lê
+  SQLite quando `active_source='sqlite'` e não recria arquivos legados após o
+  cutover. A remoção efetiva dos arquivos legados depende do housekeeping com
+  TTL validado na máquina do usuário; os importadores permanecem para migrar
+  instalações antigas.
+
 ## 9. Inventário legado classificado por etapa
 
 Classificações: **DSP** = dado estruturado persistente (migrar via framework);
@@ -1024,12 +1149,22 @@ banco com justificativa).
 | `<cache>/fundamental-ratings-simple/<TICKER>.jsonl` | DSP | Etapa 4 — `persistencia-motores-analiticos` (migrado; legado preservado até a Etapa 7) |
 | `<cache>/mind-maps/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` (migrado para `mapa_mental`; legado preservado até a Etapa 7) |
 | `<cache>/fundamental-qualitative/<TICKER>.json` | DSP | Etapa 6 — `persistencia-mapa-mental-chat` (migrado para `avaliacao_qualitativa`; legado preservado até a Etapa 7) |
-| `<cache>/performance/...` (`latest.json`, caches) | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
-| `<cache>/calendar/holidays/<ANO>.json` | DSP/REV | Etapa 7 — `persistencia-consolidacao-legado` |
-| `<cache>/calendar/locks/calendar.lock` | TRANS | Excluído: lock de arquivo transitório |
-| `<cache>/flowscope.acao.lock` | TRANS | Excluído: lock global de ação (`ActionLock`) |
-| `<cache>/<metadados de cache condicional/versões>` (`portfolio_*.json`, `fundos_listados_*.json`, `b3_emprestimos_*`, `index_history_*`, `fund_resolution_*`, `fund_classes_*`, `codecvm_*`) | DSP/REV | Dados estruturados classificados acima (Etapa 2); após o cutover permanecem no cache apenas metadados puros de revalidação/frescor |
-| `<cache>/<arquivos temporários e caches derivados revalidáveis>` | TRANS/REV | Excluído do banco: revalidável/transitório |
+| `<cache>/performance/latest.json` | DSP/migrado | Etapa 7 — domínio `performance` (`performance_snapshot`); housekeeping: removível após TTL |
+| `<cache>/performance/<sha256>.json` | DSP/migrado | Etapa 7 — domínio `performance` (`performance_cache`); housekeeping: removível após TTL |
+| `<cache>/calendar/holidays/<ANO>.json` | DSP/migrado | Etapa 7 — domínio `calendario` (`calendario_ano`/`calendario_feriado`); housekeeping: removível após TTL |
+| `<cache>/calendar/locks/calendar.lock` | TRANS | Excluído: lock de arquivo transitório; preservado |
+| `<cache>/flowscope.acao.lock` | TRANS | Excluído: lock global de ação (`ActionLock`); preservado |
+| `<cache>/<metadados de cache condicional/versões>` (`portfolio_*.json`, `fundos_listados_*.json`, `b3_emprestimos_*`, `index_history_*`, `fund_resolution_*`, `fund_classes_*`, `codecvm_*`) | DSP/REV | Dados estruturados classificados acima (Etapa 2); após o cutover da Etapa 7 os metadados de frescor vão para `cache_estado` (domínio `cache_metadados`) e os payloads permanecem em arquivo; housekeeping: payloads substituídos removíveis após TTL |
+| `<cache>/<arquivos temporários e caches derivados revalidáveis>` | TRANS/REV | Excluído do banco: revalidável/transitório; preservado pelo housekeeping |
+
+### Política consolidada da Etapa 7
+
+| Domínio de cutover | Stores migrados | Política de housekeeping |
+| --- | --- | --- |
+| `performance` | `performance/latest.json`, `performance/<sha256>.json` | Removível após cutover, validação, backup verificado, hash igual e TTL |
+| `calendario` | `calendar/holidays/<ANO>.json` | Removível após cutover, validação, backup verificado, hash igual e TTL (retenção própria de anos `[ano-3, ano+1]`) |
+| `cache_metadados` | metadados de frescor dos caches condicionais/JSON | Apenas o frescor migra para `cache_estado`; payloads permanecem em arquivo e só são removíveis após cutover/validação/backup/TTL |
+| Protegidos (fora da allowlist) | originais PDF/HTML/ZIP/CSV de proveniência, bases CVM brutas, caches REV de providers, `config.json`, logs, locks e backups | Nunca removidos |
 
 Um novo mecanismo de persistência encontrado sem classificação neste inventário
 bloqueia o cutover do domínio correspondente até ser classificado e associado a

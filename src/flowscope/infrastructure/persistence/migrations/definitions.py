@@ -707,6 +707,189 @@ CREATE TABLE avaliacao_qualitativa_evidencia (
 )
 
 
+MIGRATION_PERFORMANCE_SNAPSHOTS = Migration(
+    id="0014_performance_snapshots",
+    version=14,
+    description="Cria snapshot e cache pré-calculado de Performance com itens normalizados",
+    sql="""
+CREATE TABLE performance_snapshot (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    schema_version INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    ref_date TEXT NOT NULL,
+    period_days INTEGER NOT NULL,
+    sampling_method TEXT NOT NULL,
+    cached_at TEXT NOT NULL,
+    default_benchmark TEXT,
+    benchmarks_json TEXT NOT NULL DEFAULT '[]',
+    ticker_types_json TEXT NOT NULL DEFAULT '{}',
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE performance_snapshot_benchmark (
+    snapshot_id INTEGER NOT NULL
+        REFERENCES performance_snapshot(id) ON DELETE CASCADE,
+    benchmark TEXT NOT NULL,
+    index_available INTEGER NOT NULL DEFAULT 1
+        CHECK (index_available IN (0, 1)),
+    return_basis TEXT NOT NULL DEFAULT 'price',
+    ordem INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (snapshot_id, benchmark)
+);
+CREATE TABLE performance_snapshot_ticker (
+    snapshot_id INTEGER NOT NULL,
+    benchmark TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    ticker_return REAL NOT NULL,
+    index_return REAL NOT NULL,
+    excess_pp REAL NOT NULL,
+    observations INTEGER NOT NULL,
+    suspicious_event INTEGER NOT NULL DEFAULT 0
+        CHECK (suspicious_event IN (0, 1)),
+    ordem INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (snapshot_id, benchmark, ticker),
+    FOREIGN KEY (snapshot_id, benchmark)
+        REFERENCES performance_snapshot_benchmark(snapshot_id, benchmark)
+        ON DELETE CASCADE
+);
+CREATE INDEX ix_performance_snapshot_ticker_benchmark
+    ON performance_snapshot_ticker(benchmark, ticker);
+CREATE TABLE performance_cache (
+    chave TEXT PRIMARY KEY,
+    schema_version INTEGER NOT NULL,
+    indice TEXT NOT NULL,
+    ref_date TEXT NOT NULL,
+    period_days INTEGER NOT NULL,
+    sampling_method TEXT NOT NULL,
+    tickers_key TEXT NOT NULL,
+    return_basis TEXT NOT NULL,
+    hash_conteudo TEXT NOT NULL,
+    cached_at TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE UNIQUE INDEX ux_performance_cache_chave_logica
+    ON performance_cache(
+        schema_version, indice, ref_date, period_days,
+        sampling_method, tickers_key, return_basis
+    );
+CREATE TABLE performance_cache_ticker (
+    chave TEXT NOT NULL
+        REFERENCES performance_cache(chave) ON DELETE CASCADE,
+    benchmark TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    ticker_return REAL NOT NULL,
+    index_return REAL NOT NULL,
+    excess_pp REAL NOT NULL,
+    observations INTEGER NOT NULL,
+    suspicious_event INTEGER NOT NULL DEFAULT 0
+        CHECK (suspicious_event IN (0, 1)),
+    ordem INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (chave, benchmark, ticker)
+);
+CREATE INDEX ix_performance_cache_ticker_benchmark
+    ON performance_cache_ticker(benchmark, ticker);
+""",
+)
+
+
+MIGRATION_CALENDAR = Migration(
+    id="0015_calendar",
+    version=15,
+    description="Cria persistência do calendário de feriados por ano e feriado individual",
+    sql="""
+CREATE TABLE calendario_ano (
+    year INTEGER PRIMARY KEY,
+    schema_version INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    source_url TEXT NOT NULL DEFAULT '',
+    fetched_at TEXT NOT NULL DEFAULT '',
+    ttl_seconds INTEGER,
+    published INTEGER NOT NULL DEFAULT 1 CHECK (published IN (0, 1)),
+    atualizado_em TEXT NOT NULL
+);
+CREATE TABLE calendario_feriado (
+    year INTEGER NOT NULL
+        REFERENCES calendario_ano(year) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    weekday INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (year, date)
+);
+CREATE INDEX ix_calendario_feriado_data
+    ON calendario_feriado(date);
+""",
+)
+
+
+MIGRATION_CACHE_ESTADO = Migration(
+    id="0016_cache_estado",
+    version=16,
+    description="Cria metadados de frescor e revalidação dos caches condicionais",
+    sql="""
+CREATE TABLE cache_estado (
+    chave TEXT PRIMARY KEY,
+    dominio TEXT NOT NULL,
+    dataset TEXT NOT NULL,
+    parser_version TEXT NOT NULL DEFAULT '',
+    schema_version INTEGER,
+    cached_at TEXT NOT NULL,
+    fetched_at TEXT,
+    revalidated_at TEXT,
+    downloaded_at TEXT,
+    ttl_seconds INTEGER,
+    retention_days INTEGER,
+    validators_json TEXT NOT NULL DEFAULT '{}',
+    payload_relativo TEXT,
+    atualizado_em TEXT NOT NULL
+);
+CREATE INDEX ix_cache_estado_dominio_dataset
+    ON cache_estado(dominio, dataset);
+""",
+)
+
+
+MIGRATION_HOUSEKEEPING = Migration(
+    id="0017_housekeeping",
+    version=17,
+    description="Cria journal de execuções e itens do housekeeping",
+    sql="""
+CREATE TABLE housekeeping_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    dry_run INTEGER NOT NULL DEFAULT 0 CHECK (dry_run IN (0, 1)),
+    ttl_days INTEGER NOT NULL,
+    total_candidatos INTEGER NOT NULL DEFAULT 0,
+    removidos INTEGER NOT NULL DEFAULT 0,
+    preservados INTEGER NOT NULL DEFAULT 0,
+    falhas INTEGER NOT NULL DEFAULT 0,
+    detalhes_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX ix_housekeeping_runs_status
+    ON housekeeping_runs(status, started_at);
+CREATE TABLE housekeeping_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL
+        REFERENCES housekeeping_runs(id) ON DELETE CASCADE,
+    dominio TEXT NOT NULL,
+    caminho_relativo TEXT NOT NULL,
+    acao TEXT NOT NULL CHECK (
+        acao IN ('removido', 'preservado', 'falha', 'backfill')
+    ),
+    motivo TEXT NOT NULL DEFAULT '',
+    hash_arquivo TEXT,
+    criado_em TEXT NOT NULL
+);
+CREATE INDEX ix_housekeeping_items_run
+    ON housekeeping_items(run_id);
+CREATE UNIQUE INDEX ux_housekeeping_items_caminho_removido
+    ON housekeeping_items(caminho_relativo)
+    WHERE acao IN ('removido', 'backfill');
+""",
+)
+
+
 def default_migrations() -> tuple[Migration, ...]:
     """Retorna a lista ordenada e determinística de migrações do schema."""
     return (
@@ -723,22 +906,30 @@ def default_migrations() -> tuple[Migration, ...]:
         MIGRATION_DOCUMENTS_NEWS,
         MIGRATION_DOCUMENTS_NEWS_FTS,
         MIGRATION_MAPA_MENTAL_QUALITATIVAS,
+        MIGRATION_PERFORMANCE_SNAPSHOTS,
+        MIGRATION_CALENDAR,
+        MIGRATION_CACHE_ESTADO,
+        MIGRATION_HOUSEKEEPING,
     )
 
 
 __all__ = [
     "MIGRATION_ANALYTICS_RESULTS",
     "MIGRATION_ANALYTICS_SNAPSHOTS",
+    "MIGRATION_CACHE_ESTADO",
+    "MIGRATION_CALENDAR",
     "MIGRATION_CUTOVER_STATE",
     "MIGRATION_DOCUMENTS_NEWS",
     "MIGRATION_DOCUMENTS_NEWS_FTS",
     "MIGRATION_FUNDAMENTAL_OBSERVATIONS",
+    "MIGRATION_HOUSEKEEPING",
     "MIGRATION_IMPORT_CONTROL",
     "MIGRATION_MAPA_MENTAL_QUALITATIVAS",
     "MIGRATION_MARKET_INSTRUMENTS",
     "MIGRATION_MARKET_PROVENTOS",
     "MIGRATION_MARKET_QUOTES",
     "MIGRATION_MARKET_SNAPSHOTS",
+    "MIGRATION_PERFORMANCE_SNAPSHOTS",
     "MIGRATION_RIGHTS_SNAPSHOTS",
     "default_migrations",
 ]

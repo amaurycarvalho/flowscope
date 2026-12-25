@@ -38,14 +38,26 @@ DOMINIO_AVALIACOES_QUALITATIVAS = "avaliacoes_qualitativas"
 #: Fonte de alias de identidade criada pelo domínio das qualitativas.
 FONTE_ALIAS_AVALIACAO_QUALITATIVA = "AVALIACAO_QUALITATIVA"
 
+#: Domínio de cutover do snapshot e cache de Performance.
+DOMINIO_PERFORMANCE = "performance"
+
+#: Domínio de cutover do calendário de feriados.
+DOMINIO_CALENDARIO = "calendario"
+
+#: Domínio de cutover dos metadados de frescor dos caches.
+DOMINIO_CACHE_METADADOS = "cache_metadados"
+
 
 __all__ = [
     "DOMINIO_AVALIACOES_QUALITATIVAS",
+    "DOMINIO_CACHE_METADADOS",
+    "DOMINIO_CALENDARIO",
     "DOMINIO_DIREITOS_OBRIGACOES",
     "DOMINIO_DOCUMENTOS_NOTICIAS",
     "DOMINIO_FUNDAMENTOS",
     "DOMINIO_MAPA_MENTAL",
     "DOMINIO_MOTORES_ANALITICOS",
+    "DOMINIO_PERFORMANCE",
     "FONTE_ALIAS_AVALIACAO_QUALITATIVA",
     "FONTE_ALIAS_DIREITOS_OBRIGACOES",
     "FONTE_ALIAS_DOCUMENTOS_NOTICIAS",

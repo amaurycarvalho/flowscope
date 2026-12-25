@@ -84,7 +84,7 @@ Ao importar uma carteira, o sistema DEVE resolver o instrumento pelo alias de ti
 
 ### Requirement: Validação de equivalência e cutover próprio
 
-O cutover do domínio `direitos_obrigacoes` DEVE exigir validação de equivalência aprovada e backup verificado, DEVE ser explícito e idempotente, permitir rollback para o legado e NUNCA ocorrer no arranque.
+O cutover do domínio `direitos_obrigacoes` DEVE exigir validação de equivalência aprovada e backup verificado, ocorrer automaticamente após importação/validação bem-sucedidas ou por operação explícita idempotente, ser one-way e não permitir retorno ao tratamento legado.
 
 #### Scenario: Validação compara legado e banco
 - **WHEN** a validação de equivalência é executada
@@ -95,16 +95,24 @@ O cutover do domínio `direitos_obrigacoes` DEVE exigir validação de equivalê
 - **THEN** o cutover NÃO DEVE ativar o SQLite e a fonte legada DEVE permanecer ativa
 
 #### Scenario: Cutover gera backup e ativa SQLite
-- **WHEN** a validação é aprovada e o cutover é solicitado
+- **WHEN** a validação é aprovada e o cutover é solicitado ou executado pela automação
 - **THEN** o sistema DEVE gerar backup verificado e ativar `active_source='sqlite'` apenas para o domínio `direitos_obrigacoes`
 
 #### Scenario: Rollback restaura o legado
-- **WHEN** o rollback do domínio é solicitado
-- **THEN** o backup do cutover DEVE ser restaurado e a fonte ativa DEVE voltar a `legacy`, exigindo nova validação para novo cutover
+- **WHEN** o operador solicita restauração de backup ou rollback após o cutover
+- **THEN** o backup DEVE ser restaurado para recuperação de dados no SQLite e a fonte ativa NÃO DEVE voltar a `legacy`
 
 #### Scenario: Arranque não migra
-- **WHEN** a aplicação inicia
-- **THEN** nenhuma importação ou alteração de `cutover_state` DEVE ser executada
+- **WHEN** a aplicação inicia com o domínio `direitos_obrigacoes` já em SQLite ou sem legado elegível
+- **THEN** nenhuma importação ou alteração de `cutover_state` DEVE ser executada para esse domínio
+
+#### Scenario: Automação migra o domínio
+- **WHEN** a aplicação usa o domínio `direitos_obrigacoes` com fonte ativa `legacy` e o legado está íntegro
+- **THEN** importação, validação, backup e ativação de SQLite DEVEM ocorrer sem comando manual, respeitando o lock de migração
+
+#### Scenario: Falha mantém o legado
+- **WHEN** importação ou validação falha durante a automação
+- **THEN** nenhuma alteração de `cutover_state` para SQLite DEVE ocorrer e a falha DEVE ser registrada
 
 ### Requirement: Consumidores preservados pela fonte ativa
 

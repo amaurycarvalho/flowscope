@@ -95,13 +95,14 @@ class MarketIdentityRepository:
                 return None
             aliases = self._aliases_ativos(conn, instrumento_id)
             linha = conn.execute(
-                "SELECT atualizado_em FROM instrumento WHERE id = ?",
+                "SELECT categoria, atualizado_em FROM instrumento WHERE id = ?",
                 (instrumento_id,),
             ).fetchone()
         return _identidade_de_aliases(
             ticker=ticker,
             aliases=aliases,
-            updated_at=str(linha[0]) if linha is not None else "",
+            updated_at=str(linha[1]) if linha is not None else "",
+            categoria=str(linha[0]) if linha is not None and linha[0] else None,
         )
 
     def salvar_identidade(
@@ -213,7 +214,6 @@ class MarketIdentityRepository:
             (TIPO_ALIAS_CNPJ, cnpj),
             (TIPO_ALIAS_NOME_EXIBICAO, name or None),
             (TIPO_ALIAS_NOME_NEGOCIACAO, trading_name),
-            (TIPO_ALIAS_TIPO_FUNDO, type_fund),
         )
         for tipo, valor in itens:
             if valor is None or not str(valor).strip():
@@ -312,7 +312,11 @@ def _alias_de_linha(linha: Sequence[object]) -> AliasInstrumento:
 
 
 def _identidade_de_aliases(
-    *, ticker: str, aliases: Mapping[str, str], updated_at: str
+    *,
+    ticker: str,
+    aliases: Mapping[str, str],
+    updated_at: str,
+    categoria: str | None = None,
 ) -> IdentidadeFundo | None:
     """Monta a identidade a partir do mapa de aliases ativos."""
     id_fnet = aliases.get(TIPO_ALIAS_ID_FNET)
@@ -325,6 +329,6 @@ def _identidade_de_aliases(
         name=aliases.get(TIPO_ALIAS_NOME_EXIBICAO) or "",
         trading_name=aliases.get(TIPO_ALIAS_NOME_NEGOCIACAO),
         cnpj=aliases.get(TIPO_ALIAS_CNPJ),
-        type_fund=aliases.get(TIPO_ALIAS_TIPO_FUNDO),
+        type_fund=aliases.get(TIPO_ALIAS_TIPO_FUNDO) or categoria,
         updated_at=updated_at,
     )

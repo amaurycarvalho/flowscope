@@ -18,6 +18,7 @@ from flowscope.infrastructure.persistence.import_framework import (
 )
 from flowscope.infrastructure.persistence.market_importer_common import (
     _DATA_NO_NOME,
+    _EMPRESTIMO_NO_NOME,
     _itens_listagem_legado,
     _tipo_listagem,
 )
@@ -172,10 +173,15 @@ class MarketLegacyImporter:
         )
 
     def _importar_short_interest(self: MarketLegacyImporter, batch_size: int) -> list[ImportRunReport]:
-        """Importa ``b3_emprestimos_*.json``."""
+        """Importa ``b3_emprestimos_<versão>_<DATA>.json`` versionados."""
+        files = sorted(
+            path
+            for path in self._root.glob("b3_emprestimos_*.json")
+            if _EMPRESTIMO_NO_NOME.match(path.name)
+        )
         return self._executar_dataset(
             "short_interest", "b3_emprestimos_*.json", "short_interest",
-            sorted(self._root.glob("b3_emprestimos_*.json")),
+            files,
             registro_short_interest, _ShortInterestWriter(self._repo, self._paths), batch_size,
         )
 

@@ -123,8 +123,10 @@ Cada linha do segmento `CASH` vira um `TradeDay`:
 | `fin_vol` | `NtlFinVol` |
 | `fin_instr_qty` | `FinInstrmQty` |
 
-**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, sem expiração, mantido
-como arquivo original/proveniência. Antes do cutover, as negociações são lidas
+**Cache:** um arquivo por data, `<cache>/AAAA-MM-DD.csv`, mantido como
+arquivo original/proveniência enquanto retido pelo housekeeping (após cutover,
+importação/equivalência, backup verificado e TTL configurável em
+`persistence.raw_ttl_days`). Antes do cutover, as negociações são lidas
 desse cache legado; após o cutover (`cutover_state` do domínio `mercado`), as
 cotações normalizadas são persistidas em SQLite e o CSV bruto permanece apenas
 como origem/hash. Com `cache_only`, a disponibilidade é decidida pelos dados
@@ -1501,3 +1503,30 @@ somente-cache; a atualização forçada ocorre na CLI, na GUI ou nas cargas.
 - **Avaliações qualitativas assistidas por IA:** entradas estruturadas com conclusão, evidências, fontes, data, premissas, confiança, limitações e modelo/prompt; sem evidência rastreável são rejeitadas, contradição/desatualização viram `CONFLITANTE`/`DESATUALIZADO`, e qualquer recomendação direta da IA é ignorada (o motor determinístico é a única fonte da recomendação).
 - **Perfil simplificado:** possui adaptador próprio em `application/fundamental_simplificado/adapter.py`, que lê `AnaliseFundamental` sem mutá-la e sem alterar `DadosAvaliacao`/codec do motor principal. O adaptador obtém diretamente `metricas.ffo_12m` quando presente, recupera `ffo_12m` da evidência das métricas de FII ou de `margens.ffo_receita_12m × receita` (com aproximação registrada), além de `margens.ffo_receita_12m`, `cap_rate`, `vacancia_media`, `qtd_imoveis`, `lucro_liquido`, dividendos 12m totais e `nav_ajustado` parcial por haircut de vacância. P/VP, DY, P/FFO, valor de mercado e dividendos derivados são marcados como aproximações. O FFO 12m bruto do FII de tijolo continua sendo insumo apenas do pacote simplificado; o `ffo_12m` do pacote principal permanece `None`. O perfil ativo é parâmetro interno de `config.json`, sem exibição na interface.
 - **Persistência simplificada:** resultados e histórico ficam em `~/.cache/flowscope/fundamental-ratings-simple/<TICKER>.jsonl` (schema próprio versionado), diretório distinto do histórico principal (`fundamental-ratings`), com escrita atômica, tolerância a linha inválida e compactação somente explícita.
+
+
+## Persistência consolidada da Etapa 7
+
+- **Performance:** `performance/latest.json` e `performance/<sha256>.json` são
+  importados para `performance_snapshot`/`performance_cache` (e tabelas de
+  itens por benchmark/ticker) no domínio de cutover `performance`. Retornos,
+  retorno do índice e excesso usam `REAL` justificado na matriz decimal;
+  observações e flags são inteiros. O cache é reutilizado pela chave lógica
+  versionada e todos os consumidores (GUI, headless, chat, CLI, exportação e
+  MCP) leem a fonte ativa gateada.
+- **Calendário:** `<cache>/calendar/holidays/<ANO>.json` passa ao domínio
+  `calendario` (`calendario_ano`/`calendario_feriado`), preservando origem, URL,
+  instantes, TTL por recência, `published`/marcador negativo e retenção de anos.
+  Consulta/exportação/atualização de feriados usam o serviço da composição.
+- **Metadados de frescor:** metadados dos caches condicionais
+  (`portfolio_*`, `fundos_listados_*`, `fund_resolution_*`, `fund_classes_*`,
+  `codecvm_*`, `fund_identity_fresh_*`, `index_history_*`,
+  `b3_emprestimos_*`, `fundamentus_*`, `cvm_*`) vão para `cache_estado` no
+  domínio `cache_metadados`, mantendo payloads em arquivo. O `CacheManager`
+  gateado centraliza a leitura/gravação de frescor.
+- **Automação, backup e housekeeping:** a migração/cutover automáticos one-way
+  rodam sob o lock global nos pontos de escrita, com backup verificado antes da
+  ativação e retenção configurável; `flowscope persistencia housekeeping
+  [--dry-run]` reporta elegíveis, preservados e removidos, preservando
+  originais, CVM bruta, caches REV de providers, configuração, logs, locks e
+  backups. Ver [`persistence.md`](persistence.md).

@@ -383,7 +383,7 @@ class TestMigracaoEtapa6:
         )
         assert antigo.schema_version == 12
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 13
+        assert atual.schema_version == 17
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -429,8 +429,8 @@ class TestMigracaoEtapa6:
     def test_migracao_invalida_faz_rollback(self, tmp_path: Path) -> None:
         paths = DataPaths.for_injected_cache(tmp_path)
         ruim = Migration(
-            id="0014_ruim",
-            version=14,
+            id="0099_ruim",
+            version=99,
             description="inválida",
             sql="CREATE TABLE parcial_mapa (id INTEGER); SELECT * FROM nao_existe;",
         )
@@ -441,7 +441,7 @@ class TestMigracaoEtapa6:
                 migrations=(*default_migrations(), ruim),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 13
+        assert runtime.schema_version == 17
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -968,12 +968,12 @@ class TestEquivalenciaCutoverEtapa6:
         assert qual_repo.contar() == 1
         rollback = caso_qual.executar(rollback=True)
         assert rollback.sucesso is True
-        assert qual.active_source() == "legacy"
+        assert qual.active_source() == "sqlite"
         assert mapa.active_source() == "sqlite"
         assert qual_repo.contar() == 1
         rollback_mapa = caso_mapa.executar(rollback=True)
         assert rollback_mapa.sucesso is True
-        assert mapa.active_source() == "legacy"
+        assert mapa.active_source() == "sqlite"
 
     def test_divergencia_bloqueia_cutover_e_ausencia_versus_vazio(
         self, tmp_path: Path
@@ -1161,7 +1161,7 @@ class TestCLIPersistenciaEtapa6:
         )
         assert parsed.operacao == operacao
         assert parsed.pretty is True
-        assert parsed.rollback is False
+        assert not hasattr(parsed, "rollback")
 
     def test_cli_sucesso_reexecucao_e_relatorio(
         self, tmp_path: Path, monkeypatch, capsys
@@ -1192,9 +1192,8 @@ class TestCLIPersistenciaEtapa6:
         repetido = json.loads(capsys.readouterr().out)
         assert repetido["reexecucao"] is True
         assert repetido["importacoes"] == []
-        args.rollback = True
         cli_persistencia.executar_persistencia(args)
-        rollback = json.loads(capsys.readouterr().out)
-        assert rollback["sucesso"] is True
-        assert rollback["estado"] == "legacy"
-        assert servico.active_source() == "legacy"
+        repetido_novamente = json.loads(capsys.readouterr().out)
+        assert repetido_novamente["sucesso"] is True
+        assert repetido_novamente["estado"] == "sqlite"
+        assert servico.active_source() == "sqlite"

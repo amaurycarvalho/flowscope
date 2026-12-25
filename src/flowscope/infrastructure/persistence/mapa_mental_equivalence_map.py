@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from flowscope.domain.mapa_mental import MapaMental
@@ -145,6 +146,14 @@ class MindMapEquivalenceValidator:
             "; ".join(falhas[:5]) or "metadados equivalentes",
         )
 
+    def _normalizado(
+        self: MindMapEquivalenceValidator, mapa: MapaMental
+    ) -> dict[str, object]:
+        """Serializa o mapa com coleções ordenadas de forma canônica."""
+        return _ordenar_colecoes(  # type: ignore[return-value]
+            self._codec.serializar_dict(mapa)
+        )
+
     def _check_payload(
         self: MindMapEquivalenceValidator,
         legado: dict[str, MapaMental],
@@ -154,7 +163,8 @@ class MindMapEquivalenceValidator:
         falhas = [
             ticker
             for ticker, esperado in legado.items()
-            if decodificados.get(ticker) != esperado
+            if (mapa := decodificados.get(ticker)) is None
+            or self._normalizado(mapa) != self._normalizado(esperado)
         ]
         return EquivalenceCheck(
             "mapas_payload",
@@ -176,7 +186,8 @@ class MindMapEquivalenceValidator:
             ticker
             for ticker, esperado in legado.items()
             if (mapa := decodificados.get(ticker)) is None
-            or mapa.triagem_noticias != esperado.triagem_noticias
+            or self._normalizado(mapa).get("triagem_noticias")
+            != self._normalizado(esperado).get("triagem_noticias")
         ]
         return EquivalenceCheck(
             "mapas_triagem",
@@ -194,7 +205,8 @@ class MindMapEquivalenceValidator:
             ticker
             for ticker, esperado in legado.items()
             if (mapa := decodificados.get(ticker)) is None
-            or mapa.investigacao != esperado.investigacao
+            or self._normalizado(mapa).get("investigacao")
+            != self._normalizado(esperado).get("investigacao")
         ]
         return EquivalenceCheck(
             "mapas_investigacao",
@@ -259,6 +271,24 @@ class MindMapEquivalenceValidator:
         return projecoes_esperadas(
             self._repo, ticker, mapa, self._codec
         )
+
+
+def _ordenar_colecoes(valor: object) -> object:
+    """Torna listas semanticamente equivalentes independentes de ordem."""
+    if isinstance(valor, dict):
+        return {
+            chave: _ordenar_colecoes(item)
+            for chave, item in valor.items()
+        }
+    if isinstance(valor, (list, tuple)):
+        itens = [_ordenar_colecoes(item) for item in valor]
+        return sorted(
+            itens,
+            key=lambda item: json.dumps(
+                item, ensure_ascii=False, sort_keys=True, default=str
+            ),
+        )
+    return valor
 
 
 __all__ = ["MindMapEquivalenceValidator"]

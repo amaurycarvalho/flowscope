@@ -23,6 +23,13 @@ from flowscope.domain.documents import (
 
 def chave_documento(caminho: Path, base: Path) -> str:
     """Deriva a chave estável de um documento a partir do caminho relativo."""
+    texto_caminho = str(caminho)
+    texto_base = str(base).rstrip("/")
+    if texto_caminho == texto_base:
+        return "."
+    prefixo = f"{texto_base}/"
+    if texto_caminho.startswith(prefixo):
+        return texto_caminho[len(prefixo):]
     try:
         return Path(caminho).relative_to(Path(base)).as_posix()
     except ValueError:

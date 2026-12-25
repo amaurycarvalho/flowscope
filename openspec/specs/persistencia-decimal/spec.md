@@ -33,6 +33,7 @@ Antes de persistir um campo decimal, o inventário DEVE registrar tabela, campo,
 #### Scenario: Exceção de precisão variável sem escala segura
 - **WHEN** um campo analítico usado em cálculo tem precisão variável sem escala e regra de arredondamento de negócio documentáveis
 - **THEN** a matriz DEVE registrá-lo como exceção em TEXT decimal canônico exato, sem arredondamento silencioso
+
 ### Requirement: Persistência exata em INTEGER escalado
 
 Campos com estratégia INTEGER escalado DEVEM ser convertidos por multiplicação por potência de dez e recuperados como `Decimal` equivalente, sem perda de precisão. Valores que excedam a escala ou o limite de inteiro de 64 bits DEVEM ser rejeitados explicitamente, nunca arredondados ou truncados.
@@ -83,10 +84,10 @@ Cada coluna com estratégia decimal DEVE ter escala e unidade de medida document
 
 ### Requirement: Conversão centralizada sem float
 
-A conversão entre entrada externa, `Decimal`, INTEGER escalado e TEXT DEVE ser centralizada em um único componente de persistência, usado pelos repositórios e importadores. Valores financeiros NÃO DEVEM passar por `float`; conversões que arredondem exigem regra de negócio explícita e documentada. O domínio e os cálculos continuam usando `Decimal`.
+A conversão entre entrada externa, `Decimal`, INTEGER escalado, TEXT e REAL DEVE ser centralizada em um único componente de persistência, usado pelos repositórios e importadores. Valores financeiros exatos NÃO DEVEM passar por `float`; campos explicitamente classificados na matriz como aproximados PODEM usar `REAL` com justificativa documentada. Conversões que arredondem exigem regra de negócio explícita e documentada. O domínio e os cálculos continuam usando `Decimal` onde exatidão é exigida.
 
 #### Scenario: Valor financeiro sem float
-- **WHEN** um valor vem como string ou número de uma fonte externa e é preparado para persistência
+- **WHEN** um valor vem como string ou número de uma fonte externa e é preparado para persistência exata
 - **THEN** a conversão DEVE evitar `float` e preservar a precisão disponível na origem
 
 #### Scenario: Arredondamento explícito
@@ -96,6 +97,10 @@ A conversão entre entrada externa, `Decimal`, INTEGER escalado e TEXT DEVE ser 
 #### Scenario: Escrita fora da persistência
 - **WHEN** um repositório ou importador grava um campo decimal
 - **THEN** ele DEVE usar o componente central de conversão, não lógica própria
+
+#### Scenario: Campo aproximado admitido em REAL
+- **WHEN** um campo classificado como aproximado na matriz é persistido como `REAL`
+- **THEN** a conversão DEVE registrar e aplicar a estratégia `REAL` justificada, sem converter o valor para `TEXT` ou string
 
 ### Requirement: Representação híbrida consistente
 
@@ -108,3 +113,15 @@ A estratégia híbrida INTEGER mais TEXT DEVE ser aplicada somente a campos cuja
 #### Scenario: Inconsistência detectada
 - **WHEN** uma verificação encontra divergência entre as duas representações
 - **THEN** o registro DEVE ser reportado como inconsistente, sem corrigir silenciosamente os dados
+
+### Requirement: Estratégia REAL justificada na matriz
+
+Campos cujo uso admite aproximação — como retornos, excessos e escores de Performance — PODEM usar a estratégia `REAL` desde que a matriz/inventário registre unidade, fonte, magnitude observada, justificativa de aproximação e política de arredondamento; a matriz DEVE reprovar `REAL` sem justificativa.
+
+#### Scenario: Campo de Performance em REAL
+- **WHEN** um retorno, excesso ou observação de Performance é proposto no schema
+- **THEN** a matriz DEVE registrá-lo como `REAL` com justificativa de aproximação e unidade documentadas
+
+#### Scenario: REAL sem justificativa
+- **WHEN** um campo é proposto como `REAL` sem justificativa na matriz
+- **THEN** o schema correspondente NÃO DEVE ser aprovado

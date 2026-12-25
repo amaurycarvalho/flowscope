@@ -131,18 +131,22 @@ class DocumentCatalog:
             if gate.active_source(DOMINIO_DOCUMENTOS_NOTICIAS) != "sqlite":  # type: ignore[attr-defined]
                 return
             escopo = escopo_documentos(ticker)
-            for arquivo in arquivos:
-                repo.garantir_documento(  # type: ignore[attr-defined]
-                    escopo=escopo,
-                    chave=chave_documento(arquivo.caminho, self._base),
-                    tipo="documento",
-                    ticker=ticker,
-                    categoria=arquivo.categoria,
-                    ano=arquivo.ano,
-                    mes=arquivo.mes,
-                    tipo_arquivo=arquivo.tipo,
-                    fonte="catalogo",
-                )
+            repo.sincronizar_catalogo(  # type: ignore[attr-defined]
+                escopo=escopo,
+                ticker=ticker,
+                documentos=(
+                    {
+                        "chave": chave_documento(
+                            arquivo.caminho, self._base
+                        ),
+                        "categoria": arquivo.categoria,
+                        "ano": arquivo.ano,
+                        "mes": arquivo.mes,
+                        "tipo_arquivo": arquivo.tipo,
+                    }
+                    for arquivo in arquivos
+                ),
+            )
         except Exception:
             import logging
 

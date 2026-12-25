@@ -272,8 +272,9 @@ class TestPerformanceTree:
 
     def test_inclui_ramo_quando_ha_snapshot(self, monkeypatch) -> None:
         monkeypatch.setattr(
-            "flowscope.infrastructure.performance.JsonPerformanceSnapshotStore",
-            self._store(_snapshot_performance()),
+            cli,
+            "_ler_performance_snapshot",
+            lambda nucleo: _snapshot_performance(),
         )
         core = cli.montar_core_navegacao()
         assert core.executar("existe", {"caminho": "/performance"}).dados is True
@@ -286,8 +287,7 @@ class TestPerformanceTree:
 
     def test_omite_ramo_sem_snapshot(self, monkeypatch) -> None:
         monkeypatch.setattr(
-            "flowscope.infrastructure.performance.JsonPerformanceSnapshotStore",
-            self._store(None),
+            cli, "_ler_performance_snapshot", lambda nucleo: None
         )
         core = cli.montar_core_navegacao()
         assert core.executar("existe", {"caminho": "/performance"}).dados is False

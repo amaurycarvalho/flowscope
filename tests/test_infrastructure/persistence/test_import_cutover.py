@@ -327,7 +327,7 @@ class TestCutover:
         with runtime.manager.write_transaction() as conn:
             conn.execute("CREATE TABLE pos_cutover (id INTEGER)")
         servico.rollback("mercado")
-        assert servico.active_source("mercado") == "legacy"
+        assert servico.active_source("mercado") == "sqlite"
         with runtime.manager.connection() as conn:
             tabelas = {
                 linha[0]
@@ -337,8 +337,6 @@ class TestCutover:
             }
         assert "pos_cutover" not in tabelas
         assert legado.read_bytes() == conteudo_antes
-        with pytest.raises(PersistenceCutoverError):
-            servico.cutover("mercado")
 
     def test_falha_de_backup_obrigatorio_bloqueia_cutover(self, runtime, monkeypatch):
         servico = self._servico(runtime)

@@ -34,8 +34,8 @@ class _Source:
 def _install(monkeypatch, service):
     calendar = SimpleNamespace(service=service, lookup=object())
     monkeypatch.setattr(
-        "flowscope.infrastructure.calendar.build_calendar_services",
-        lambda: calendar,
+        "flowscope.presentation.composicao.montar_nucleo",
+        lambda: SimpleNamespace(calendar=calendar),
     )
 
 

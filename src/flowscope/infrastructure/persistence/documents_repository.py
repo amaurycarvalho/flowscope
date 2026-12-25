@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 
 from flowscope.infrastructure.persistence.database import DatabaseManager
@@ -125,6 +125,70 @@ class DocumentsRepository(
                 instrumento_id=instrumento_id,
             )
             return doc_id
+
+    def sincronizar_catalogo(
+        self: DocumentsRepository,
+        *,
+        escopo: str,
+        ticker: str,
+        documentos: Iterable[Mapping[str, object]],
+    ) -> None:
+        """Persistir apenas metadados de catálogo ausentes ou alterados."""
+        itens: list[dict[str, object]] = []
+        for arquivo in documentos:
+            chave = validar_caminho_relativo(str(arquivo["chave"]))
+            itens.append(
+                {
+                    "chave": chave,
+                    "categoria": arquivo.get("categoria"),
+                    "ano": arquivo.get("ano"),
+                    "mes": arquivo.get("mes"),
+                    "tipo_arquivo": arquivo.get("tipo_arquivo"),
+                }
+            )
+        if not itens:
+            return
+        with self._manager.connection() as conn:
+            existentes = {
+                str(linha[0]): (linha[1], linha[2], linha[3], linha[4])
+                for linha in conn.execute(
+                    "SELECT chave_estavel, categoria, ano, mes, tipo_arquivo "
+                    "FROM documento WHERE escopo = ? AND tipo = 'documento'",
+                    (escopo,),
+                )
+            }
+        pendentes = [
+            item
+            for item in itens
+            if existentes.get(str(item["chave"]))
+            != (
+                item["categoria"],
+                item["ano"],
+                item["mes"],
+                item["tipo_arquivo"],
+            )
+        ]
+        if not pendentes:
+            return
+        with self._manager.write_transaction() as conn:
+            for item in pendentes:
+                self._garantir_documento_em(
+                    conn,
+                    escopo=escopo,
+                    chave=str(item["chave"]),
+                    tipo="documento",
+                    ticker=ticker,
+                    secao=None,
+                    fonte="catalogo",
+                    categoria=item["categoria"],  # type: ignore[arg-type]
+                    ano=item["ano"],  # type: ignore[arg-type]
+                    mes=item["mes"],  # type: ignore[arg-type]
+                    tipo_arquivo=item["tipo_arquivo"],  # type: ignore[arg-type]
+                    url=None,
+                    titulo=None,
+                    data_publicacao=None,
+                    instrumento_id=None,
+                )
 
     def _garantir_documento_em(
         self: DocumentsRepository,

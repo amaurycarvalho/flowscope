@@ -251,7 +251,7 @@ class TestMigracoesAnaliticas:
         )
         assert antigo.schema_version == 8
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 13
+        assert atual.schema_version == 17
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -284,8 +284,8 @@ class TestMigracoesAnaliticas:
     ):
         paths = DataPaths.for_injected_cache(tmp_path)
         ruim = Migration(
-            id="0014_ruim",
-            version=14,
+            id="0099_ruim",
+            version=99,
             description="inválida",
             sql="CREATE TABLE parcial_analitico (id INTEGER); SELECT * FROM nao_existe;",
         )
@@ -296,7 +296,7 @@ class TestMigracoesAnaliticas:
                 migrations=(*default_migrations(), ruim),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 13
+        assert runtime.schema_version == 17
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -1034,7 +1034,7 @@ class TestEquivalenciaCutoverMotores:
         assert repo.contar_resultados() == 4
         rollback = caso.executar(rollback=True)
         assert rollback.sucesso is True
-        assert servico.active_source() == "legacy"
+        assert servico.active_source() == "sqlite"
         assert repo.contar_resultados() == 4
 
     def test_arranque_nao_importa_nem_altera_cutover(self, tmp_path: Path):

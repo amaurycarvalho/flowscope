@@ -344,6 +344,17 @@ class TestMatrizDecimalEtapa3:
             )
 
 
+class TestCotacaoEPrecisaoFundamental:
+    def test_cotas_com_sete_casas_preservadas_sem_arredondamento(self):
+        codec = fundamental_codec()
+        valor = Decimal("28828640.0000073")
+        encoded = codec.encode("fundamento_observacao", "cotas", valor)
+        assert encoded == 288286400000073
+        assert codec.decode(
+            "fundamento_observacao", "cotas", encoded
+        ) == valor
+
+
 class TestMigracoesEtapa3:
     def test_banco_vazio_idempotente_e_upgrade(self, tmp_path: Path):
         paths = DataPaths.for_injected_cache(tmp_path)
@@ -353,7 +364,7 @@ class TestMigracoesEtapa3:
         )
         assert inicial.schema_version == 6
         atual = initialize_persistence(paths, app_version="test")
-        assert atual.schema_version == 13
+        assert atual.schema_version == 17
         assert atual.migrations.run() == ()
         with atual.manager.connection() as conn:
             tabelas = {
@@ -372,8 +383,8 @@ class TestMigracoesEtapa3:
     def test_migracao_invalida_faz_rollback(self, tmp_path: Path):
         paths = DataPaths.for_injected_cache(tmp_path)
         bad = Migration(
-            id="0014_bad",
-            version=14,
+            id="0099_bad",
+            version=99,
             description="inválida",
             sql="CREATE TABLE tmp_bad (id INTEGER); INSERT INTO nao_existe VALUES (1);",
         )
@@ -384,7 +395,7 @@ class TestMigracoesEtapa3:
                 migrations=(*default_migrations(), bad),
             )
         runtime = initialize_persistence(paths, app_version="test")
-        assert runtime.schema_version == 13
+        assert runtime.schema_version == 17
         with runtime.manager.connection() as conn:
             existe = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tmp_bad'"
@@ -941,7 +952,7 @@ class TestEquivalenciaCutoverFundamentos:
         assert repetido.importacoes == ()
         rollback = caso.executar(rollback=True)
         assert rollback.sucesso is True
-        assert servico.active_source() == "legacy"
+        assert servico.active_source() == "sqlite"
         assert repo.contar_observacoes() == 3
 
     def test_validacao_reprova_divergencia_bloqueia_cutover(self, ambiente):
@@ -1069,7 +1080,7 @@ class TestEquivalenciaCutoverDireitos:
         assert Path(resultado.backup_path).exists()
         assert caso.executar().reexecucao is True
         assert caso.executar(rollback=True).sucesso is True
-        assert servico.active_source() == "legacy"
+        assert servico.active_source() == "sqlite"
 
     def test_gates_independentes(self, ambiente):
         _, paths, runtime = ambiente

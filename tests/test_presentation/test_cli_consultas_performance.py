@@ -79,8 +79,9 @@ def store(monkeypatch):
             return estado["snapshot"]
 
     monkeypatch.setattr(
-        "flowscope.infrastructure.performance.JsonPerformanceSnapshotStore",
-        _Store,
+        cli_consultas,
+        "_ler_snapshot_performance",
+        lambda: _Store().ler(),
     )
     return estado
 

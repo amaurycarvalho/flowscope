@@ -37,6 +37,8 @@ COMPOSITION_ROOT: frozenset[str] = frozenset(
         "presentation/cli_resumos.py",
         "presentation/main.py",
         "presentation/composicao.py",
+        "presentation/composicao_adaptadores.py",
+        "presentation/composicao_migracao.py",
         "presentation/gui/app_wiring.py",
     }
 )

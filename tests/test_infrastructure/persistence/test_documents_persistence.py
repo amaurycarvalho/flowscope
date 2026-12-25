@@ -228,6 +228,42 @@ class TestIdentidadeEPath:
         assert vazia is not None and vazia.itens == ()
 
 
+class TestCatalogo:
+    def test_sincroniza_somente_documentos_novos(
+        self, repo: DocumentsRepository
+    ) -> None:
+        escopo = escopo_para_ticker("PETR4")
+        itens = [
+            {
+                "chave": "bdr/PETR4/2026/02/10.pdf",
+                "categoria": "Aviso",
+                "ano": 2026,
+                "mes": 2,
+                "tipo_arquivo": "pdf",
+            },
+            {
+                "chave": "bdr/PETR4/2026/03/11.pdf",
+                "categoria": "Aviso",
+                "ano": 2026,
+                "mes": 3,
+                "tipo_arquivo": "pdf",
+            },
+        ]
+        repo.sincronizar_catalogo(
+            escopo=escopo, ticker="PETR4", documentos=itens
+        )
+        assert len(repo.listar_documentos(escopo=escopo)) == 2
+        assert (
+            repo.metadados(
+                escopo=escopo, chave="bdr/PETR4/2026/02/10.pdf"
+            )["categoria"]
+            == "Aviso"
+        )
+        repo.sincronizar_catalogo(
+            escopo=escopo, ticker="PETR4", documentos=itens
+        )
+        assert len(repo.listar_documentos(escopo=escopo)) == 2
+
 class TestFTS:
     def test_acentos_caixa_e_operadores(self, repo: DocumentsRepository) -> None:
         repo.salvar_texto(
@@ -379,6 +415,30 @@ class TestImportacaoECutover:
             ),
             encoding="utf-8",
         )
+        (base / "guidance").mkdir()
+        (base / "guidance" / "PETR4.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "avaliacoes": {
+                        "h1": {
+                            "metodo": "ia",
+                            "data_relatorio": "2026-02-01",
+                            "caminho_pdf": "bdr/PETR4/2026/02/10.pdf",
+                            "guidance": {
+                                "valor_min": "0.080",
+                                "valor_max": "0.090",
+                                "periodo": "2026",
+                            },
+                            "avaliado_em": "2026-02-02T00:00:00+00:00",
+                            "prompt_version": "1",
+                            "modelo": "m",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
         (base / "noticias").mkdir()
         (base / "noticias" / "index.json").write_text(
             json.dumps(
@@ -421,7 +481,7 @@ class TestImportacaoECutover:
         assert service.validar_equivalencia().passed is True
         assert service.executar_cutover()["active_source"] == "sqlite"
         service.executar_rollback()
-        assert service.active_source() == "legacy"
+        assert service.active_source() == "sqlite"
 
     def test_divergencia_bloqueia_cutover(self, tmp_path: Path) -> None:
         self._criar_legado(tmp_path)

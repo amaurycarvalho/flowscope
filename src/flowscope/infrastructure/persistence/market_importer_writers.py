@@ -64,16 +64,23 @@ class _IdentityAliasesWriter(_WriterBase):
         ticker = str(dados.get("ticker") or "")
         aliases = _aliases_do_payload(dados)
         existente = _identidade_existente(connection, ticker, aliases)
-        instrumento_id = _garantir_instrumento(
-            connection,
-            ticker=ticker or None,
-            fonte=str(dados.get("fonte") or "legado"),
-            observado_em=str(dados["observado_em"]),
+        instrumento_id = (
+            existente
+            if existente is not None
+            else _garantir_instrumento(
+                connection,
+                ticker=ticker or None,
+                fonte=str(dados.get("fonte") or "legado"),
+                observado_em=str(dados["observado_em"]),
+            )
         )
         _atualizar_atributos(
             connection,
             instrumento_id,
-            categoria=_texto(dados.get("categoria")),
+            categoria=(
+                _texto(dados.get("categoria"))
+                or _texto(dados.get("type_fund"))
+            ),
             mercado=_texto(dados.get("mercado")),
             agora=str(dados["observado_em"]),
         )
@@ -112,7 +119,6 @@ def _aliases_do_payload(dados: Mapping[str, object]) -> list[tuple[str, str]]:
         ("cnpj", _texto(dados.get("cnpj"))),
         ("nome_exibicao", _texto(dados.get("name"))),
         ("nome_negociacao", _texto(dados.get("trading_name"))),
-        ("tipo_fundo", _texto(dados.get("type_fund"))),
         (TIPO_ALIAS_CODE_CVM, _texto(dados.get("code_cvm"))),
         (TIPO_ALIAS_ISIN, _texto(dados.get("isin"))),
         (TIPO_ALIAS_TIPO_BDR, _texto(dados.get("tipo_bdr"))),
@@ -241,7 +247,6 @@ def _aliases_do_payload(dados: Mapping[str, object]) -> list[tuple[str, str]]:
         ("cnpj", _texto(dados.get("cnpj"))),
         ("nome_exibicao", _texto(dados.get("name"))),
         ("nome_negociacao", _texto(dados.get("trading_name"))),
-        ("tipo_fundo", _texto(dados.get("type_fund"))),
         (TIPO_ALIAS_CODE_CVM, _texto(dados.get("code_cvm"))),
         (TIPO_ALIAS_ISIN, _texto(dados.get("isin"))),
         (TIPO_ALIAS_TIPO_BDR, _texto(dados.get("tipo_bdr"))),

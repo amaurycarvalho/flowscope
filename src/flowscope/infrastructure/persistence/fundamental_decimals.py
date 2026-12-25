@@ -2,7 +2,7 @@
 
 As entradas espelham a matriz medida e documentada em
 ``docs/misc/persistence.md``. A medição considerou o acervo real disponível
-(225 arquivos, 7.345 observações, versões de schema 1, 2 e 3) e as fixtures
+(225 arquivos, 7.368 observações, versões de schema 1, 2 e 3) e as fixtures
 dos testes. Toda conversão passa pelo componente central de ``decimals.py``.
 """
 
@@ -261,8 +261,8 @@ FUNDAMENTAL_DECIMAL_FIELDS: tuple[DecimalFieldSpec, ...] = (
     _scaled(
         "cotas",
         unit="quantidade",
-        scale=4,
-        precision="até 4 casas observadas",
+        scale=7,
+        precision="até 7 casas observadas",
         min_magnitude="200000",
         max_magnitude="15484700000",
         negative_allowed=False,

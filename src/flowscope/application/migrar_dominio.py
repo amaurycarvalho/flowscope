@@ -195,9 +195,12 @@ class MigrarDominioUseCase:
             dominio=self._dominio,
             sucesso=True,
             estado=self._gateway.active_source(),
-            ativo=False,
+            ativo=self._gateway.active_source() == "sqlite",
             reexecucao=False,
-            mensagem="Rollback concluído; fonte legada restaurada.",
+            mensagem=(
+                "Backup restaurado para recuperação de dados; SQLite permanece "
+                "como fonte ativa."
+            ),
         )
 
 

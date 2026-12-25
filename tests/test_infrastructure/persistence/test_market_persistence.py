@@ -288,6 +288,26 @@ class TestRepositorios:
         assert repo.resolver_instrumento("ticker", "NEW11") is not None
         assert repo.resolver_instrumento("ticker", "OLD11") is None
 
+    def test_identidade_preserva_tipo_fundo_em_varios_instrumentos(
+        self, runtime
+    ):
+        repo = MarketRepository(runtime.manager)
+        for ticker, id_fnet in (("FUND11", "1"), ("FUND12", "2")):
+            repo.salvar_identidade_fundo(
+                ticker,
+                id_fnet=id_fnet,
+                name=f"NOME {ticker}",
+                trading_name=f"00.000.000/0001-{id_fnet}",
+                cnpj=f"000000000001{id_fnet}",
+                type_fund="FII",
+                observado_em="2026-01-01T00:00:00+00:00",
+            )
+        primeira = repo.obter_identidade_fundo("FUND11")
+        segunda = repo.obter_identidade_fundo("FUND12")
+        assert primeira is not None and primeira.type_fund == "FII"
+        assert segunda is not None and segunda.type_fund == "FII"
+        assert primeira.id_fnet == "1" and segunda.id_fnet == "2"
+
     def test_cotacao_upsert_idempotente_e_intervalo(self, runtime):
         repo = MarketRepository(runtime.manager)
         trade = _trade()
@@ -629,7 +649,7 @@ class TestImportacaoEValidacao:
         assert repetido.importacoes == ()
         rollback = caso.executar(rollback=True)
         assert rollback.sucesso is True
-        assert servico.active_source() == "legacy"
+        assert servico.active_source() == "sqlite"
 
     def test_arranque_nao_importa_nem_altera_cutover(self, tmp_path):
         _seed_legacy(tmp_path)

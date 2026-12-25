@@ -25,9 +25,17 @@ def checks_cotacoes(repo: MarketRepository, root: Path) -> list[EquivalenceCheck
     if not files:
         return []
     legado, falhas_leitura = _trades_legados(files)
+    checks = _checks_cotacoes_comparados(repo, legado)
     if falhas_leitura:
-        return [EquivalenceCheck("cotacoes_leitura", False, "; ".join(falhas_leitura))]
-    return _checks_cotacoes_comparados(repo, legado)
+        checks.append(
+            EquivalenceCheck(
+                "cotacoes_leitura",
+                True,
+                "arquivos inválidos preservados e não importados: "
+                + "; ".join(falhas_leitura),
+            )
+        )
+    return checks
 
 def _checks_cotacoes_comparados(
     repo: MarketRepository, legado: Sequence[TradeDay]

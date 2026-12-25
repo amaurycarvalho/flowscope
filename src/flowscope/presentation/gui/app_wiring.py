@@ -8,6 +8,7 @@ Os adaptadores de documentos e notícias são reexportados deste módulo por
 compatibilidade com os imports existentes.
 """
 
+from flowscope.application.migracao_automatica import EventoProgressoMigracao
 from flowscope.infrastructure.feature_flags import feature_flag
 from flowscope.presentation.composicao import (
     AdaptadoresDocumentos,
@@ -22,7 +23,7 @@ from flowscope.presentation.composicao import (
     resolvedor_chave_documento,
     resolver_data_referencia_seguro,
 )
-from flowscope.presentation.gui.background.job import JobHandle
+from flowscope.presentation.gui.background.job import JobHandle, Politica
 from flowscope.presentation.gui.background.manager import BackgroundManager
 from flowscope.presentation.gui.controller import FlowScopeController
 from flowscope.presentation.gui.presenter import FlowScopePresenter
@@ -201,6 +202,234 @@ class WiringMixin:
             },
         )
         self._wire_watchlist_action_buttons()
+        self._agendar_migracao_automatica(nucleo, background)
+
+    def _agendar_migracao_automatica(
+        self: "WiringMixin", nucleo: object, background: BackgroundManager
+    ) -> None:
+        """Agenda a migração automática com diálogo modal de acompanhamento."""
+        orquestrador = getattr(nucleo, "migration_orchestrator", None)
+        if orquestrador is None:
+            return
+        pendencias = self._dominios_pendentes_migracao(orquestrador)
+        total_etapas = max(len(pendencias) * 3, 1)
+        dialogo = None
+        if pendencias:
+            dialogo = self._criar_dialogo_migracao(total_etapas)
+            if dialogo is not None:
+                self._agendar_exibicao_migracao(dialogo)
+        ao_progresso, ao_termino = self._callbacks_migracao(dialogo)
+
+        def trabalho(contexto: object) -> None:
+            self._executar_migracao_contexto(
+                contexto,
+                orquestrador,
+                nucleo,
+                total_etapas,
+            )
+
+        background.submit(
+            trabalho,
+            grupo="migracao",
+            politica=Politica.PARALLEL,
+            limite_inatividade_s=3600.0,
+            ao_progresso=ao_progresso,
+            ao_termino=ao_termino,
+        )
+
+    def _dominios_pendentes_migracao(
+        self: "WiringMixin", orquestrador: object
+    ) -> tuple[str, ...]:
+        """Obtém os domínios pendentes para dimensionar o diálogo."""
+        metodo = getattr(orquestrador, "dominios_pendentes", None)
+        if not callable(metodo):
+            return ()
+        try:
+            return tuple(metodo())
+        except Exception:
+            return ()
+
+    def _criar_dialogo_migracao(
+        self: "WiringMixin", total: int
+    ) -> object | None:
+        """Cria o diálogo modal de acompanhamento, tolerando falha de Tk."""
+        try:
+            from flowscope.presentation.gui.migracao_dialog import (
+                MigracaoDialog,
+            )
+
+            return MigracaoDialog(self, total=total)
+        except Exception:
+            import logging
+
+            logging.getLogger("flowscope").warning(
+                "Falha ao criar diálogo de acompanhamento da migração",
+                exc_info=True,
+            )
+            return None
+
+    def _agendar_exibicao_migracao(
+        self: "WiringMixin", dialogo: object
+    ) -> None:
+        """Exibe o diálogo modal após a janela principal ficar visível."""
+        mostrar = getattr(dialogo, "mostrar_modal", None)
+        if not callable(mostrar):
+            return
+        agendar = getattr(self, "after", None)
+        if callable(agendar):
+            try:
+                agendar(120, mostrar)
+                return
+            except Exception:
+                pass
+        mostrar()
+
+    def _callbacks_migracao(
+        self: "WiringMixin", dialogo: object | None
+    ) -> tuple[object, object]:
+        """Cria callbacks de progresso e término para o job de migração."""
+
+        def ao_progresso(evento: object) -> None:
+            if dialogo is None:
+                return
+            dados = getattr(evento, "dados", None)
+            if isinstance(dados, EventoProgressoMigracao):
+                dialogo.registrar_evento(dados)  # type: ignore[attr-defined]
+            elif getattr(evento, "detalhe", ""):
+                dialogo.registrar_linha(  # type: ignore[attr-defined]
+                    str(evento.detalhe)  # type: ignore[attr-defined]
+                )
+
+        def ao_termino(evento: object) -> None:
+            if dialogo is not None:
+                dialogo.concluir(  # type: ignore[attr-defined]
+                    getattr(evento, "outcome", None)
+                )
+
+        return ao_progresso, ao_termino
+
+    def _executar_migracao_contexto(
+        self: "WiringMixin",
+        contexto: object | None,
+        orquestrador: object,
+        nucleo: object,
+        total_etapas: int,
+    ) -> None:
+        """Executa migração e housekeeping publicando progresso no job."""
+
+        def emitir(evento: EventoProgressoMigracao) -> None:
+            self._emitir_contexto(contexto, evento)
+
+        emitir_orquestrador = emitir if contexto is not None else None
+        self._executar_orquestrador(orquestrador, emitir_orquestrador)
+        self._executar_housekeeping_com_log(
+            contexto, nucleo, total_etapas
+        )
+
+    @staticmethod
+    def _executar_orquestrador(
+        orquestrador: object, emitir: object | None
+    ) -> None:
+        """Invoca o orquestrador com callback quando suportado."""
+        if emitir is None:
+            orquestrador.executar()  # type: ignore[attr-defined]
+            return
+        try:
+            orquestrador.executar(ao_progresso=emitir)  # type: ignore[attr-defined]
+        except TypeError as exc:
+            if "ao_progresso" not in str(exc):
+                raise
+            orquestrador.executar()  # type: ignore[attr-defined]
+
+    def _executar_housekeeping_com_log(
+        self: "WiringMixin",
+        contexto: object | None,
+        nucleo: object,
+        total_etapas: int,
+    ) -> None:
+        """Executa o housekeeping automático e registra seu resumo no log."""
+        self._emitir_contexto(
+            contexto,
+            EventoProgressoMigracao(
+                None,
+                "housekeeping",
+                "Limpeza automática: verificando arquivos legados...",
+                total_etapas,
+                total_etapas,
+            ),
+        )
+        from flowscope.presentation.composicao import (
+            executar_housekeeping_automatico,
+        )
+
+        resultado = executar_housekeeping_automatico(nucleo)
+        if resultado is None:
+            if contexto is not None and getattr(
+                nucleo, "housekeeping_service", None
+            ) is not None:
+                self._emitir_contexto(
+                    contexto,
+                    EventoProgressoMigracao(
+                        None,
+                        "housekeeping",
+                        "Limpeza automática falhou ou foi adiada; será retomada depois.",
+                        total_etapas,
+                        total_etapas,
+                        "warning",
+                    ),
+                )
+            return
+        if contexto is None:
+            return
+        self._emitir_contexto(
+            contexto,
+            self._evento_housekeeping(resultado, total_etapas),
+        )
+
+    @staticmethod
+    def _emitir_contexto(
+        contexto: object | None, evento: EventoProgressoMigracao
+    ) -> None:
+        """Publica um evento de migração como progresso do job."""
+        if contexto is None:
+            return
+        progresso = getattr(contexto, "progress", None)
+        if callable(progresso):
+            progresso(
+                detalhe=evento.mensagem,
+                atual=evento.atual,
+                total=evento.total,
+                dados=evento,
+            )
+
+    @staticmethod
+    def _evento_housekeeping(
+        resultado: dict[str, object], total_etapas: int
+    ) -> EventoProgressoMigracao:
+        """Monta a linha de log do resultado do housekeeping."""
+        if resultado.get("bloqueado"):
+            motivo = str(resultado.get("motivo") or "operação em andamento")
+            mensagem = f"Limpeza automática não executada: {motivo}."
+            nivel = "warning"
+        else:
+            removidos = int(resultado.get("removidos", 0) or 0)
+            preservados = int(resultado.get("preservados", 0) or 0)
+            falhas = int(resultado.get("falhas", 0) or 0)
+            mensagem = (
+                f"Limpeza automática: {removidos} arquivo(s) removido(s), "
+                f"{preservados} preservado(s)."
+            )
+            if falhas:
+                mensagem = f"{mensagem} {falhas} falha(s)."
+            nivel = "warning" if falhas else "info"
+        return EventoProgressoMigracao(
+            None,
+            "housekeeping",
+            mensagem,
+            total_etapas,
+            total_etapas,
+            nivel,
+        )
 
     def _wire_watchlist_action_buttons(self: "WiringMixin") -> None:
         """Cria os botões de ação de atualização da watchlist."""

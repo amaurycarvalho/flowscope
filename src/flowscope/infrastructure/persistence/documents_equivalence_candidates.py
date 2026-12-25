@@ -1,6 +1,8 @@
 """Verificação de candidatos de notícias por ticker na equivalência."""
 from __future__ import annotations
 
+import re
+
 from flowscope.application.mapa_mental.fontes_noticias import menciona_ticker
 from flowscope.infrastructure.persistence.cutover import EquivalenceCheck
 from flowscope.infrastructure.persistence.documents_importers import (
@@ -33,8 +35,12 @@ class DocumentsEquivalenceCandidatesMixin:
         }
         resumos = self._resumos_noticias_legados()
         textos = self._textos_noticias_legados()
-        for ticker in self._tickers_do_corpus():
-            legados = self._candidatos_legados(ticker, metas, resumos, textos)
+        tickers = self._tickers_do_corpus()
+        por_ticker = self._todos_candidatos_legados(
+            tickers, metas, resumos, textos
+        )
+        for ticker in tickers:
+            legados = por_ticker[ticker]
             indices = self._candidatos_indice(ticker)
             if legados != indices:
                 return self._check(
@@ -44,6 +50,25 @@ class DocumentsEquivalenceCandidatesMixin:
                     f"indice={sorted(indices)[:5]}",
                 )
         return self._check("noticias_candidatos_ticker", True)
+
+    def _todos_candidatos_legados(
+        self: DocumentsRepository,
+        tickers: list[str],
+        metas: dict[str, dict],
+        resumos: dict[str, tuple[str, str]],
+        textos: dict[str, str],
+    ) -> dict[str, set[str]]:
+        """Varre as notícias uma vez, indexando menções por ticker."""
+        por_ticker: dict[str, set[str]] = {
+            ticker: set() for ticker in tickers
+        }
+        alnum = {ticker for ticker in tickers if ticker.isalnum()}
+        nao_alnum = [ticker for ticker in tickers if not ticker.isalnum()]
+        for relativo, meta in metas.items():
+            partes = _partes_noticia(meta, resumos.get(relativo), textos.get(relativo))
+            _adicionar_mencoes_alnum(partes, alnum, por_ticker, relativo)
+            _adicionar_mencoes_nao_alnum(partes, nao_alnum, por_ticker, relativo)
+        return por_ticker
 
     def _candidatos_legados(
         self: DocumentsRepository,
@@ -143,3 +168,47 @@ class DocumentsEquivalenceCandidatesMixin:
                     continue
                 tickers.add(arquivo.stem.upper())
         return sorted(tickers)
+
+
+def _partes_noticia(
+    meta: dict,
+    resumo: tuple[str, str] | None,
+    texto: str | None,
+) -> tuple[str, str, str, str]:
+    """Reúne título, resumos e texto usados na detecção de menções."""
+    curto, longo = resumo or ("", "")
+    return (
+        str(meta.get("titulo") or ""),
+        curto,
+        longo,
+        texto or "",
+    )
+
+
+def _adicionar_mencoes_alnum(
+    partes: tuple[str, str, str, str],
+    alnum: set[str],
+    por_ticker: dict[str, set[str]],
+    relativo: str,
+) -> None:
+    """Indexa menções de tickers alfanuméricos por tokenização única."""
+    if not alnum:
+        return
+    tokens = {
+        token.upper()
+        for token in re.findall(r"[A-Za-z0-9]+", "\n".join(partes))
+    }
+    for ticker in tokens & alnum:
+        por_ticker[ticker].add(relativo)
+
+
+def _adicionar_mencoes_nao_alnum(
+    partes: tuple[str, str, str, str],
+    nao_alnum: list[str],
+    por_ticker: dict[str, set[str]],
+    relativo: str,
+) -> None:
+    """Indexa menções de tickers com caracteres não alfanuméricos."""
+    for ticker in nao_alnum:
+        if menciona_ticker(ticker, *partes):
+            por_ticker[ticker].add(relativo)

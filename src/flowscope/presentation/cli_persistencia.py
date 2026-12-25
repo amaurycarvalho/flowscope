@@ -9,6 +9,10 @@ import sys
 from flowscope.application.migrar_avaliacoes_qualitativas import (
     MigrarAvaliacoesQualitativasUseCase,
 )
+from flowscope.application.migrar_cache_metadados import (
+    MigrarCacheMetadadosUseCase,
+)
+from flowscope.application.migrar_calendario import MigrarCalendarioUseCase
 from flowscope.application.migrar_direitos_obrigacoes import (
     MigrarDireitosObrigacoesUseCase,
 )
@@ -23,6 +27,9 @@ from flowscope.application.migrar_mercado import MigrarMercadoUseCase
 from flowscope.application.migrar_motores_analiticos import (
     MigrarMotoresAnaliticosUseCase,
 )
+from flowscope.application.migrar_performance import (
+    MigrarPerformanceUseCase,
+)
 
 _OPERACOES = {
     "migrar-mercado": "migracao_mercado",
@@ -34,6 +41,9 @@ _OPERACOES = {
     "migrar-avaliacoes-qualitativas": (
         "migracao_avaliacoes_qualitativas"
     ),
+    "migrar-performance": "migracao_performance",
+    "migrar-calendario": "migracao_calendario",
+    "migrar-cache-metadados": "migracao_cache_metadados",
 }
 
 
@@ -87,6 +97,42 @@ def adicionar_subcomando_persistencia(
         "Importar as avaliações qualitativas legadas, validar equivalência, "
         "gerar backup e ativar SQLite",
     )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-performance",
+        "Importar Performance, validar equivalência, gerar backup e ativar SQLite",
+    )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-calendario",
+        "Importar o calendário, validar equivalência, gerar backup e ativar SQLite",
+    )
+    _adicionar_migracao(
+        operacoes,
+        "migrar-cache-metadados",
+        "Importar metadados de frescor, validar equivalência, gerar backup e ativar SQLite",
+    )
+    housekeeping = operacoes.add_parser(
+        "housekeeping",
+        help="Executar housekeeping dos arquivos legados migrados",
+    )
+    housekeeping.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Simular sem remover arquivos",
+    )
+    housekeeping.add_argument(
+        "--pretty",
+        action="store_true",
+        help="Formatar o relatório JSON para leitura humana",
+    )
+    housekeeping.add_argument(
+        "--esperar",
+        type=float,
+        default=5.0,
+        metavar="S",
+        help="Segundos a esperar pelo lock global antes de falhar",
+    )
 
 
 def _adicionar_migracao(
@@ -100,11 +146,6 @@ def _adicionar_migracao(
         "--pretty",
         action="store_true",
         help="Formatar o relatório JSON para leitura humana",
-    )
-    parser.add_argument(
-        "--rollback",
-        action="store_true",
-        help="Restaurar o backup do cutover e voltar o domínio ao legado",
     )
 
 
@@ -125,6 +166,12 @@ def _montar_servico(operacao: str = "migrar-mercado") -> object:
         return nucleo.mapa_mental_migration
     if operacao == "migrar-avaliacoes-qualitativas":
         return nucleo.avaliacoes_qualitativas_migration
+    if operacao == "migrar-performance":
+        return nucleo.performance_migration
+    if operacao == "migrar-calendario":
+        return nucleo.calendar_migration
+    if operacao == "migrar-cache-metadados":
+        return nucleo.cache_metadata_migration
     return nucleo.market_migration
 
 
@@ -162,6 +209,14 @@ def _executar_caso(
         return MigrarAvaliacoesQualitativasUseCase(servico).executar(
             rollback=rollback
         )
+    if operacao == "migrar-performance":
+        return MigrarPerformanceUseCase(servico).executar(rollback=rollback)
+    if operacao == "migrar-calendario":
+        return MigrarCalendarioUseCase(servico).executar(rollback=rollback)
+    if operacao == "migrar-cache-metadados":
+        return MigrarCacheMetadadosUseCase(servico).executar(
+            rollback=rollback
+        )
     return MigrarMercadoUseCase(servico).executar(rollback=rollback)
 
 
@@ -179,10 +234,48 @@ def _imprimir(dados: object, pretty: bool) -> None:
     )
 
 
+def _executar_housekeeping(args: argparse.Namespace, pretty: bool) -> None:
+    """Executa o comando explícito de housekeeping e imprime o relatório."""
+    from flowscope.presentation.composicao import montar_nucleo
+
+    try:
+        nucleo = montar_nucleo()
+        servico = getattr(nucleo, "housekeeping_service", None)
+        if servico is None:
+            raise RuntimeError("serviço de housekeeping indisponível")
+        relatorio = servico.executar(
+            dry_run=bool(getattr(args, "dry_run", False)),
+            espera_lock=float(getattr(args, "esperar", 5.0) or 0.0),
+            automatico=False,
+        )
+    except Exception as exc:  # erro de infraestrutura vira relatório JSON
+        _imprimir(
+            {
+                "sucesso": False,
+                "erro": str(exc),
+                "mensagem": "Falha ao executar o housekeeping.",
+            },
+            pretty,
+        )
+        print(f"Erro (housekeeping): {exc}", file=sys.stderr)
+        sys.exit(1)
+    _imprimir(relatorio, pretty)
+    if not relatorio.get("sucesso", False):
+        print(
+            "Erro (housekeeping): "
+            f"{relatorio.get('motivo') or 'falha em itens'}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
 def executar_persistencia(args: argparse.Namespace) -> None:
     """Executa o subcomando de persistência e retorna código de saída."""
     pretty = bool(getattr(args, "pretty", False))
     operacao = getattr(args, "operacao", None)
+    if operacao == "housekeeping":
+        _executar_housekeeping(args, pretty)
+        return
     if operacao not in _OPERACOES:
         _imprimir(
             {
@@ -192,18 +285,19 @@ def executar_persistencia(args: argparse.Namespace) -> None:
                     "Informe 'migrar-mercado', 'migrar-fundamentos', "
                     "'migrar-direitos-obrigacoes', "
                     "'migrar-motores-analiticos', "
-                    "'migrar-documentos-noticias', 'migrar-mapa-mental' ou "
-                    "'migrar-avaliacoes-qualitativas'."
+                    "'migrar-documentos-noticias', 'migrar-mapa-mental', "
+                    "'migrar-avaliacoes-qualitativas', 'migrar-performance', "
+                    "'migrar-calendario', 'migrar-cache-metadados' ou "
+                    "'housekeeping'."
                 ),
             },
             pretty,
         )
         sys.exit(1)
     prefixo = _OPERACOES[operacao]
-    rollback = bool(getattr(args, "rollback", False))
     try:
         servico = _resolver_servico(operacao)
-        relatorio = _executar_caso(operacao, servico, rollback=rollback)
+        relatorio = _executar_caso(operacao, servico)
     except Exception as exc:  # erro de infraestrutura vira relatório JSON
         _imprimir(
             {

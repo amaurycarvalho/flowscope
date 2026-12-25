@@ -93,6 +93,8 @@ class CutoverService:
         self._manager = manager
         self._paths = paths
         self._backup = backup_service
+        self._state_table_ready = False
+        self._active_cache: dict[str, str] = {}
 
     def validate_domain(
         self: CutoverService, domain: str, checks: Iterable[EquivalenceCheck]
@@ -107,8 +109,11 @@ class CutoverService:
                 "(domain, legacy_source, active_source, equivalence_validated, "
                 "updated_at) VALUES (?, ?, 'legacy', ?, ?) "
                 "ON CONFLICT(domain) DO UPDATE SET "
-                "equivalence_validated = excluded.equivalence_validated, "
-                "active_source = 'legacy', updated_at = excluded.updated_at",
+                "equivalence_validated = CASE "
+                "WHEN cutover_state.active_source = 'sqlite' "
+                "THEN cutover_state.equivalence_validated "
+                "ELSE excluded.equivalence_validated END, "
+                "updated_at = excluded.updated_at",
                 (
                     domain,
                     str(self._paths.legacy_root),
@@ -141,6 +146,7 @@ class CutoverService:
                 "backup_path = ?, updated_at = ? WHERE domain = ?",
                 (origem_legada, str(info.path), _now(), domain),
             )
+        self._active_cache[domain] = "sqlite"
         return CutoverResult(
             domain=domain,
             active_source="sqlite",
@@ -149,38 +155,58 @@ class CutoverService:
         )
 
     def rollback(self: CutoverService, domain: str) -> None:
-        """Restaura o backup do cutover e devolve a fonte ativa ao legado."""
+        """Restaura o backup do cutover para recuperação de dados no SQLite.
+
+        O cutover é one-way: a restauração não reativa a leitura/gravação
+        legada e mantém ``active_source='sqlite'``.
+        """
+        self.restaurar_backup(domain)
+
+    def restaurar_backup(
+        self: CutoverService,
+        domain: str,
+        backup_path: Path | None = None,
+    ) -> Path:
+        """Restaura backup para recuperação de dados mantendo SQLite ativo."""
         _validate_domain_name(domain)
         self._ensure_state_table()
         row = self._state(domain)
         if row is None or row["active_source"] != "sqlite":
             raise PersistenceCutoverError(
-                f"Domínio sem cutover ativo para rollback: {domain}"
+                f"Domínio sem cutover ativo para restauração: {domain}"
             )
-        backup_path = row["backup_path"]
-        if not backup_path:
+        caminho = backup_path or (
+            Path(str(row["backup_path"])) if row["backup_path"] else None
+        )
+        if caminho is None:
             raise PersistenceCutoverError(
-                f"Domínio sem backup registrado para rollback: {domain}"
+                f"Domínio sem backup registrado para restauração: {domain}"
             )
         try:
-            self._backup.restore_backup(Path(str(backup_path)))
+            self._backup.restore_backup(Path(caminho))
         except PersistenceError as exc:
             raise PersistenceCutoverError(
-                f"Rollback de {domain} falhou ao restaurar backup: {exc}"
+                f"Restauração de {domain} falhou ao restaurar backup: {exc}"
             ) from exc
         with self._manager.write_transaction() as connection:
             connection.execute(
-                "UPDATE cutover_state SET active_source = 'legacy', "
-                "equivalence_validated = 0, updated_at = ? WHERE domain = ?",
+                "UPDATE cutover_state SET active_source = 'sqlite', "
+                "equivalence_validated = 1, updated_at = ? WHERE domain = ?",
                 (_now(), domain),
             )
+        self._active_cache[domain] = "sqlite"
+        return Path(caminho)
 
     def active_source(self: CutoverService, domain: str) -> str:
         """Retorna a fonte de verdade ativa do domínio (``legacy``/``sqlite``)."""
         _validate_domain_name(domain)
+        if domain in self._active_cache:
+            return self._active_cache[domain]
         self._ensure_state_table()
         row = self._state(domain)
-        return str(row["active_source"]) if row is not None else "legacy"
+        valor = str(row["active_source"]) if row is not None else "legacy"
+        self._active_cache[domain] = valor
+        return valor
 
     def legacy_reference(self: CutoverService, path: Path | str) -> str:
         """Retorna referência relativa à raiz lógica para um caminho legado."""
@@ -192,6 +218,8 @@ class CutoverService:
 
     def _ensure_state_table(self: CutoverService) -> None:
         """Garante a existência da tabela de estado de cutover."""
+        if self._state_table_ready:
+            return
         try:
             with self._manager.write_transaction() as connection:
                 connection.execute(_DDL_CUTOVER)
@@ -199,6 +227,7 @@ class CutoverService:
             raise PersistenceCutoverError(
                 f"Falha ao preparar controle de cutover: {exc}"
             ) from exc
+        self._state_table_ready = True
 
     def _state(self: CutoverService, domain: str) -> dict[str, object] | None:
         """Lê o estado persistido de um domínio."""

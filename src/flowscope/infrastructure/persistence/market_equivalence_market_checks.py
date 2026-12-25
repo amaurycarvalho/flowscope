@@ -16,6 +16,9 @@ from flowscope.infrastructure.persistence.market_equivalence_quote_helpers impor
     _data_emprestimo,
     _saldos_divergem,
 )
+from flowscope.infrastructure.persistence.market_importer_common import (
+    _EMPRESTIMO_NO_NOME,
+)
 from flowscope.infrastructure.persistence.market_repositories import MarketRepository
 
 
@@ -23,7 +26,11 @@ def checks_short_interest(
     repo: MarketRepository, root: Path
 ) -> list[EquivalenceCheck]:
     """Verifica mapas legados de ações alugadas e campos nulos."""
-    files = sorted(root.glob("b3_emprestimos_*.json"))
+    files = sorted(
+        path
+        for path in root.glob("b3_emprestimos_*.json")
+        if _EMPRESTIMO_NO_NOME.match(path.name)
+    )
     if not files:
         return []
     falhas: list[str] = []

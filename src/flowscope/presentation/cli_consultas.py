@@ -183,10 +183,10 @@ def _exportar_vwap(args: argparse.Namespace) -> None:
     from flowscope.application.use_cases import ExportVWAPUseCase
     from flowscope.infrastructure.b3.client import B3Client
     from flowscope.infrastructure.b3.repository import B3DataRepository
-    from flowscope.infrastructure.calendar import build_calendar_services
+    from flowscope.presentation.composicao import montar_nucleo
 
     ticker_filter = _load_tickers(args.tickers) if args.tickers else None
-    calendar = build_calendar_services()
+    calendar = montar_nucleo().calendar
     ref_date = date.fromisoformat(
         calendar.service.resolve_reference(date.today()).data_resolvida
     )
@@ -203,9 +203,9 @@ def _exportar_vwap(args: argparse.Namespace) -> None:
 
 def _exportar_feriados(args: argparse.Namespace) -> None:
     """Exporta o calendário de feriados sem criar arquivo sem ``--saida``."""
-    from flowscope.infrastructure.calendar import build_calendar_services
+    from flowscope.presentation.composicao import montar_nucleo
 
-    service = build_calendar_services().service
+    service = montar_nucleo().calendar.service
     conteudo = service.exportar_ano(args.ano, args.formato)
     if args.saida:
         Path(args.saida).write_text(conteudo, encoding="utf-8")
@@ -213,11 +213,16 @@ def _exportar_feriados(args: argparse.Namespace) -> None:
         print(conteudo, end="")
 
 
+def _ler_snapshot_performance() -> dict | None:
+    """Lê o snapshot de Performance pela fonte ativa do domínio."""
+    from flowscope.presentation.composicao import montar_nucleo
+
+    return montar_nucleo().performance_snapshot_store.ler()
+
+
 def _exportar_performance(args: argparse.Namespace) -> None:
     """Exporta o snapshot mais recente da Performance, sem recalcular nem rede."""
-    from flowscope.infrastructure.performance import JsonPerformanceSnapshotStore
-
-    snapshot = JsonPerformanceSnapshotStore().ler()
+    snapshot = _ler_snapshot_performance()
     if snapshot is None:
         _erro_exportacao(
             "performance_ausente",
@@ -338,9 +343,9 @@ def _erro_exportacao(motivo: str, detalhe: str, dica: str = "") -> None:
 
 def consultar_feriados(args: argparse.Namespace) -> dict:
     """Consulta o calendário local de feriados, sem acessar a rede."""
-    from flowscope.infrastructure.calendar import build_calendar_services
+    from flowscope.presentation.composicao import montar_nucleo
 
-    payload = build_calendar_services().service.listar_ano(args.ano)
+    payload = montar_nucleo().calendar.service.listar_ano(args.ano)
     _emitir_json(payload, args.saida)
     return payload
 

@@ -3,9 +3,6 @@ from __future__ import annotations
 
 from flowscope.domain.fii.guidance import AvaliacaoGuidance
 from flowscope.domain.renda_fixa import CarteiraInferencias
-from flowscope.infrastructure.persistence.documents_codecs import (
-    avaliacao_de_dict,
-)
 
 
 def _comparar_guidance(
@@ -20,7 +17,7 @@ def _comparar_guidance(
         if set(entradas) != set(outras):
             return False
         for chave, avaliacao in entradas.items():
-            if avaliacao_de_dict(avaliacao) != avaliacao_de_dict(outras[chave]):
+            if avaliacao != outras[chave]:
                 return False
     return True
 

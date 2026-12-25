@@ -106,6 +106,18 @@ Novas migrações depois de `0013_mapa_mental_qualitativas`:
 - Adicionar testes arquiteturais/consumidores de que o runtime não lê nem escreve arquivos legados dos domínios migrados, mantendo testes de importação/equivalência.
 - Antes de remover o bootstrap legado, garantir que falha de migração em máquina antiga resulte em estado pendente/erro recuperável, nunca em SQLite vazio servido como dados válidos.
 
+### 7. Acompanhamento visual da migração automática na GUI
+
+O orquestrador emite eventos estruturados de progresso (`EventoProgressoMigracao`) com domínio, etapa, mensagem legível, avanço/total e nível, cobrindo importação, validação, cutover, conclusão, bloqueio e housekeeping. A GUI consome os eventos pelo callback de progresso do job (`JobContext.progress`) e atualiza um diálogo modal apenas na thread do Tk:
+
+- O diálogo é aberto automaticamente somente quando `dominios_pendentes()` retorna domínios em `legacy` que ainda possuem legado elegível (`possui_legado()` do gateway); domínios sem arquivos legados não contam como pendentes e não reabrem o diálogo nas chamadas seguintes, preservando a compatibilidade com gateways de teste sem o método.
+- O layout contém barra de progresso determinada por etapas (3 por domínio pendente), log passo a passo com prefixos/cores por nível, resumo do housekeeping e botões `Fechar`/`Continuar em segundo plano`.
+- Em sucesso o diálogo conclui e fecha automaticamente após um pequeno atraso; em falha ou bloqueio permanece aberto com o resumo e botão `Fechar`, sem interromper o legado nem os demais domínios.
+- `Continuar em segundo plano` oculta o diálogo sem cancelar o job. O fechamento da janela durante a migração segue o mesmo caminho.
+- Os testes de integração cobrem a abertura condicional, o encadeamento de eventos, o resumo do housekeeping e o término do job sem depender de display gráfico; um smoke test Tk valida a construção do diálogo.
+
+Alternativa descartada: usar apenas a barra de status; ela não comporta histórico passo a passo nem distingue com clareza falhas parciais e conclusão em uma migração longa.
+
 ## Risks / Trade-offs
 
 - [Automação no arranque alongar a inicialização] → executar em background com lock, checkpoints, retomada e isolamento por domínio; leitura pura não bloqueia e não altera estado.
@@ -120,6 +132,7 @@ Novas migrações depois de `0013_mapa_mental_qualitativas`:
 - [Restaurar backup antigo após o TTL] → proteger o backup de cutover/baseline, alertar/bloquear restauração de backup anterior à importação quando os arquivos legados já não existem.
 - [Housekeeping fazer ETL pesado e bloquear] → backfill apenas por importadores do framework, sob lock, fora da UI; falha bloqueia remoção e é reportada.
 - [Índices sem benefício] → só criar índices com consulta real documentada e verificação de plano de consulta.
+- [Diálogo modal bloquear a UI por minutos] → progresso por etapas, opção de continuar em segundo plano, fechamento automático no sucesso e permanência com resumo apenas em falha/bloqueio.
 
 ## Migration Plan
 

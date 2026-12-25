@@ -18,6 +18,7 @@ from flowscope.infrastructure.persistence.documents_repository import (
 from flowscope.infrastructure.persistence.import_framework import (
     ImportFramework,
 )
+from flowscope.infrastructure.persistence.legacy_presence import dominio_tem_legado
 from flowscope.infrastructure.persistence.paths import DataPaths
 
 
@@ -44,6 +45,10 @@ class DocumentosNoticiasMigrationService:
         self._framework = ImportFramework(manager, app_version=app_version)
         self._app_version = app_version
         self._batch_size = batch_size
+
+    def possui_legado(self: DocumentosNoticiasMigrationService) -> bool:
+        """Indica se há arquivos legados elegíveis para este domínio."""
+        return dominio_tem_legado(DOMINIO_DOCUMENTOS_NOTICIAS, self._paths)
 
     def active_source(self: DocumentosNoticiasMigrationService) -> str:
         """Retorna a fonte ativa do domínio documentos/notícias."""

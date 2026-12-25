@@ -16,6 +16,7 @@ from flowscope.infrastructure.persistence.fundamental_importers import (
 from flowscope.infrastructure.persistence.fundamental_repository import (
     FundamentalHistoryRepository,
 )
+from flowscope.infrastructure.persistence.legacy_presence import dominio_tem_legado
 from flowscope.infrastructure.persistence.paths import DataPaths
 
 
@@ -39,6 +40,10 @@ class FundamentalMigrationService:
         self._cutover = CutoverService(manager, paths, backup_service)
         self._app_version = app_version
         self._batch_size = batch_size
+
+    def possui_legado(self: FundamentalMigrationService) -> bool:
+        """Indica se há arquivos legados elegíveis para este domínio."""
+        return dominio_tem_legado(DOMINIO_FUNDAMENTOS, self._paths)
 
     def active_source(self: FundamentalMigrationService) -> str:
         """Retorna a fonte ativa do domínio de fundamentos."""

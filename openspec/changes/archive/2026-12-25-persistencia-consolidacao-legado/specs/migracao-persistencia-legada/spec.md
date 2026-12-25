@@ -30,6 +30,34 @@ O sistema DEVE executar automaticamente, na máquina do usuário e sem interven�
 - **WHEN** o usuário executa um comando `flowscope persistencia migrar-*`
 - **THEN** ele DEVE executar a mesma sequência de forma idempotente e imprimir o relatório estruturado, sem duplicar dados após o cutover automático
 
+### Requirement: Acompanhamento visual da migração automática na GUI
+
+Na interface gráfica, quando houver domínios pendentes em `legacy`, a migração automática DEVE abrir automaticamente um diálogo modal com barra de progresso determinada e log inteligível passo a passo, atualizados na thread do Tk sem bloquear a interface; a execução sem pendências NÃO DEVE abrir o diálogo.
+
+#### Scenario: Diálogo automático com pendências
+- **WHEN** a GUI inicia com um ou mais domínios ainda em `legacy`
+- **THEN** o diálogo modal DEVE ser exibido automaticamente com progresso por domínio/etapa e log das ações de importação, validação, cutover e housekeeping
+
+#### Scenario: Sem domínios pendentes
+- **WHEN** todos os domínios já estão em `sqlite` ou não há legado elegível
+- **THEN** o diálogo de migração NÃO DEVE ser exibido
+
+#### Scenario: Domínio sem legado não reabre o diálogo
+- **WHEN** os domínios com dados já estão em `sqlite` e os demais não possuem arquivo legado elegível
+- **THEN** esses domínios NÃO DEVEM contar como pendentes e o diálogo NÃO DEVE reaparecer nas chamadas seguintes
+
+#### Scenario: Falha ou bloqueio
+- **WHEN** um domínio falha ou a migração é bloqueada pelo lock
+- **THEN** o log DEVE registrar o motivo e o diálogo DEVE permanecer aberto com o resumo, mantendo o legado preservado
+
+#### Scenario: Conclusão com sucesso
+- **WHEN** todos os domínios elegíveis forem migrados sem falhas
+- **THEN** o diálogo DEVE indicar a conclusão e fechar automaticamente, sem impedir o uso da aplicação
+
+#### Scenario: Continuar em segundo plano
+- **WHEN** o usuário opta por continuar em segundo plano durante a migração
+- **THEN** o diálogo DEVE ser ocultado sem interromper o job em andamento
+
 ### Requirement: Backup automático e restauração sem retorno ao legado
 
 O cutover automático DEVE gerar backup consistente e verificado do SQLite antes de cada ativação, com retenção configurável, sem exigir confirmação do usuário; a restauração de backup continua explícita apenas para recuperação de dados/integridade no SQLite, sem retorno ao tratamento legado.
