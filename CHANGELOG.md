@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/amaurycarvalho/flowscope/compare/v1.13.0...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* consolidar persistência SQLite e operação diagnóstica ([#15](https://github.com/amaurycarvalho/flowscope/issues/15))
+
+### Features
+
+* consolidar persistência SQLite e operação diagnóstica ([#15](https://github.com/amaurycarvalho/flowscope/issues/15)) ([9a14eef](https://github.com/amaurycarvalho/flowscope/commit/9a14eefc7a903660f7ca17b4aec9437d4183ef07))
+
 ## [1.13.0](https://github.com/amaurycarvalho/flowscope/compare/v1.12.0...v1.13.0) (2026-12-21)
 
 

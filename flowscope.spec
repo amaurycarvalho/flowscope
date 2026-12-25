@@ -102,8 +102,8 @@ if sys.platform == 'darwin':
         icon=icon_file,
         bundle_identifier='com.github.amaurycarvalho.flowscope',
         info_plist={
-            'CFBundleShortVersionString': '1.13.0',  # x-release-please-version
-            'CFBundleVersion': '1.13.0',  # x-release-please-version
+            'CFBundleShortVersionString': '2.0.0',  # x-release-please-version
+            'CFBundleVersion': '2.0.0',  # x-release-please-version
             'NSHighResolutionCapable': True,
         },
     )
